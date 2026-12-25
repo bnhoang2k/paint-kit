@@ -1,0 +1,5 @@
+{
+  "page": "bars/15-golden-sea",
+  "switch": "sun-sheet-fixed",
+  "why": "The fault flag is set; the sun's sheet share is frozen at the declared direction (PK_FAULT_SUN_SHEET_FIXED) on a sea: moving the sun changes the sky and glint but not the sheet's light, so the frame change on the pixels whose ray meets the sheet is under relight.reliefDiff and the relief law fails (Phase 4 Task 4b)."
+}

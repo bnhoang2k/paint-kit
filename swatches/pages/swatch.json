@@ -1,0 +1,13 @@
+{
+  "id": "swatch-pages",
+  "name": "pages",
+  "reference": { "shelfKey": "none", "title": "The cut side of a book's page block seen edge-on (stacked leaves, each a thin ridge with its own gap, cream paper that yellows a little unevenly)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1, 2, 3],
+  "laws": ["relief"],
+  "alive": { "rests": "a swatch is a still material; nothing on it moves" },
+  "view": { "width": 640, "height": 640 },
+  "tile": { "metres": 0.06, "repeat": true, "detailScaleMm": 0.05 },
+  "beats": ["The side of a book's page block, leaves stacked edge-on with uneven gaps, lit from one side, that repeats with no seam"]
+}

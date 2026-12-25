@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/pool-mirror",
+  "switch": "fill-stale-palette",
+  "why": "Every surround resolves its colours against the first palette the paint read (paint.ts), so a token swap leaves the sky, and its reflection, as they were. The mirror law's (c) should fail on it (test/pages/pool-mirror/pool-mirror.test.ts)."
+}

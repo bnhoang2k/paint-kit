@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/haze",
+  "switch": "fog-constant-grey",
+  "why": "The haze adds a fixed grey (the ground token's luminance in every channel, glsl/air.ts pkHazeLight under PK_FAULT_FOG_CONSTANT_GREY) in place of the sky's light, the blind page's fog. The haze law's (b) should fail on it (test/pages/haze/haze.test.ts)."
+}

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/sun",
+  "switch": "sun-fixed",
+  "why": "The sun's disc and glow read a baked direction, the declared one (lights/sun.ts dome_$ under PK_FAULT_SUN_FIXED), so they stay put when the sun moves to its swung test position while its light on the sheet moves. The sky law's part (c) should fail on it (test/pages/sun/sun.test.ts)."
+}

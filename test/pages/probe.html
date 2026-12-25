@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit probe</title>
+<!-- The probe pass's test page (Phase 4 Task 0): a perspective sea under lights.sky, the smallest page that has both a
+     surround and fields.ocean. test/pages/probe.test.ts reads __paint.surroundProbe and __paint.waterProbe on it. It is
+     the analytic sea (it ran the removed FFT ocean page's sea until 2026-12-03) and a sky, with no text, no sun and no air; it is read through the hook, never judged by eye. -->
+<style>
+  :root {
+    --ground: oklch(0.9 0.025 230);
+    --ink: oklch(0.3 0.07 245);
+    --accent: oklch(0.55 0.08 225);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.03 240);
+      --ink: oklch(0.9 0.03 230);
+      --accent: oklch(0.5 0.07 225);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  // test/pages/sky's low camera (its notes have the derivation).
+  const CAMERA = { kind: "perspective", eye: [0, -0.72596, 0.13211], target: [0, 0, 0], up: [0, 0, 1], fovY: 40 };
+  // The removed FFT ocean page's wind and scale (builder), over the analytic sea.
+  const OCEAN = { wind: { speed: 10, heading: Math.PI / 2 }, metres: 100 };
+
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    camera: CAMERA,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.ocean(OCEAN)],
+    materials: [materials.water({ body: 0.5 })],
+    lights: [lights.ambient(0.15), lights.sky({ level: 0.95, zenith: 1, horizon: 0.5 })],
+  });
+</script>
+</body>
+</html>

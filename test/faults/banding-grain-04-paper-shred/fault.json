@@ -1,0 +1,5 @@
+{
+  "page": "bars/04-paper-shred",
+  "switch": "nofinish",
+  "why": "The finish pass is skipped, so no grain covers the banding. The banding-grain check must fail."
+}

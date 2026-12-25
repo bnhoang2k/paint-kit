@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/rig",
+  "switch": "fill-stale-palette",
+  "why": "The sky resolves its colours against the palette the paint first read and never again (engine fault 'fill-stale-palette'), so swapping its tokens through setPalette leaves its light as it was while everything else follows. Only the fill law's (c) should fail on it (test/pages/rig/rig.test.ts). The rig (Phase 4 Task 6): a raised paper card on a paper desk, under a warm key that casts a shadow and the sky's fill. The fill law reads it (test/pages/rig/rig.test.ts): where the key gives least, in the card's shadow and on the desk's slopes turned from the key, the paper takes the sky light's colour."
+}

@@ -45,6 +45,20 @@ describe("loadBar", () => {
   });
 });
 
+describe("bar palette.named", () => {
+  it("loadBar keeps a map of named tokens and leaves it unset when absent", () => {
+    const named = { sky: "--sky", horizon: "--horizon" };
+    expect(loadBar(barDir({ ...good, palette: { ...good.palette, named } })).palette.named).toEqual(named);
+    expect(loadBar(barDir(good)).palette.named).toBeUndefined();
+  });
+
+  it("loadBar rejects a named token that is not a string, and names the field", () => {
+    for (const named of [{ a: 3 }, "--sky", ["--sky"], null]) {
+      expect(() => loadBar(barDir({ ...good, palette: { ...good.palette, named } })), JSON.stringify(named)).toThrow(/palette\.named/);
+    }
+  });
+});
+
 describe("bar settle", () => {
   it("loadBar accepts a settle time that is a whole number of 1/60 s ticks, and leaves it unset when absent", () => {
     expect(loadBar(barDir({ ...good, settle: 0.75 })).settle).toBe(0.75);
@@ -136,6 +150,37 @@ describe("bar query", () => {
   it("loadBar rejects a leading ?, an empty string, a bare key, a space or a non-string", () => {
     for (const query of ["?burnAt=0", "", "burnAt", "a=1&", "a=1 b=2", 3, null]) {
       expect(() => loadBar(barDir({ ...good, query })), JSON.stringify(query)).toThrow(/query/);
+    }
+  });
+});
+
+describe("bar views", () => {
+  const day = { name: "day", query: "mode=day", laws: ["relief"] };
+
+  it("loadBar accepts views and leaves them unset when absent", () => {
+    const dusk = { name: "dusk-2", query: "mode=dusk", laws: ["relief", "falloff"] };
+    expect(loadBar(barDir({ ...good, views: [day, dusk] })).views).toEqual([day, dusk]);
+    expect(loadBar(barDir(good)).views).toBeUndefined();
+  });
+
+  it("loadBar rejects a duplicate name, the name default, a bad name, an empty laws and a missing query, each naming views", () => {
+    const bads = [
+      [day, { ...day, query: "mode=x" }],
+      [{ ...day, name: "default" }],
+      [{ ...day, name: "d ay" }],
+      [{ ...day, name: "" }],
+      [{ ...day, laws: [] }],
+      [{ ...day, laws: ["glow"] }],
+      [{ name: "day", laws: ["relief"] }],
+    ];
+    for (const views of bads) expect(() => loadBar(barDir({ ...good, views })), JSON.stringify(views)).toThrow(/views/);
+    expect(() => loadBar(barDir({ ...good, views: [] }))).toThrow(/views/);
+    expect(() => loadBar(barDir({ ...good, views: "day" }))).toThrow(/views/);
+  });
+
+  it("loadBar rejects a view query that holds the harness's own parameters, or is malformed, naming views", () => {
+    for (const query of ["seed=2", "t=3", "detail=1", "?mode=day", "mode", ""]) {
+      expect(() => loadBar(barDir({ ...good, views: [{ ...day, query }] })), query).toThrow(/views/);
     }
   });
 });

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/core.html",
+  "switch": "runs-hidden",
+  "why": "The painter keeps drawing while the tab is hidden. The still check must fail."
+}

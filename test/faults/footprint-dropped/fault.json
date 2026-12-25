@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/footprint",
+  "switch": "footprint-dropped",
+  "why": "Far waves still fade by the footprint but their slope spread is not returned (glsl/water.ts waterUndrawn is empty under PK_FAULT_FOOTPRINT_DROPPED), so far water is a flat mirror. The footprint law's (b), the far mean against the 4x reference, should fail on it (the sun path's width is printed, never judged) (test/pages/footprint/footprint.test.ts)."
+}

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/reflect",
+  "switch": "reflect-unkept",
+  "why": "The closed blur's Gaussian normalisation is dropped, the read scaled by the lobe's slope area (lights/surround.ts under PK_FAULT_REFLECT_UNKEPT), so the reflected light grows with the lobe's spread. The reflect law's (d) should fail on it (test/pages/reflect/reflect.test.ts)."
+}

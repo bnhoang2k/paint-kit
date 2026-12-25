@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/pool-mirror",
+  "switch": "fresnel-constant",
+  "why": "The surround's reflection share is fixed at 0.5 at every angle (lights/sky.ts under PK_FAULT_FRESNEL_CONSTANT). The mirror law's (a) should fail on it (test/pages/pool-mirror/pool-mirror.test.ts)."
+}

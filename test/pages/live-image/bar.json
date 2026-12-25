@@ -1,0 +1,10 @@
+{
+  "id": "live-image-test",
+  "reference": { "shelfKey": "none", "title": "A field's live GPU image bound beside a material's picture (Field.shade.live): low domes under a key, the left half toned by the field's live texture, the right half by the material's own picture" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1],
+  "laws": ["relief"],
+  "alive": { "rests": "a still sheet of domes under a still key holds still until the page swaps its live image" },
+  "beats": ["Opens on a sheet of low domes, the left half in the ground's tone (live image 0) and the right half in the ink's (the material's picture)", "setLive(1) swaps the live texture and the left half turns to the ink's tone, with no recompile"]
+}

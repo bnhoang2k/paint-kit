@@ -122,4 +122,10 @@ describe("palette token names", () => {
       "the bar names the tokens ground --ground, ink --ink, accents [--glow] but the painter reads ground --ground, ink --ink, accents [--accent], so a swap would move tokens the painter never reads",
     );
   });
+  it("compares named tokens when the painter lists them, and skips them when it does not", () => {
+    const bar = { ...t([]), named: { sky: "var(--sky)" } };
+    expect(tokenMismatch(bar, { ...t([]), named: { sky: "--sky" } })).toBeNull();
+    expect(tokenMismatch(bar, t([]))).toBeNull();
+    expect(tokenMismatch(bar, { ...t([]), named: { sky: "--other" } })).not.toBeNull();
+  });
 });

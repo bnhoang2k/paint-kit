@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/camera",
+  "switch": "camera-no-plane",
+  "why": "Engine fault 'camera-no-plane'. test/pages/camera/camera.test.ts's row (b) must fail on it."
+}

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit kit-only</title>
+<!-- The kit-only test page (Task 40, spec 39): a paper sheet under a key, every part from a kit factory, and a bar.json
+     that sets kitOnly, so the parts check runs and passes. test/faults/parts-* are copies with one custom part. Values: notes.md. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.012 85);
+    --ink: oklch(0.23 0.02 260);
+    --accent: oklch(0.76 0.13 70);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.27 0.012 260);
+      --ink: oklch(0.91 0.02 85);
+      --accent: oklch(0.8 0.12 70);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  paint(document.querySelector("canvas"), {
+    seed: Number(new URLSearchParams(location.search).get("seed") ?? 1),
+    detail: 0.6,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.sheet({ warp: 0.4 })],
+    materials: [materials.paper()],
+    lights: [lights.key({ dir: [-0.5, 0.6, 0.62], level: 0.7, kelvin: 5000 }), lights.ambient(0.5)],
+  });
+</script>
+</body>
+</html>

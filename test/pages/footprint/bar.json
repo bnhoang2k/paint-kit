@@ -1,0 +1,11 @@
+{
+  "id": "footprint-test",
+  "reference": { "shelfKey": "none", "title": "Formula water to the horizon under a low sun straight ahead and the sky, seen by a low perspective camera: far waves fade by the pixel's footprint and their slopes widen the sun's path (the footprint law). This page tests the engine and its laws, not a look" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["footprint"],
+  "footprint": { "sunPath": true },
+  "alive": { "t0": 2, "t1": 3.6 },
+  "beats": ["Opens on a pale sky over a low horizon with a low warm sun at the top centre, and water to the horizon: a sun path of glints runs down the water toward the eye, fine and broken near, a soft bright band far"]
+}

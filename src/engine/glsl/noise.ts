@@ -56,3 +56,44 @@ float fbm(vec2 p, int octaves) {
   return s / n;
 }
 `;
+
+/**
+ * Seamless gradient noise (needs GLSL_HASH). `pkTileNoise(p, period)` is about -1..1 and repeats exactly every
+ * `period` lattice cells in x and y (a whole number each): the lattice index is wrapped by `mod(cell, period)`, so
+ * the cell at `period` reads the same gradient as the cell at 0. `pkTileFbm` doubles `p` and `period` each octave,
+ * so every octave stays whole across the tile, and shifts each octave by a fixed non-whole amount so the sum is not
+ * 0 at whole-number `p` (gradient noise is 0 there). The `seed` overloads hash the wrapped cell plus the seed, so a
+ * different seed gives a different tile, not the same tile slid: any seed tiles (an offset of `p` by a whole multiple of the
+ * period changes nothing, and any other whole-number offset only slides the tile, while a seed gives a different tile). The forms without a seed use `vec2(0.0)`.
+ */
+export const GLSL_TILE_NOISE = /* glsl */ `
+vec2 _pkTileGrad(vec2 cell, vec2 period, vec2 seed) {
+  // floor(mod(cell + 0.5, period)): a driver that computes x / y as x * (1 / y) may return period, not 0, from a
+  // plain mod at an exact multiple; the half-cell shift keeps the quotient away from a whole number.
+  vec2 w = floor(mod(cell + 0.5, period));
+  return normalize(hash22(w + seed * 157.0) * 2.0 - 1.0 + 1e-4);
+}
+float pkTileNoise(vec2 p, vec2 period, vec2 seed) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = dot(_pkTileGrad(i, period, seed), f);
+  float b = dot(_pkTileGrad(i + vec2(1.0, 0.0), period, seed), f - vec2(1.0, 0.0));
+  float c = dot(_pkTileGrad(i + vec2(0.0, 1.0), period, seed), f - vec2(0.0, 1.0));
+  float d = dot(_pkTileGrad(i + vec2(1.0, 1.0), period, seed), f - vec2(1.0, 1.0));
+  return 1.4 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+float pkTileNoise(vec2 p, vec2 period) { return pkTileNoise(p, period, vec2(0.0)); }
+/** \`octaves\` of pkTileNoise (up to 8), each octave twice the frequency and period of the last. About -1..1. */
+float pkTileFbm(vec2 p, vec2 period, int octaves, vec2 seed) {
+  float s = 0.0, a = 0.5, n = 0.0;
+  for (int i = 0; i < 8; i++) {
+    if (i >= octaves) break;
+    // builder: 0.37 and 0.71 are the octave shift, any non-whole pair works; it keeps every octave off the lattice at whole-number p.
+    s += a * pkTileNoise(p + vec2(0.37, 0.71) * float(i), period, seed);
+    n += a; p *= 2.0; period *= 2.0; a *= 0.5;
+  }
+  return s / n;
+}
+float pkTileFbm(vec2 p, vec2 period, int octaves) { return pkTileFbm(p, period, octaves, vec2(0.0)); }
+`;

@@ -10,7 +10,8 @@
      readable they are. `data-paint-text="always"` marks text that must stay readable everywhere (the heading);
      `data-paint-text="lit"` marks text that need only be readable inside the lamp's pool (the paragraph).
      test/pages/paper.test.ts reads these attributes; change both together. The tokens are this page's palette,
-     for light and dark. -->
+     for light and dark. `?camera=ortho` passes an explicit `camera: { kind: "ortho" }` (the default), so
+     test/pages/camera/camera.test.ts can hold the two frames equal. -->
 <style>
   :root {
     --ground: oklch(0.94 0.015 85);
@@ -53,6 +54,7 @@
       lights.lamp({ at: [0.2, -0.05, 0.8], aim: [0.22, 0.3, 0], cone: 22, soft: 8, level: 1.15, kelvin: 2900 }),
       lights.ambient(0.3),
     ],
+    ...(new URLSearchParams(location.search).get("camera") === "ortho" ? { camera: { kind: "ortho" } } : {}),
   });
 </script>
 </body>

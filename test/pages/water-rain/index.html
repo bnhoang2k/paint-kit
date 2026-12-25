@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit water at night</title>
+<style>
+  :root { --ground: oklch(0.93 0.02 80); --ink: oklch(0.22 0.04 255); --deep: oklch(0.42 0.05 245); }
+  html, body { margin: 0; height: 100%; background: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage, canvasToSheet } from "paint-kit";
+  // The programs linked so far, so a test can hold that a touch compiles none.
+  window.compiled = 0;
+  const link = WebGL2RenderingContext.prototype.linkProgram;
+  WebGL2RenderingContext.prototype.linkProgram = function (p) { window.compiled++; return link.call(this, p); };
+  const q = new URLSearchParams(location.search);
+  const num = (k, d) => Number(q.get(k) ?? d);
+  const camera = { kind: "perspective", eye: [0, -0.75, 0.95], target: [0, 0.02, 0], up: [0, 0, 1], fovY: 44 };
+  // ?touch=1: a press rings the water, a drag leaves small rings behind it.
+  const touches = [];
+  let now = 0;
+  Object.assign(window, { touches, camera, canvasToSheet });
+  if (q.has("touch")) {
+    const canvas = document.querySelector("canvas");
+    let last = null;
+    const ring = (e, strength, size) => {
+      const at = canvasToSheet(camera, [e.offsetX, e.offsetY], { w: canvas.clientWidth, h: canvas.clientHeight });
+      if (!at) return;
+      while (touches.length && now - touches[0].start > 1.1) touches.shift();
+      touches.push({ at, start: now, strength, size });
+      last = at;
+    };
+    canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); ring(e, 1, 0.3); });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!e.buttons || !last) return;
+      const at = canvasToSheet(camera, [e.offsetX, e.offsetY], { w: canvas.clientWidth, h: canvas.clientHeight });
+      if (at && Math.hypot(at[0] - last[0], at[1] - last[1]) > 0.06) ring(e, 0.7, 0.14);
+    });
+  }
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: 1,
+    detail: num("detail", 1),
+    camera,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--deep"] }),
+    fields: [fields.water({ waves: num("waves", 16), speed: 0.8, depth: num("depth", 0.5), horizon: true, ...(q.has("touch") ? { touch: (t) => { now = t; return touches; } } : {}), ...(num("rain", 0.6) > 0 ? { rain: { amount: num("rain", 0.6), size: num("size", 0.16) } } : {}) })],
+    materials: [materials.water({ body: 0.9, soft: num("soft", 0.1) })],
+    lights: [
+      lights.studio({ level: 1, walls: 0.5, distance: 2.2, fill: 0.5, panels: [
+        { dir: [-0.5, 0.75, 0.75], size: [34, 5], kelvin: 2300, level: 14 * num("lamp", 2) },
+        { dir: [-0.35, 0.35, 1], size: [30, 4], kelvin: 2300, level: 14 * num("lamp", 2) },
+        { dir: [0.7, 0.8, 0.6], size: [5, 12], kelvin: 2500, level: 6 * num("lamp", 2) },
+      ] }),
+    ],
+  });
+</script>
+</body>
+</html>

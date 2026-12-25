@@ -2,7 +2,11 @@
 // covers the law end to end.
 import { describe, expect, it } from "vitest";
 import { joinSchemes } from "../../src/checks/types.ts";
-import { brightCentroid, brightMask, chromaDistance, E_NOT_READ, foilTexels, pointChromaShift, GRATING_U_BIN, sheetHeld, U_SPAN, uSpread, turnOfTilt, GROOVE_APART, GROOVE_BIN, GROOVE_MIN_PX, GROOVE_SHARE_BIN, grooveApart, grooveApartPair, grooveMatch, groupColours, iridescenceVerdict, NORMAL_BIN, type IridescenceReading, shadowMask, shadowOracle, shadowVerdict, causticAlone, causticVerdict, falloffPlan, kneeBiases, OUTSIDE_AZIMUTHS, poolSlot, highlightVerdict, hueDistance, lineWidth, MIN_TILES, rampAt, reliefChange, reliefVerdict, slope, specularCentroid, tileFaces, tileSpread, TILE_WHITE, transmitGrounds, transmitVerdict, type HighlightReading, type TileFace, type TileMoment, type TransmitMove } from "../../src/checks/relight.ts";
+import { customVerdict, emberLight, firstOf, shadowLight, tintLight, type CustomMaterial, type LightInfo } from "../../src/checks/relight.ts";
+import { lawsOf } from "../../src/engine/fallback.ts";
+import type { Law, Light, Material } from "../../src/engine/types.ts";
+import { rmsSlope, seaReliefPoints, SEA_RELIEF } from "../../src/checks/laws/sea-slope.ts";
+import { brightCentroid, brightMask, chromaDistance, E_NOT_READ, foilTexels, pointChromaShift, GRATING_U_BIN, sheetHeld, U_SPAN, uSpread, turnOfTilt, GROOVE_APART, GROOVE_BIN, GROOVE_MIN_PX, GROOVE_SHARE_BIN, grooveApart, grooveApartPair, grooveMatch, groupColours, iridescenceVerdict, NORMAL_BIN, type IridescenceReading, shadowMask, shadowOracle, shadowVerdict, causticAlone, causticVerdict, falloffPlan, kneeBiases, OUTSIDE_AZIMUTHS, OUTSIDE_RINGS, outsideProbe, patchOutsideCone, poolSlot, highlightVerdict, hueDistance, lineWidth, MIN_TILES, rampAt, reliefChange, reliefVerdict, slope, specularCentroid, tileFaces, tileSpread, TILE_WHITE, transmitGrounds, transmitVerdict, type HighlightReading, type TileFace, type TileMoment, type TransmitMove } from "../../src/checks/relight.ts";
 
 /** relight.tileSpread's value. */
 const SPREAD = 0.07;
@@ -291,6 +295,33 @@ describe("relight helpers", () => {
     expect(OUTSIDE_AZIMUTHS.slice(0, 4)).toEqual([0, 180, 90, 270]);
     expect(OUTSIDE_AZIMUTHS).toHaveLength(24);
     expect([...OUTSIDE_AZIMUTHS].sort((a, b) => a - b)).toEqual(Array.from({ length: 24 }, (_, k) => k * 15));
+  });
+
+  // Phase 4 (bar 01's high lamp). Expected, set before measuring: the rings run 1.5 down by 0.05 to 1.05; a page the
+  // 1.5 ring reaches keeps its ring and azimuth; bar 01's lamp at z 0.35 (source at 471 px, aim 0.3) misses the page
+  // on the 1.5 ring and gets a tighter ring whose whole patch lies outside the cone.
+  it("the outside probe tries the 1.5 x cone ring first, then down by 0.05 to 1.05", () => {
+    expect(OUTSIDE_RINGS).toEqual([1.5, 1.45, 1.4, 1.35, 1.3, 1.25, 1.2, 1.15, 1.1, 1.05]);
+  });
+
+  it("a page the 1.5 ring reaches keeps it; bar 01's high lamp gets a tighter ring wholly outside its cone", () => {
+    const [w, h] = [960, 600];
+    const low = { at: [0.5, 454 / 600, 0.2] as Vec3, aim: [0.5, 0.3, 0] as Vec3, cone: 62 };
+    expect(outsideProbe(low, w / h, w, h)).toMatchObject({ ring: 1.5, azimuth: 180 });
+    const core = { at: [0.62, -0.1, 0.9] as Vec3, aim: [0.6, 0.55, 0] as Vec3, cone: 28 };
+    expect(outsideProbe(core, w / h, w, h)).toMatchObject({ ring: 1.5, azimuth: 240 });
+    const high = { at: [0.5, 471 / 600, 0.35] as Vec3, aim: [0.5, 0.3, 0] as Vec3, cone: 62 };
+    // Every point of its 1.5 ring misses the sheet or meets it past the page's bottom edge (the check's 9 px inset).
+    for (const az of OUTSIDE_AZIMUTHS) {
+      const q = lampRingPoint(high, w / h, 1.5 * high.cone, az);
+      expect(q === null || q[1] * h >= h - 9, `azimuth ${az}`).toBe(true);
+    }
+    const p = outsideProbe(high, w / h, w, h)!;
+    expect(p.ring).toBeLessThan(1.5);
+    expect(p.ring).toBeGreaterThanOrEqual(1.05);
+    expect(patchOutsideCone(high, w / h, p.point, w, h)).toBe(true);
+    // The patch test itself: the aim point's patch is inside the cone.
+    expect(patchOutsideCone(high, w / h, [0.5, 0.3], w, h)).toBe(false);
   });
 
   it("core.html's dark lamp at 960 x 600: the old four turns miss the page, the ring crosses it", () => {
@@ -724,6 +755,59 @@ describe("reliefVerdict: the raw floor under the relative change (Phase 2 Task 2
   });
 });
 
+describe("reliefVerdict on a sea (Phase 4 Task 4b, Decision 6)", () => {
+  // A flat sheet (range 0), as every sea's is; the frame change reads over the pixels whose ray meets the sheet, as for any page.
+  const lim = { diff: 0.013, raw: 0.001, range: 0.003, seaSlope: 0.064 };
+  const frames = { diff: 0.05, raw: 0.02, brightness: 0.4, range: 0 };
+
+  it("passes a flat sheet whose sea's rms slope is over the limit", () => {
+    const v = reliefVerdict({ ...frames, seaSlope: 0.17 }, lim);
+    expect(v.status).toBe("pass");
+    expect(v.line).toMatch(/sea's rms slope 0\.17/);
+    expect(v.measured["relief.seaSlope"]).toBe(0.17);
+  });
+  it("fails a flat sheet whose sea's slope is at or under the limit, naming the sea", () => {
+    for (const slope of [0, 0.064]) {
+      const v = reliefVerdict({ ...frames, seaSlope: slope }, lim);
+      expect(v.status).toBe("fail");
+      expect(v.line).toMatch(/the sea is flat: rms slope .* at or under 0\.064/);
+      expect(v.line).not.toMatch(/the sheet is flat/);
+    }
+  });
+  it("fails a sea that has relief when the light does not change the frame (sun-sheet-fixed): the frame rule is unchanged", () => {
+    const v = reliefVerdict({ ...frames, diff: 0.002, raw: 0.0004, seaSlope: 0.17 }, lim);
+    expect(v.status).toBe("fail");
+    expect(v.line).toMatch(/changes the frame by 0\.0020, at or under 0\.013/);
+    expect(v.line).not.toMatch(/flat/);
+  });
+  it("fails a flat sheet with no ocean field as today (no sea slope read), and one whose sea cannot be probed", () => {
+    for (const seaSlope of [undefined, null]) {
+      const v = reliefVerdict({ ...frames, seaSlope }, lim);
+      expect(v.status).toBe("fail");
+      expect(v.line).toMatch(/the sheet is flat: height range 0\.0+, at or under the floor 0\.003/);
+    }
+  });
+  it("says an ocean the probe cannot read is there, and why, on a null reading only", () => {
+    expect(reliefVerdict({ ...frames, seaSlope: null }, lim).line).toMatch(/the sheet is flat: .*\(an ocean field the probe cannot read: no float render targets\)/);
+    expect(reliefVerdict({ ...frames, seaSlope: undefined }, lim).line).not.toMatch(/ocean field/);
+  });
+  it("ignores the sea when the sheet itself has relief", () => {
+    expect(reliefVerdict({ ...frames, range: 0.03, seaSlope: 0 }, lim).status).toBe("pass");
+  });
+  it("reads the slope over a 16 x 16 grid of one 200 m square, in sheet units, as the root of the mean of sx^2 + sy^2", () => {
+    const pts = seaReliefPoints(100);
+    expect(pts.length).toBe(SEA_RELIEF.n * SEA_RELIEF.n);
+    const xs = pts.map((p) => p[0]);
+    expect(Math.min(...xs)).toBeCloseTo(-0.9375, 9); // (0.5 / 16 - 0.5) x 200 m / 100 m per unit
+    expect(Math.max(...xs)).toBeCloseTo(0.9375, 9);
+    expect(rmsSlope([{ slope: [0.3, 0.4] }, { slope: [0.3, 0.4] }])).toBeCloseTo(0.5, 12);
+    expect(rmsSlope([{ slope: [0, 0] }])).toBe(0);
+  });
+  it("keeps the limit under half the weakest honest sea (the gap rule's half)", () => {
+    expect(threshold("relight.minSeaSlope", null)).toBeLessThanOrEqual(0.5 * 0.12963); // the weakest honest reading over the whole set (detail 0, bar 15 seed 3, t 5 s)
+  });
+});
+
 describe("shadow law helpers (Phase 2 Task 7)", () => {
   const W = 40;
   const H = 30;
@@ -1118,7 +1202,7 @@ describe("iridescence law helpers (Phase 2 Task 14)", () => {
   });
 
   it("thresholds.json holds the four iridescence keys with a value over 0", () => {
-    for (const k of ["relight.iridescenceShift", "relight.iridescenceMatch", "relight.iridescenceApart", "relight.iridescenceSpread"]) expect(threshold(k, null)).toBeGreaterThan(0);
+    for (const k of ["relight.iridescenceShift", "relight.iridescenceMatch", "relight.iridescenceApart", "relight.iridescenceSpread"] as const) expect(threshold(k, null)).toBeGreaterThan(0);
   });
 });
 
@@ -1711,7 +1795,7 @@ describe("iridescence law, the film branch (Phase 2 Task 18)", () => {
       expect(lim).toEqual({ shift: 1, match: 2, band: 3, apart: 4, spread: 5 });
     });
     it("thresholds.json holds the four film keys with a value over 0", () => {
-      for (const k of ["relight.filmShift", "relight.filmMatch", "relight.filmApart", "relight.filmSpread"]) expect(threshold(k, null)).toBeGreaterThan(0);
+      for (const k of ["relight.filmShift", "relight.filmMatch", "relight.filmApart", "relight.filmSpread"] as const) expect(threshold(k, null)).toBeGreaterThan(0);
     });
   });
 
@@ -1747,5 +1831,68 @@ describe("iridescence law, the film branch (Phase 2 Task 18)", () => {
       expect(v.status).toBe("pass");
       expect(v.measured).toEqual({ "iridescence.light": 1, "iridescence.film.key": 1 });
     });
+  });
+});
+
+describe("customVerdict: a material the page writes itself (header, Custom materials)", () => {
+  const m = (laws: Law[], lobe: CustomMaterial["lobe"], slot = 0, id = "sea"): CustomMaterial => ({ slot, id, laws, lobe });
+  it("is null with no custom material, and partial for an engine with no __paint.parts()", () => {
+    expect(customVerdict([])).toBeNull();
+    expect(customVerdict("old")!.result.status).toBe("partial");
+    expect(customVerdict("old")!.result.line).toMatch(/run paint-kit init again/);
+  });
+  it("fails a custom material that declares no laws, and still adds the highlight its lobe implies", () => {
+    const v = customVerdict([m([], true)])!;
+    expect(v.result.status).toBe("fail");
+    expect(v.result.line).toMatch(/sea \(slot 0\) declares no laws/);
+    expect(v.laws).toEqual(["highlight"]);
+    expect(v.implied.get(0)).toEqual(["highlight"]);
+  });
+  it("adds highlight for a lobe the material does not declare, and nothing for one it does or a matte one", () => {
+    expect(customVerdict([m(["relief"], true)])!.laws).toEqual(["relief", "highlight"]);
+    expect(customVerdict([m(["relief"], true)])!.result.status).toBe("pass");
+    expect(customVerdict([m(["relief", "highlight"], true)])!.implied.size).toBe(0);
+    expect(customVerdict([m(["relief"], false)])!.laws).toEqual(["relief"]);
+  });
+  it("is partial when a lobe cannot be read", () => {
+    const v = customVerdict([m(["relief"], { notRead: "its slot has no pixels on the frame" })])!;
+    expect(v.result.status).toBe("partial");
+    expect(v.result.line).toMatch(/the specular lobe of sea \(slot 0\) cannot be read: its slot has no pixels on the frame/);
+  });
+});
+
+// A light at level 0 declares nothing (Phase 4 Task 4): firstOf skips it, lawsOf leaves out its laws.
+describe("a light at level 0 declares nothing", () => {
+  const info = (id: string, props: Record<string, unknown>): LightInfo => ({ id, laws: [], props });
+  it("firstOf skips a light whose level is exactly 0 and never skips one with no level", () => {
+    expect(firstOf({ lights: [info("key", { level: 0 }), info("lamp", { level: 0.1 })] }, ["key"])).toBe(-1);
+    expect(firstOf({ lights: [info("key", { level: 0 }), info("key", { level: 0.4 })] }, ["key"])).toBe(1);
+    expect(firstOf({ lights: [info("key", { level: 0.001 })] }, ["key"])).toBe(0);
+    expect(firstOf({ lights: [info("key", {})] }, ["key"])).toBe(0);
+    // The hook's own `level` field is read first.
+  });
+  it("tint, shadow and ember selection skip a light at level 0", () => {
+    const glow = (level: number | undefined): LightInfo => ({ id: "glow", laws: ["tint"], props: level === undefined ? {} : { level } });
+    expect(tintLight({ lights: [glow(0), glow(0.3)] })).toBe(1);
+    expect(tintLight({ lights: [glow(0)] })).toBe(-1);
+    expect(tintLight({ lights: [glow(undefined)] })).toBe(0);
+    const key = (level: number): LightInfo => ({ id: "key", laws: ["relief", "shadow"], props: { level, shadow: { soft: 0.5 } } });
+    expect(shadowLight({ lights: [key(0), key(0.5)] })).toBe(1);
+    expect(shadowLight({ lights: [key(0)] })).toBe(-1);
+    expect(shadowLight({ lights: [{ id: "key", laws: [], props: { level: 1, shadow: null } }] })).toBe(-1);
+    const ember = (level: number): LightInfo => ({ id: "ember", laws: ["tint"], props: { level } });
+    expect(emberLight({ lights: [ember(0), ember(0.2)] })).toBe(1);
+    expect(emberLight({ lights: [ember(0)] })).toBe(-1);
+  });
+  it("lawsOf leaves out the laws of a light at level 0, as drawn now (a per-frame level is read at t)", () => {
+    const light = (id: string, laws: Law[], level: unknown): Light => ({ id, laws, props: { level } }) as unknown as Light;
+    const paper = { id: "paper", laws: ["relief"] } as unknown as Material;
+    const lamp = light("lamp", ["falloff"], 0.1);
+    expect(lawsOf([paper], [light("key", ["shadow"], 0), lamp])).toEqual(["relief", "falloff"]);
+    expect(lawsOf([paper], [light("key", ["shadow"], 0.5), lamp])).toEqual(["relief", "shadow", "falloff"]);
+    expect(lawsOf([paper], [light("key", ["shadow"], undefined)])).toEqual(["relief", "shadow"]);
+    const fn = light("glow", ["tint"], (t: number) => (t < 1 ? 0 : 1));
+    expect(lawsOf([], [fn], 0)).toEqual([]);
+    expect(lawsOf([], [fn], 2)).toEqual(["tint"]);
   });
 });

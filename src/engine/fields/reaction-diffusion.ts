@@ -19,7 +19,7 @@
 // warning says so, and the field would otherwise warn again on every replay (each replay re-inits it).
 import { HEADER, VS_FULLSCREEN, locations, program, quad } from "../gl.ts";
 import { STEP, tickClock } from "../loop.ts";
-import { GLSL_SHEET, sheetDefines } from "../sheet.ts";
+import { GLSL_SHEET, sheetDefines, type Sheet } from "../sheet.ts";
 import type { Field } from "../types.ts";
 
 export type ReactionDiffusionOptions = {
@@ -111,6 +111,8 @@ export function reactionDiffusion(opts: ReactionDiffusionOptions = {}): Field {
   return {
     kind: "grown",
     writes: ["height", "coverage"],
+    props: { ...opts },
+    with: (p) => reactionDiffusion({ ...opts, ...p } as ReactionDiffusionOptions),
     init(gl, ctx) {
       const { rand } = ctx;
       const depth = Math.max(0, opts.depth ?? RELIEF_TEXELS);
@@ -206,7 +208,17 @@ export function reactionDiffusion(opts: ReactionDiffusionOptions = {}): Field {
         }
       };
 
+      const drawFor = (sheet: Sheet) => {
+        if (!draw || draw.float !== sheet.float) {
+          if (draw) gl.deleteProgram(draw.prog);
+          const prog = program(gl, VS_FULLSCREEN, HEADER + sheetDefines(sheet.float) + GLSL_SHEET + DRAW);
+          draw = { float: sheet.float, prog, loc: locations(gl, prog) };
+        }
+        return draw;
+      };
+
       return {
+        build: (sheet) => void (canStep && drawFor(sheet)),
         // A plate that cannot step has nothing to settle: no settle ticks, so reduced motion replays no empty ticks.
         settleTicks: canStep ? SETTLE_TICKS : 0,
         settled: () => !canStep || clock.ticks >= SETTLE_TICKS,
@@ -214,12 +226,7 @@ export function reactionDiffusion(opts: ReactionDiffusionOptions = {}): Field {
           const from = clock.ticks;
           step(from, clock.advance(t, dt));
           if (!read) return; // cannot step: leave the "no effect" layer the engine cleared
-          if (!draw || draw.float !== sheet.float) {
-            if (draw) gl.deleteProgram(draw.prog);
-            const prog = program(gl, VS_FULLSCREEN, HEADER + sheetDefines(sheet.float) + GLSL_SHEET + DRAW);
-            draw = { float: sheet.float, prog, loc: locations(gl, prog) };
-          }
-          const { prog, loc } = draw;
+          const { prog, loc } = drawFor(sheet);
           // Cover fit: the long side spans the plate. One plate texel is long / N sheet px, short-side units below.
           const long = Math.max(sheet.w, sheet.h);
           const short = Math.min(sheet.w, sheet.h);

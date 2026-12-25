@@ -10,8 +10,10 @@
      differs and the grating sends each a different colour; tilting the card sweeps the colour round the burst. Printed
      line art (a sun ring, a frame and three wave lines, the sheet's picture ink) sits over the foil and covers it, so
      it stays readable. The card's words are printed on its paper face, not over the foil.
-     Slots: 0 the page (paper at the ground tone), 1 the card face (paper at tone 0.25, the card-stock accent), 2 the art
-     window (foil). Light 0 is the key (relight's relief, shadow and iridescence laws use it), light 1 the ambient.
+     Slots: 0 the page (paper at the ground tone), 1 the card face (paper at tone 0.25, the card-stock accent, under a
+     clear satin varnish), 2 the art window (foil). Light 0 is the key (relight's relief, shadow and iridescence laws use
+     it), light 1 the ambient, light 2 a studio (an overhead softbox and a rim strip on dark walls): the foil and the
+     varnished face reflect its panels, and the panels' images cross the card as it tips.
      The pointer's job (both: it tilts the card and turns the key) and the foil's pull are the paint call's below, as
      The owner kept them in the look review. Every number is in notes.md with its source or "builder".
      `window.__card` is the card's centre in CSS px. -->
@@ -80,6 +82,18 @@
   // The key light (casts), the ambient. The foil: grating options, pull default.
   const KEY = { dir: [-0.6, 0.5, 0.62], level: 0.85, soft: 0.8 };
   const AMBIENT = 0.15;
+  // The studio (notes.md, Studio): dark walls, an overhead softbox and a rim strip across from the key, daylight heads.
+  // A panel's level is relative to the room's. The card face's varnish share.
+  const STUDIO = {
+    level: 0.05,
+    walls: 0,
+    distance: 0.6,
+    panels: [
+      { dir: [0, 0, 1], size: [30, 20], kelvin: 5600, level: 30 },
+      { dir: [0.384, -0.32, 0.866], size: [40, 8], kelvin: 5600, level: 30 },
+    ],
+  };
+  const VARNISH = 0.5;
   const FOIL = { spacing: 1.5, orders: 2, roughness: 0.3, tone: 0 };
   // The look review's three knobs, as the owner kept them (notes.md, Look review).
   const LOOK = { job: "both", pull: 0.3, target: "nearest" };
@@ -166,10 +180,11 @@ vec2 fieldDir(vec2 uv, vec2 q) {
   const lightsOf = (m) => [
     lights.key({ dir: keyDir(m), level: KEY.level, shadow: { soft: KEY.soft } }),
     lights.ambient(AMBIENT),
+    lights.studio(STUDIO),
   ];
   const materialsOf = (look) => [
     materials.paper({ tone: 0 }),
-    materials.paper({ tone: 0.25 }),
+    materials.paper({ tone: 0.25, varnish: VARNISH }),
     materials.foil({ spacing: FOIL.spacing, orders: FOIL.orders, roughness: FOIL.roughness, tone: FOIL.tone, pull: look.pull, pullTarget: look.target }),
   ];
   const tiltOf = (look) => ({ max: TILT.max, drive: look.job === "light" ? "none" : "pointer" });

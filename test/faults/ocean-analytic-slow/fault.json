@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/ocean-analytic.html",
+  "switch": "ocean-analytic-slow",
+  "why": "The fault flag is set (glsl/ocean.ts, PK_FAULT_*): every wave's phase advances at 0.5 omega, so the ocean law's (a) fails."
+}

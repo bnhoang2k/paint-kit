@@ -18,7 +18,7 @@ afterAll(async () => {
 const GROUPS: [string, (n: string) => boolean][] = [
   ["relight and detail", (n) => n === "relight" || n === "detail"],
   ["flash", (n) => n === "flash"],
-  ["the other six checks", (n) => !["relight", "detail", "flash"].includes(n)],
+  ["the other checks", (n) => !["relight", "detail", "flash"].includes(n)],
 ];
 for (const seed of [1, 2, 3])
   for (const [label, pick] of GROUPS)

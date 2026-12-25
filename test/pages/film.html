@@ -81,7 +81,7 @@ float fieldParam(vec2 uv, vec2 q) {
     fields: [panels],
     materials: [
       materials.matte({ tone: 0 }),
-      materials.film({ range: pair("range", [100, 400]), ior: num("ior", 1.3), base: "dielectric", pull: num("pull", 0.3), pullTarget: "nearest" }),
+      materials.film({ range: pair("range", [100, 400]), ior: num("ior", 1.3), base: q.get("base") ?? "dielectric", pull: num("pull", 0.3), pullTarget: "nearest" }),
     ],
     lights: [lights.key({ dir: [0.55, 0.05, 0.83], level: 0.85 }), lights.ambient(0.25)],
     tilt: { max: 20, drive: "none" },

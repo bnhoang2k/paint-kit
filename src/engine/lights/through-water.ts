@@ -44,7 +44,7 @@ export function throughWater(light: Light, opts: ThroughWaterOptions = {}): Ligh
       const inner = light.with ? light.with(rest) : { ...light, props: { ...light.props, ...rest } };
       return throughWater(inner, { caustic: typeof k === "number" ? k : caustic });
     },
-    ...(light.testPositions ? { testPositions: (step: 0 | 1) => light.testPositions!(step) } : {}),
+    ...(light.testPositions ? { testPositions: (step: 0 | 1, swing?: number) => light.testPositions!(step, swing) } : {}),
     ...(light.frame ? { frame: (t: number, p: [number, number]): Uniforms => lift(light.frame!(t, p)) } : {}),
     glsl:
       light.glsl.replaceAll("$", "$_in") +

@@ -9,13 +9,13 @@ import { resolveTarget } from "../../src/checks/gate.ts";
 import { closeBrowsers } from "../../src/checks/harness.ts";
 import { checkScheme, FILM_E_NOT_READ, filmLimits, filmSchemeReading, filmVerdict } from "../../src/checks/relight.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
-import { threshold } from "../../src/checks/threshold.ts";
+import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const STEEL = "?range=26,54&ior=2.343";
 const SCHEMES = ["light", "dark"] as const;
 const CASES = SCHEMES.flatMap((scheme) => [1, 2, 3].map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
-const th = (n: string) => threshold(n, null);
+const th = (n: ThresholdName) => threshold(n, null);
 
 let server: { url: string; close(): Promise<void> };
 beforeAll(async () => {

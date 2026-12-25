@@ -2,6 +2,7 @@
 // a grating. The colour itself is read on the screen in test/pages/foil.test.ts.
 import { describe, expect, it } from "vitest";
 import * as engine from "../../src/engine/index.ts";
+import { madeBy } from "../../src/engine/kit.ts";
 import { gratingWhite } from "../../src/engine/glsl/grating.ts";
 import { foil } from "../../src/engine/materials/foil.ts";
 import { shadeSource } from "../../src/engine/shade.ts";
@@ -11,7 +12,9 @@ const ok = { spacing: 1.5, pull: 0.3, pullTarget: "nearest" } as const;
 
 describe("materials.foil", () => {
   it("is in the engine's materials, with the iridescence and highlight laws and the grating flag", () => {
-    expect(engine.materials.foil).toBe(foil);
+    // The public factory is this one, marked as the kit's (src/engine/kit.ts): same material, same GLSL.
+    expect(engine.materials.foil(ok).glsl).toBe(foil(ok).glsl);
+    expect(madeBy(engine.materials.foil(ok))).toBe("materials.foil");
     const m = foil(ok);
     expect(m.laws).toEqual(["iridescence", "highlight"]);
     expect(m.grating).toBe(true);
@@ -47,10 +50,10 @@ describe("materials.foil", () => {
 
   it("the shade pass compiles the grating and the spectrum only on a page with a grating material", () => {
     const key = engine.lights.key({ dir: [0.5, 0, 0.87], level: 0.8 });
-    const plain = shadeSource([engine.materials.matte(), engine.materials.sheen({ roughness: 0.3, anisotropy: 0 })], [key], true);
+    const plain = shadeSource([engine.materials.matte(), engine.materials.sheen({ roughness: 0.3, anisotropy: 0 })], [key]);
     // (specColour names the grating under an #ifdef that is off there.)
     expect(plain).not.toMatch(/#define PK_GRATING|vec3 gratingSpec\(|PK_SPECTRUM_LUT/);
-    const withFoil = shadeSource([engine.materials.matte(), foil(ok)], [key], true);
+    const withFoil = shadeSource([engine.materials.matte(), foil(ok)], [key]);
     expect(withFoil).toMatch(/#define PK_GRATING\n/);
     expect(withFoil).toMatch(/vec3 gratingSpec\(MatOut m/);
     expect(withFoil).toMatch(/const vec3 PK_SPECTRUM_LUT\[81\]/);

@@ -1,0 +1,45 @@
+{
+  "id": "export-wool_plaid-seam-sett",
+  "name": "wool_plaid",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (seam): a copy of swatches/wool_plaid whose page-written weave field repeats its colour sett every 66 threads on a 64-thread tile, read by the thread index along the tile (tiles: true kept), so the check does not close on the tile edge; the export check must fail it at every seed for its colour seam."
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent-orange",
+      "--accent-rust",
+      "--accent-brown"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 640,
+    "height": 640
+  },
+  "tile": {
+    "metres": 0.192,
+    "repeat": true,
+    "detailScaleMm": 0.1875
+  },
+  "export": {
+    "colorQuality": 1,
+    "colorQualityReason": "a yarn-dyed block check whose yarn colours change every few pixels where two bands cross: the export check reads the JPEG off the live swatch at the kit's 0.92 (meanDE 1.126, worstTenthDE 3.009 at seed 1), at 0.95 (0.947, 2.696) and at 0.97 (0.823, 2.547); 1.0 is the lowest of 0.95, 0.97 and 1.0 that passes at seeds 1 to 3"
+  },
+  "beats": [
+    "A square of wool block check, thick twisted yarns over and under in four warm bands, solid where like colours cross and a fine checker where two colours cross, lit from one side, that repeats with no seam"
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/paper-back",
+  "switch": "backlight-ground-spill",
+  "why": "The light from behind reaches the bare ground (coverage 0) and is added there (shade.ts under PK_FAULT_BACKLIGHT_GROUND_SPILL). The transmit law's paper branch (d) should fail on it (test/pages/paper-back/paper-back.test.ts)."
+}

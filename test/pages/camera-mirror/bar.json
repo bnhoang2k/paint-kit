@@ -1,0 +1,10 @@
+{
+  "id": "camera-mirror-test",
+  "reference": { "shelfKey": "none", "title": "A still pool under the sky seen by a steep perspective camera, mirroring the sky more toward the far side (the mirror law under a camera; test/pages/pool-mirror's call)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["mirror"],
+  "alive": { "rests": "a still pool holds still" },
+  "beats": ["Opens on a still pool whose pale floor the blue sky's light cools, seen from above its near side, mirroring the sky a little more toward the far side"]
+}

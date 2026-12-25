@@ -1,0 +1,12 @@
+{
+  "id": "views-test",
+  "reference": { "shelfKey": "none", "title": "A lamp page whose day view swaps the lamp for a key (bar 01 copy, views test)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1],
+  "laws": ["relief", "falloff"],
+  "alive": { "rests": "a printed sheet holds still" },
+  "text": { "always": ["#hint"], "lit": ["#typed"] },
+  "beats": ["Opens with a lamp under the page; ?mode=day swaps the lamp for a key light and the page reads by day"],
+  "views": [{ "name": "day", "query": "mode=day", "laws": ["relief"] }]
+}

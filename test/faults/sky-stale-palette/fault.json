@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/sky",
+  "switch": "fill-stale-palette",
+  "why": "Every surround resolves its colours against the first palette the paint read (paint.ts), so a colour-scheme switch leaves the visible sky, its fill and its reflection as they were. Row (e) should fail on it in the dome, the matte's fill and the pool's reflection (test/pages/sky/sky.test.ts)."
+}

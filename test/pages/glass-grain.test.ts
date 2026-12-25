@@ -12,7 +12,7 @@
 //   fix as grain after the shoulder (finish.ts rewrite, 2026-11-14)   0.0084 to 0.0090
 //   fix removed (keepGrain forced to 0 in a scratch copy of dist)     0.0009 to 0.0017
 // Only the floor is asserted: it is what fails when the fix is gone. The 7b1d815 reading sits just over
-// `grain.ceiling` (0.016), so that version's grain at white is a little loud; the ceiling is not this guard's job.
+// `grain.ceiling` as it was then, so that version's grain at white is a little loud; the ceiling is not this guard's job.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type Rgba } from "../../src/checks/harness.ts";

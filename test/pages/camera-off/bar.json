@@ -1,0 +1,10 @@
+{
+  "id": "camera-off-test",
+  "reference": { "shelfKey": "none", "title": "A lamp aimed at the near edge of the paper, outside what a steep perspective camera frames (the falloff law under a camera reads partial)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["falloff"],
+  "alive": { "rests": "a lamp on paper holds still" },
+  "beats": ["Opens on pale paper seen from above its near side, a lamp's light spilling in from below the frame"]
+}

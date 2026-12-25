@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit camera</title>
+<!-- The camera test page (Phase 4 Task 22): a raised paper card on the bare ground (the ground token), with a strip of
+     polished sheen across its middle, under a key from behind the card, seen by a perspective camera from above its near
+     edge, looking down its length. test/pages/camera/camera.test.ts reads it; notes.md has every value's reason. Query
+     options, each off by default:
+     - `camera=ortho`: the page declares the ortho camera instead (the hook's setCamera can still switch it);
+     - `part=text`, `part=light`, `part=tilt`: add one part a perspective camera cannot draw (fields.text with one line of
+       text, a key that follows the pointer, a tilt driven by the pointer). With the perspective camera declared, paint
+       throws; the page keeps the message in `window.__cameraError`;
+     - `plane=1`: a flat full sheet in place of the card, whose shade chunk defines PK_FIELD_UNBOUNDED, so its coverage
+       runs to the horizon and the linear read's alpha shows where the rays meet the plane (1) and where they miss (0).
+     The scene itself is test/pages/camera/scene.js's (shared with test/pages/host/scenes.js `camera`). The tokens are
+     test/pages/shadow.html's. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.28 0.03 260);
+    --accent: oklch(0.7 0.1 60);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.27 0.02 260);
+      --ink: oklch(0.92 0.02 85);
+      --accent: oklch(0.62 0.09 55);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  p { position: relative; margin: 40px; font: 400 19px/1.5 Georgia, serif; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import * as kit from "paint-kit";
+  import { cameraScene, PERSPECTIVE } from "/test/pages/camera/scene.js";
+
+  const q = new URLSearchParams(location.search);
+  const seed = Number(q.get("seed") ?? 1);
+  const part = q.get("part");
+  // The scene (the card, or with `plane=1` the unbounded plane; the materials and lights) is written once in scene.js,
+  // which test/pages/host/scenes.js `camera` builds too.
+  const call = cameraScene(kit, { plane: q.get("plane") === "1", key: part === "light" ? { follow: 0.3 } : {} });
+  const camera = q.get("camera") === "ortho" ? { kind: "ortho" } : PERSPECTIVE;
+  const fieldList = [...call.fields];
+  if (part === "text") {
+    const p = document.createElement("p");
+    p.dataset.paintInk = "";
+    p.textContent = "A line of printed text";
+    document.body.append(p);
+    fieldList.push(kit.fields.text());
+  }
+  try {
+    kit.paint(document.querySelector("canvas"), {
+      ...call,
+      seed,
+      fields: fieldList,
+      camera,
+      ...(part === "tilt" ? { tilt: { max: 20, drive: "pointer" }, pointer: { ease: 0.25 } } : {}),
+    });
+  } catch (e) {
+    window.__cameraError = e.message;
+  }
+</script>
+</body>
+</html>

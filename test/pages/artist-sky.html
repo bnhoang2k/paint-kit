@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit artist sky</title>
+<!-- lights.artistSky's test page (Phase 4 Task 2): matte ground on the left of the sheet and a still pool on its right, under
+     the sun and the artist sky, seen by a low perspective camera with the horizon in frame. The pool is fields.water, so the
+     mirror law has its index. The camera, pool and tokens are test/pages/sky's; the sky's tokens, strengths and shape are bar 15's
+     (bars/15-golden-sea), and so is the sun's direction. test/pages/artist-sky.test.ts reads the probe against the twin.
+     Query options, off by default: `below=bounce` gives the sky its second bounce under the horizon; `air=1` is the haze law's
+     view of the page: the haze page's air (density x metres = 1 per short side) and STEEP camera, and no pool. The haze law
+     needs the matte alone (a pool's reflection changes with the view angle, so no slot of it fades as one colour does) and a
+     camera whose distances stay short enough that the haze does not swallow the ground (this page's low camera runs to the
+     horizon, where the ground's colour is the haze's and its difference is float noise). The sky stays the page's. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+    --sky-zenith: oklch(0.51 0.02 244);
+    --sky-haze: oklch(0.7 0.12 48);
+    --sky-warm: oklch(0.75 0.12 53);
+    --sky-sol: oklch(0.9 0.11 87);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<!-- `fault=<name>` plants an engine test fault by name (paint.ts TEST_FAULTS), for the law rows that must catch it. Off by default. -->
+<script>{ const f = new URLSearchParams(location.search).get("fault"); if (f) globalThis.__PAINT_TEST_FAULT = f; }</script>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const CAMERA = { kind: "perspective", eye: [0, -0.72596, 0.13211], target: [0, 0, 0], up: [0, 0, 1], fovY: 40 };
+  const POOL = { waves: 6, speed: 0, depth: 0, floor: 1.0 };
+  // The haze law's camera (test/pages/haze/index.html STEEP; builder, test/pages/camera-lamp/notes.md).
+  const STEEP = { kind: "perspective", eye: [0, -0.68944, 0.65786], target: [0, -0.13743, 0], up: [0, 0, 1], fovY: 40 };
+  const BOX = { min: [0, -0.45], max: [0.7, 0.45] };
+  const NO_BOX = { min: [2, 2], max: [2, 2] }; // off the sheet: no pool in the haze view
+  // Bar 15's sun: 3 degrees up and 5 degrees right of the view, at golden hour's colour.
+  const SUN = { dir: [0.08704, 0.99483, 0.05234], level: 1, kelvin: 3000 };
+
+  const q = new URLSearchParams(location.search);
+  const AIRY = q.get("air") === "1";
+
+  const tone = document.createElement("canvas");
+  tone.width = tone.height = 1;
+  const t1 = new ImageData(1, 1);
+  t1.data[0] = 0;
+  t1.data[3] = 255;
+  tone.getContext("2d").putImageData(t1, 0, 0);
+  const pool = fields.shape({
+    writes: ["slot"],
+    uniforms: { uMin: (AIRY ? NO_BOX : BOX).min, uMax: (AIRY ? NO_BOX : BOX).max },
+    glsl: /* glsl */ `
+uniform vec2 uMin, uMax;
+vec4 field(vec2 uv, vec2 q) {
+  bool inside = all(greaterThanEqual(q, uMin)) && all(lessThanEqual(q, uMax));
+  return vec4(0.0, 1.0, 0.0, inside ? 1.0 : -1.0);
+}
+`,
+  });
+
+  // The air (test/pages/haze/index.html; builder, test/pages/haze/notes.md): density x metres = 1 per short side.
+  const AIR = { density: 0.0025, metres: 400 };
+
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    camera: AIRY ? STEEP : CAMERA,
+    air: AIRY ? AIR : null,
+    palette: fromPage({
+      ground: "--ground",
+      ink: "--ink",
+      accents: ["--accent"],
+      named: { zenith: "--sky-zenith", haze: "--sky-haze", warm: "--sky-warm", sol: "--sky-sol" },
+    }),
+    fields: [fields.water(POOL), pool],
+    materials: [materials.matte({ tone: 0 }), materials.water({ under: tone })],
+    lights: [
+      lights.sun(SUN),
+      lights.artistSky({
+        zenith: { token: "zenith", strength: 0.11574 },
+        haze: { token: "haze", strength: 0.4256 },
+        warm: { token: "warm", strength: 0.48295 },
+        sol: { token: "sol", strength: 0.8346 },
+        sun: SUN.dir,
+        shape: { uB: 0.03505, uW: 0.0782, q: 143, gc: (1.204 * Math.PI) / 180 },
+        below: q.get("below") === "bounce" ? "bounce" : "none",
+      }),
+    ],
+  });
+</script>
+</body>
+</html>

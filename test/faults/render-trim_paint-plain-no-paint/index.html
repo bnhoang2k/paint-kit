@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="paint-kit-swatch" content="trim_paint">
+<title>Trim paint swatch</title>
+<!-- swatches/trim_paint: one tile of painted door and window trim (one brushed coat of eggshell over wood), built to be exported as a tileable
+     material. One brushed field (ridges along the stroke, the grain's faint ghost in the ink) under a plain-paint materials.matte and one
+     lights.key, seen by the default ortho camera, which frames one tile. The paint is the page's ink token printed over the wood's ground
+     token. Every look number is the builder's, with its row in notes.md. -->
+<style>
+  :root {
+    --ground: oklch(0.7 0.07 70);
+    --ink: oklch(0.92 0.014 85);
+    --accent: oklch(0.55 0.08 65);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.4 0.05 65);
+      --ink: oklch(0.6 0.014 85);
+      --accent: oklch(0.38 0.06 60);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  // Builder (notes.md): the swatch's real size, the field's counts, the key.
+  const TILE = { metres: 0.5, repeat: true };
+  const BRUSHED = { strokes: 250, angle: 0 };
+  // Plain paint (REFERENCE.md, "Plain paint"): the reason is the paint's true-size structure against what the checks' floors can see at 640 px.
+  const PLAIN = "one coat of eggshell on trim: its brush ridges are tens of micrometres high and 2 mm apart (0.00004 tile, 20 um, on this 0.5 m tile), under the relief floor of 0.003 tile (1.5 mm) and too fine for a 640 px picture (0.78 mm per px) to shade or tilt, and its colour is one flat paint with a faint grain showing through, so the blank-frame and picture-slope floors cannot see it; close-up brush noise is not judged";
+  const KEY = { dir: [0.55, 0.3, 0.78], level: 0.9 };
+
+</script>
+</body>
+</html>

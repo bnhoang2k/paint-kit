@@ -1,0 +1,5 @@
+{
+  "page": "bars/03-halftone-resolve",
+  "switch": "nopalette",
+  "why": "The engine stops reading the page's tokens. The palette check must fail."
+}

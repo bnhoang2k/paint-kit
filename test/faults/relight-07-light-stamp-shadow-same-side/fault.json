@@ -1,0 +1,5 @@
+{
+  "page": "bars/07-light-stamp",
+  "switch": "shadow-same-side",
+  "why": "The shadow march runs away from the light instead of toward it, so the shadow falls on the light's side. Fails the shadow law's side (a) and shift (b). It must fail the relight check on a kept bar as well as on its test page (Phase 2 Task 25). The rest of the page, its settings and its query options are the bar's."
+}

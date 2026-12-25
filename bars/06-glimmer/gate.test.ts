@@ -80,15 +80,15 @@ const FLOOR: Record<string, { diff: number; lean: number }> = {
 };
 
 describe("06-glimmer", () => {
-  // Nine checks at three seeds in a software-WebGL browser: minutes, not seconds.
+  // The checks at three seeds in a software-WebGL browser: minutes, not seconds.
   // One test per seed and check group (Task 2e split): a whole seed gate on this bar took 172 s with the machine busy,
-  // over the 120 s each test must keep. relight and detail read 60 s each, the other seven checks 60 s together. The
+  // over the 120 s each test must keep. relight and detail read 60 s each, the other checks 60 s together. The
   // checks do not read each other, so the three tests together assert what the one gate asserted: every check that
   // applies passes at every seed.
   const GROUPS: [string, (n: string) => boolean][] = [
     ["relight", (n) => n === "relight"],
     ["detail", (n) => n === "detail"],
-    ["the other seven checks", (n) => n !== "relight" && n !== "detail"],
+    ["the other checks", (n) => n !== "relight" && n !== "detail"],
   ];
   for (const seed of [1, 2, 3])
     for (const [label, pick] of GROUPS)

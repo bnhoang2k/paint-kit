@@ -1,0 +1,6 @@
+{
+  "page": "test/pages/film.html",
+  "switch": "film-no-angle",
+  "query": "base=metal&range=26,54&ior=2.343",
+  "why": "No angle reaches the film (cos(theta_i) is 1, so cos(theta_t) is 1), at the settled steel values (range 26 to 54 nm, index 2.343). It must fail: (e)."
+}

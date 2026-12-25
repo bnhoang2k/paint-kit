@@ -253,7 +253,7 @@ export function paintTexels(cov: ArrayLike<number>, w: number, h: number, full: 
  * is paint (nothing to scope to).
  */
 async function paintMask(h: PageHandle, view: { cw: number; ch: number; cx: number; cy: number; sw: number; sh: number }, w: number, hgt: number, dpr: number): Promise<Uint8Array | null> {
-  const cov = await h.hook<number[]>(`__paint.sheetRegion(0, 0, ${view.cw}, ${view.ch}).coverage`);
+  const cov = await h.hookPacked<number[]>(`__paint.sheetRegion(0, 0, ${view.cw}, ${view.ch}).coverage`);
   const texels = paintTexels(cov, view.sw, view.sh);
   if (!texels) return null;
   const out = new Uint8Array(w * hgt);

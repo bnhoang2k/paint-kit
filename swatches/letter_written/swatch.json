@@ -1,0 +1,43 @@
+{
+  "id": "swatch-letter-written",
+  "name": "letter_written",
+  "reference": {
+    "shelfKey": "none",
+    "title": "Written face of a US letter sheet: cream paper with eleven lines of slanted hand-writing in dark ink, a short closing line indented at the right"
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.75,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 1024,
+    "height": 1325
+  },
+  "tile": {
+    "metres": 0.2159,
+    "repeat": false,
+    "detailScaleMm": 0.59
+  },
+  "beats": [
+    "The written face of a letter, lit from one side, as one whole sheet that does not repeat"
+  ],
+  "export": {
+    "colorFormat": "png",
+    "colorFormatReason": "a sheet with hairline handwriting; JPEG blurs strokes at 1-2 px (measured: the JPEG encode alone reads worstTenthDE 2.016)"
+  }
+}

@@ -1,4 +1,4 @@
-// `halftone`: a picture printed as a grid of ink dots, kind `points`. One instanced point (a small quad) per cell
+// `halftone`: a picture printed as a grid of ink dots, kind `points`. One point (a small quad of six vertices) per cell
 // of a square grid turned by `angle`; each dot's area is the share of its cell the picture's tone asks for, so
 // dark parts of the picture print big dots and pale parts small ones. Tone is 1 minus the source's luminance
 // (Rec. 709 weights on its stored, sRGB-encoded values) at the cell centre, times `grow` (0 a pale dot field,
@@ -53,7 +53,7 @@ out float vR;
 const vec2 CORNER[6] = vec2[6](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
 void main() {
   // Cell (ix, iy) of an uN x uN grid in the turned frame, centred on the sheet centre; uN covers the sheet's diagonal.
-  vec2 cell = vec2(float(gl_InstanceID % uN), float(gl_InstanceID / uN)) - 0.5 * float(uN - 1);
+  vec2 cell = vec2(float((gl_VertexID / 6) % uN), float((gl_VertexID / 6) / uN)) - 0.5 * float(uN - 1);
   float ca = cos(uAngle), sa = sin(uAngle);
   vec2 c = 0.5 * uRes + mat2(ca, sa, -sa, ca) * (cell * uCell);
   vec2 uv = c / uRes;
@@ -67,7 +67,7 @@ void main() {
   }
   // A dot under a tenth of a px draws nothing: its quad collapses.
   float half_ = r > 0.1 ? r + 1.0 : 0.0;
-  vec2 local = CORNER[gl_VertexID] * half_;
+  vec2 local = CORNER[gl_VertexID % 6] * half_;
   vLocal = local;
   vR = r;
   gl_Position = vec4((c + local) / uRes * 2.0 - 1.0, 0.0, 1.0);
@@ -90,7 +90,7 @@ void main() {
 `;
 
 /**
- * The smallest cell, CSS px. The field draws n x n instanced dots, n = sheet diagonal / cell (sheet px) + 2, so the
+ * The smallest cell, CSS px. The field draws n x n dots (six vertices each, one plain drawArrays call: SwiftShader pays per instance), n = sheet diagonal / cell (sheet px) + 2, so the
  * count grows as 1 / cell^2: about 1.3 million at cell 1 on 960 x 600. A smaller cell (or 0, or a negative one)
  * draws as this one, and a cell never falls under one sheet pixel (a sheetScale under 1 cannot shrink it further).
  */
@@ -112,6 +112,8 @@ export function halftone(opts: HalftoneOptions): Field {
   return {
     kind: "points",
     writes: ["height", "ink"],
+    props: { ...opts },
+    with: (p) => halftone({ ...opts, ...p } as HalftoneOptions),
     init(gl, ctx) {
       const tex = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -142,8 +144,9 @@ export function halftone(opts: HalftoneOptions): Field {
           const { prog, loc } = built && built.float === sheet.float ? built : build(sheet.float);
           const cell = cellAt(opts.cell, t);
           const grow = growAt(opts.grow, t);
-          // Sheet px per CSS px: the canvas's device pixels times sheetScale, read off the sheet itself.
-          const css = Math.max(1, (gl.canvas as HTMLCanvasElement).clientWidth || sheet.w);
+          // Sheet px per CSS px: the canvas's device pixels times sheetScale, read off the sheet itself. The CSS width is
+          // the surface's (the canvas standalone); a host with no surface gives the rect's width over its pixel ratio.
+          const css = Math.max(1, ctx.surface ? ctx.surface.cssWidth() || sheet.w : ctx.size.cssW);
           const cellPx = Math.max(1, cell * (sheet.w / css));
           const n = Math.ceil(Math.hypot(sheet.w, sheet.h) / cellPx) + 2;
           // The ink film: none at detail 0.5 and below, rising to INK_FILM at 1. Read at draw time (the dial is live).
@@ -162,7 +165,7 @@ export function halftone(opts: HalftoneOptions): Field {
           gl.enable(gl.BLEND);
           gl.blendEquation(gl.MAX);
           gl.bindVertexArray(vao);
-          gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, n * n);
+          gl.drawArrays(gl.TRIANGLES, 0, 6 * n * n);
           gl.blendEquation(gl.FUNC_ADD);
           gl.disable(gl.BLEND);
         },

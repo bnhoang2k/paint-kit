@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="paint-kit-swatch" content="export-wool_plaid-jpeg-default">
+<title>PLANTED FAULT: export-wool_plaid-jpeg-default</title>
+<!-- swatches/wool_plaid: one tile of a yarn-dyed wool throw, a plain-weave plaid in four yarn colours, built to be exported as a tileable
+     material. One weave field (thick two-ply wool yarn; warp and weft each run the same colour sett, so the yarn on top picks the material slot)
+     under four materials.matte, one per yarn colour, each in its own tone on the page's ramp, heathered by the ink token, and one lights.key, seen by the default ortho
+     camera, which frames one tile (one whole repeat of a four-band block check). Every look number is the builder's, with its row in notes.md. -->
+<style>
+  :root {
+    --ground: oklch(0.74 0.095 78);
+    --ink: oklch(0.42 0.075 58);
+    --accent-orange: oklch(0.63 0.135 55);
+    --accent-rust: oklch(0.49 0.12 36);
+    --accent-brown: oklch(0.31 0.055 38);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.54 0.075 78);
+      --ink: oklch(0.3 0.055 58);
+      --accent-orange: oklch(0.46 0.11 55);
+      --accent-rust: oklch(0.36 0.095 36);
+      --accent-brown: oklch(0.23 0.045 38);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  // Builder (notes.md): the swatch's real size (one plaid repeat), the thread count, the sett, the key.
+  const TILE = { metres: 0.192, repeat: true };
+  // The yarn colours are material slots, each a token: 0 golden tan (the ground, tone 0), 1 pumpkin orange, 2 rust red and 3 dark
+  // chocolate brown (the three accents by lightness, stops 1, 2 and 3: tones 0.25, 0.5, 0.75). The ink token is the fibre colour the field's
+  // heather and twist print over every yarn: a warm mid brown, so the tan darkens toward a deeper gold, not grey, and the brown is lit by it.
+  const GOLD = 0, ORANGE = 1, RUST = 2, BROWN = 3;
+  // One repeat of 64 threads (19.2 cm at 3 mm a yarn): four equal bands of 16 (4.8 cm), brown, rust, orange, gold, with no pin lines. The
+  // weft runs the same sett (a balanced block check).
+  const SETT = [[BROWN, 16], [RUST, 16], [ORANGE, 16], [GOLD, 16]];
+  const WEAVE = { threads: 64, yarn: "wool", warp: SETT };
+  const KEY = { dir: [0.55, 0.3, 0.78], level: 0.9 };
+
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    detail: 0.6,
+    exportRepeat: TILE.repeat,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent-orange", "--accent-rust", "--accent-brown"] }),
+    fields: [fields.weave(WEAVE)],
+    materials: [materials.matte({ tone: 0 }), materials.matte({ tone: 0.25 }), materials.matte({ tone: 0.5 }), materials.matte({ tone: 0.75 })],
+    lights: [lights.key({ dir: [...KEY.dir], level: KEY.level })],
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/halftone-lit.html",
+  "switch": "detail-dead",
+  "why": "The detail dial reaches nothing (fields and shade keep the page's declared detail). A screened page whose dial does nothing must still fail detail with the screen hidden from its share (test/pages/detail-dial.test.ts). Halftone after light (Phase 2 Task 8): a warped paper sheet under a grazing key, with the finish's halftone screen on (`finish.halftone`)."
+}

@@ -1,0 +1,39 @@
+{
+  "id": "swatch-letter-blank",
+  "name": "letter_blank",
+  "reference": {
+    "shelfKey": "none",
+    "title": "Blank back of a US letter sheet: plain cream paper with its own fibre"
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.75,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 1024,
+    "height": 1325
+  },
+  "tile": {
+    "metres": 0.2159,
+    "repeat": false,
+    "detailScaleMm": 0.59
+  },
+  "beats": [
+    "The blank back of a letter, lit from one side, as one whole sheet that does not repeat"
+  ]
+}

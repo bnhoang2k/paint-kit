@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/haze",
+  "switch": "haze-screen-gradient",
+  "why": "The haze reads distance through the camera the page was painted with, not the camera in force (glsl/air.ts pkHazeKeep under PK_FAULT_HAZE_SCREEN_GRADIENT, the camera kept in paint.ts), so after the hook's setCamera the haze stays where it was on the screen. Under the paint-time camera it is the honest haze, so the haze law's (a) and (b) pass and (c) alone should fail on it (test/pages/haze/haze.test.ts)."
+}

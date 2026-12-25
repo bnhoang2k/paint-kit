@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit export check: a swatch rebuilt from its pictures</title>
+<!-- The export check's relit page (src/checks/export.ts). It takes one JSON config in the `cfg` query value: the three
+     exported picture URLs, the swatch's lights (id and props, as __paint.lights() reports them), its palette token names with
+     the values the live page resolved, its detail and seed. It draws materials.picture on a flat sheet under those lights and
+     paints nothing else, so it holds no swatch-specific code. The live swatch drawn reduced (__paint.setReduced) is what this
+     page must look like. -->
+<style>
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const cfg = JSON.parse(new URLSearchParams(location.search).get("cfg"));
+  // The live page's resolved token values, so the palette (and the ground round the sheet) is the swatch's own.
+  for (const [name, value] of Object.entries(cfg.tokens.values)) document.documentElement.style.setProperty(name, value);
+
+  // A truly flat sheet (height 0): the picture material takes its bumps from its normal picture.
+  const flat = fields.shape({ writes: ["coverage"], glsl: /* glsl */ `
+vec4 field(vec2 uv, vec2 q) { return vec4(0.0, 1.0, 0.0, 0.0); }
+` });
+  const picture = await materials.picture({ color: cfg.color, normal: cfg.normal, rough: cfg.rough, metres: cfg.metres });
+  const made = cfg.lights.map((l) => (l.id === "ambient" ? lights.ambient(l.props.level) : lights[l.id]({ ...l.props })));
+
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: cfg.seed,
+    detail: cfg.detail,
+    palette: fromPage({ ground: cfg.tokens.names.ground, ink: cfg.tokens.names.ink, accents: cfg.tokens.names.accents }),
+    fields: [flat],
+    exportRepeat: false, // the flat field has no tile to repeat; the relief law reads the normal through exportMaps
+    materials: [picture],
+    lights: made,
+  });
+  // The reduced model, as the check draws the live swatch: what three.js's standard material can show.
+  window.__paint.setReduced(true);
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "id": "sky-all-water-test",
+  "reference": { "shelfKey": "none", "title": "Open sea to the horizon under bar 15's artist sky and low sun, seen by bar 15's low perspective camera: an all-water page with no matte and no light but the sky and the sun, for the sky and mirror laws (Phase 4 Task 2b). This page tests those two laws alone" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--glow", "--dusk", "--sea"] },
+  "detail": 0.5,
+  "view": { "width": 960, "height": 540 },
+  "seeds": [1, 2, 3],
+  "laws": ["sky", "mirror"],
+  "alive": { "t0": 2, "t1": 3.6 },
+  "beats": ["Opens on open sea to a hazy horizon under a low golden sun a little right of centre"]
+}

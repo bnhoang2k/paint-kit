@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit studio</title>
+<!-- The studio (Phase 4 Task 31): test/pages/pool-mirror's still pool, palette, floor and up, under lights.studio (two
+     panels on even walls, one hue panel and one kelvin panel) and a plain ambient light. The page tilts only through
+     setTilt (`tilt: { max: 20, drive: "none" }`), so the tests (test/pages/studio/studio.test.ts) can turn the pool and
+     watch a panel's reflection slide, and the mirror law reads it as a second surround. `window.studioKit` hands the
+     tests the kit's lights and the page's options, so rows (b) and (d) build lights in the page. Every value is the
+     builder's (notes.md). -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  // test/pages/pool-mirror's still pool, floor tone and up (notes.md).
+  const POOL = { waves: 6, speed: 0, depth: 0, floor: 1.0 };
+  const TONE = 0;
+  const UP = [0, 0.98481, 0.17365];
+  // The studio (notes.md): walls on the ink's stop, a hue panel on the accent's, a kelvin panel. A panel's level is
+  // relative to the studio's 2.5 (notes.md, "Units"): 4.8 x 2.5 = 12 and 2.4 x 2.5 = 6, the radiance it always had.
+  const STUDIO = {
+    level: 2.5,
+    walls: 1,
+    distance: 1,
+    panels: [
+      { dir: [-0.25, 0.25, 0.93541], size: [20, 14], hue: 0.5, level: 4.8 },
+      { dir: [0.5, 0.3, 0.8124], size: [16, 16], kelvin: 5000, level: 2.4 },
+    ],
+  };
+
+  const tone = document.createElement("canvas");
+  tone.width = tone.height = 1;
+  const t1 = new ImageData(1, 1);
+  t1.data[0] = TONE;
+  t1.data[3] = 255;
+  tone.getContext("2d").putImageData(t1, 0, 0);
+
+  const q = new URLSearchParams(location.search);
+  const seed = Number(q.get("seed") ?? 1);
+  window.studioKit = { lights, STUDIO, UP };
+  window.painter = paint(document.querySelector("canvas"), {
+    seed,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    up: UP,
+    fields: [fields.water(POOL)],
+    materials: [materials.water({ under: tone })],
+    lights: [lights.studio(STUDIO), lights.ambient(0.2)],
+    tilt: { max: 20, drive: "none" },
+  });
+</script>
+</body>
+</html>

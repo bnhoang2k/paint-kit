@@ -1,0 +1,6 @@
+{
+  "page": "test/pages/film.html",
+  "switch": "film-no-thickness",
+  "query": "base=metal",
+  "why": "The thickness is the range's middle and param is ignored, while the sheet still holds the ramp. It must fail: (d); (e) expected not read (task-18-law-design.md, \"Planted faults\")."
+}

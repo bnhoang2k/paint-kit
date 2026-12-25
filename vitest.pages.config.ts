@@ -4,6 +4,8 @@ export default defineConfig({
   test: {
     include: ["test/pages/**/*.test.ts", "bars/*/gate.test.ts"],
     passWithNoTests: true,
+    // Refuses PK_GL=metal: a page test must never draw on the GPU preview (test/pages/setup-gl.ts).
+    setupFiles: ["test/pages/setup-gl.ts"],
     environment: "node",
     // The guard: no page test may run past 120 s. A test that sets its own timeout above this
     // overrides the guard; scripts/test-pages.mjs lists the steps that run over 120 s.

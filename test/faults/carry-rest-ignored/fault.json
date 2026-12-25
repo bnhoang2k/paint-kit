@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/carry.html",
+  "switch": "rest-ignored",
+  "why": "The engine fault makes every reader of the rest position (the carried fields and the materials) ignore it and sample the screen position instead, so the texture stays pinned to the screen while the surface moves (the \"green-screen\" look of bar 04's first build). test/pages/carry.test.ts, \"screen-pinned texture fails\", must see the texture not move."
+}

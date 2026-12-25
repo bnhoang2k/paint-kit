@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/ocean-analytic.html",
+  "switch": "ocean-analytic-against",
+  "why": "The fault flag is set (glsl/ocean.ts, PK_FAULT_*): every wave travels against its heading, so (a) and the wind clause of (c) fail."
+}

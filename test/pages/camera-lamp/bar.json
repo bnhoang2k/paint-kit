@@ -1,0 +1,10 @@
+{
+  "id": "camera-lamp-test",
+  "reference": { "shelfKey": "none", "title": "A lamp's pool on gently warped matte paper seen by a steep perspective camera (the falloff law under a camera; test/pages/lights.html's lamp)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["falloff"],
+  "alive": { "rests": "a lamp on paper holds still" },
+  "beats": ["Opens on a warm lamp's pool on pale paper seen from above its near side, the far side of the sheet shorter"]
+}

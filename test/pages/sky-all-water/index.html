@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit sky all water</title>
+<!-- The sky and mirror laws on an all-water perspective page (Phase 4 Task 2b, the owner's Decision 5): bar 15's camera,
+     sea, air and sun (bars/15-golden-sea) over fields.ocean (the analytic sea; the FFT mode it first ran was removed on 2026-12-03), read by materials.water({ body }), under lights.sun
+     and lights.artistSky with the sky's tokens, strengths and shape from test/pages/artist-sky.html (bar 15's). No other
+     slot, field or light: the page has no matte and no light but the sky and the sun, so the sky law's matte patch and (b)
+     are not applicable and (c) reads the disc alone (no material declares the highlight law yet). notes.md has the values.
+     Query options, each off by default:
+     - `stripe=1`: the small-matte variant. A second material, matte, in slot 1, on a box so small that its pixels fall under
+       the law's MIN_SET_PX, so the matte patch reads partial and not "not applicable";
+     - `fault=<name>` plants an engine test fault by name (paint.ts TEST_FAULTS), for the law rows that must catch it. -->
+<style>
+  :root {
+    --ground: oklch(0.95 0.025 80);
+    --ink: oklch(0.22 0.04 255);
+    --glow: oklch(0.8 0.12 65);
+    --dusk: oklch(0.62 0.09 30);
+    --sea: oklch(0.42 0.06 240);
+    --sky-zenith: oklch(0.51 0.02 244);
+    --sky-haze: oklch(0.7 0.12 48);
+    --sky-warm: oklch(0.75 0.12 53);
+    --sky-sol: oklch(0.9 0.11 87);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.17 0.03 255);
+      --ink: oklch(0.95 0.025 80);
+      --glow: oklch(0.56 0.13 45);
+      --dusk: oklch(0.42 0.08 25);
+      --sea: oklch(0.27 0.05 245);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script>{ const f = new URLSearchParams(location.search).get("fault"); if (f) globalThis.__PAINT_TEST_FAULT = f; }</script>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  // Bar 15's camera, sea, sun and air (bars/15-golden-sea/index.html).
+  const CAMERA = { kind: "perspective", eye: [0, -0.6554, 0.04], target: [0, 0.3446, -0.002511], up: [0, 0, 1], fovY: 24 };
+  const OCEAN = { wind: { speed: 10, heading: -Math.PI / 2 + 0.35 }, metres: 100 };
+  const SUN = { dir: [0.08704, 0.99483, 0.05234], level: 1, kelvin: 3000 };
+  const AIR = { density: 0.0001956, metres: 100 };
+  // The deep water's colour: the --sea token's ramp stop, as bar 15 (light scheme 0.75, dark 0.25).
+  const SEA = matchMedia("(prefers-color-scheme: dark)").matches ? 0.25 : 0.75;
+
+  // The small-matte variant: a box of the sheet (short-side units) in slot 1, the matte's.
+  const STRIPE = { min: [-0.03, 0.1], max: [0.03, 0.13] };
+  const stripe = fields.shape({
+    writes: ["slot"],
+    uniforms: { uMin: STRIPE.min, uMax: STRIPE.max },
+    glsl: /* glsl */ `
+uniform vec2 uMin, uMax;
+vec4 field(vec2 uv, vec2 q) {
+  bool inside = all(greaterThanEqual(q, uMin)) && all(lessThanEqual(q, uMax));
+  return vec4(0.0, 1.0, 0.0, inside ? 1.0 : -1.0);
+}
+`,
+  });
+  const STRIPED = q.get("stripe") === "1";
+
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    camera: CAMERA,
+    air: AIR,
+    palette: fromPage({
+      ground: "--ground",
+      ink: "--ink",
+      accents: ["--glow", "--dusk", "--sea"],
+      named: { zenith: "--sky-zenith", haze: "--sky-haze", warm: "--sky-warm", sol: "--sky-sol" },
+    }),
+    fields: STRIPED ? [fields.ocean(OCEAN), stripe] : [fields.ocean(OCEAN)],
+    materials: STRIPED ? [materials.water({ body: SEA }), materials.matte({ tone: 0 })] : [materials.water({ body: SEA })],
+    lights: [
+      lights.sun(SUN),
+      lights.artistSky({
+        zenith: { token: "zenith", strength: 0.11574 },
+        haze: { token: "haze", strength: 0.4256 },
+        warm: { token: "warm", strength: 0.48295 },
+        sol: { token: "sol", strength: 0.8346 },
+        sun: SUN.dir,
+        shape: { uB: 0.03505, uW: 0.0782, q: 143, gc: (1.204 * Math.PI) / 180 },
+        below: "none",
+      }),
+    ],
+  });
+</script>
+</body>
+</html>

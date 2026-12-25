@@ -1,0 +1,5 @@
+{
+  "page": "bars/15-golden-sea",
+  "switch": "surround-part-stale",
+  "why": "The fault flag is set (paint.ts PART_STALE): every surround resolves its colours two thirds against the first palette the paint read and one third against the palette now, so a token swap moves the sky, and the sea's reflection, a third of the way. Its bar.json lists the mirror law; it should fail mirror (c) alone (owner item 2)."
+}

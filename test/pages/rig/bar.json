@@ -1,0 +1,10 @@
+{
+  "id": "rig-test",
+  "reference": { "shelfKey": "none", "title": "A raised paper card on a paper desk under a warm casting key and the sky's fill (fill law test; copies test/pages/shadow.html's card and key)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["fill"],
+  "alive": { "rests": "a card on a desk holds still" },
+  "beats": ["Opens on a paper card raised off a paper desk, lit by a warm key that casts the card's shadow and by the sky's fill"]
+}

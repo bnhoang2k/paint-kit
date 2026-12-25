@@ -13,6 +13,11 @@ export type Ramp = {
   ink: Vec3;
   /** Stop 0 is the ground, stop 4 the ink, stops 1 to 3 the accents by lightness. */
   stops: [Vec3, Vec3, Vec3, Vec3, Vec3];
+  /**
+   * Named page tokens as the browser resolves them now (linear colour), by the key `fromPage`'s `named` gave. They never
+   * enter `stops`. A light that wants one reads it with `namedColour`.
+   */
+  named: Record<string, Vec3>;
 };
 
 export type PaletteSource = {
@@ -28,14 +33,35 @@ export type PaletteSource = {
 };
 
 /** A palette's token names, each a custom property name `--name`. */
-export type PaletteTokens = { ground: string; ink: string; accents: string[] };
+export type PaletteTokens = { ground: string; ink: string; accents: string[]; named?: Record<string, string> };
 
 export type PaletteSpec = {
   /** Custom property names, as `--name` or `var(--name)`. */
   ground: string;
   ink: string;
   accents?: string[];
+  /**
+   * Extra tokens a light reads by key, each key to a custom property name. A key matches `/^[a-z][a-zA-Z0-9]*$/`. They
+   * do not count toward the 3 accents and never enter the ramp's stops; they follow `setPalette` and the colour
+   * scheme as the ramp tokens do.
+   */
+  named?: Record<string, string>;
 };
+
+const NAMED_KEY = /^[a-z][a-zA-Z0-9]*$/;
+
+/** Rec. 709 luminance of a linear colour. */
+export const luminance = (c: readonly number[]): number => c[0]! * 0.2126 + c[1]! * 0.7152 + c[2]! * 0.0722;
+
+/** The named token `key` of a ramp. Throws, naming the key and the keys the page gave, when the page did not name it. */
+export function namedColour(ramp: Pick<Ramp, "named">, key: string): Vec3 {
+  const v = Object.hasOwn(ramp.named, key) ? ramp.named[key] : undefined;
+  if (!v) {
+    const have = Object.keys(ramp.named);
+    throw new Error(`paint-kit: the palette has no named token "${key}" (named: ${have.length ? have.join(", ") : "none"}); add it to fromPage({ named: { ${key}: "--token" } })`);
+  }
+  return [...v];
+}
 
 // Linear channels may sit this far outside [0, 1] and still count as in gamut (then they are clamped).
 const GAMUT_EPS = 1e-5;
@@ -209,22 +235,33 @@ export function kelvinToLinear(k: number): Vec3 {
 }
 
 /**
- * Builds the 5-stop ramp. Accents (at most 3) are sorted by OKLab lightness from the ground's end to the
- * ink's end and placed at stops 1..3 (one accent: stop 2; two: stops 1 and 3). Empty stops are OKLab mixes
- * of their nearest filled neighbours, by position.
+ * The ramp stop (1..3) each accent fills, in the order given: accents (at most 3) are sorted by OKLab lightness from
+ * the ground's end to the ink's end and placed at stops 1..3 (one accent: stop 2; two: stops 1 and 3). `buildRamp`
+ * places them by it, and the fill law reads which token fills a stop from it, so the two cannot disagree.
  */
-export function buildRamp(ground: Vec3, ink: Vec3, accents: Vec3[]): Ramp {
+export function accentStops(ground: Vec3, ink: Vec3, accents: Vec3[]): number[] {
   if (accents.length > 3) throw new RangeError(`buildRamp takes at most 3 accents, got ${accents.length}`);
   const lg = linearToOklab(ground)[0];
   const li = linearToOklab(ink)[0];
   const dir = li >= lg ? 1 : -1;
-  const sorted = accents
-    .map((c) => ({ c, l: linearToOklab(c)[0] }))
+  const order = accents
+    .map((c, k) => ({ k, l: linearToOklab(c)[0] }))
     .sort((p, q) => dir * (p.l - q.l))
-    .map((p) => [...p.c] as Vec3);
+    .map((p) => p.k);
+  const places = order.length === 1 ? [2] : order.length === 2 ? [1, 3] : [1, 2, 3];
+  const stops: number[] = new Array(accents.length);
+  order.forEach((k, i) => (stops[k] = places[i]!));
+  return stops;
+}
+
+/**
+ * Builds the 5-stop ramp. Accents fill stops 1..3 by `accentStops` (sorted by lightness). Empty stops are OKLab mixes
+ * of their nearest filled neighbours, by position.
+ */
+export function buildRamp(ground: Vec3, ink: Vec3, accents: Vec3[], named: Record<string, Vec3> = {}): Ramp {
+  const at = accentStops(ground, ink, accents);
   const slots: (Vec3 | undefined)[] = [[...ground], undefined, undefined, undefined, [...ink]];
-  const places = sorted.length === 1 ? [2] : sorted.length === 2 ? [1, 3] : [1, 2, 3];
-  sorted.forEach((c, i) => (slots[places[i]!] = c));
+  accents.forEach((c, k) => (slots[at[k]!] = [...c] as Vec3));
   const filled = slots.map((s, i) => (s ? i : -1)).filter((i) => i >= 0);
   const stops = slots.map((s, i) => {
     if (s) return s;
@@ -232,7 +269,7 @@ export function buildRamp(ground: Vec3, ink: Vec3, accents: Vec3[]): Ramp {
     const hi = Math.min(...filled.filter((j) => j > i));
     return mixOklab(slots[lo]!, slots[hi]!, (i - lo) / (hi - lo));
   }) as Ramp["stops"];
-  return { ground: [...ground], ink: [...ink], stops };
+  return { ground: [...ground], ink: [...ink], stops, named: Object.fromEntries(Object.entries(named).map(([k, v]) => [k, [...v] as Vec3])) };
 }
 
 /**
@@ -350,8 +387,12 @@ type Resolved = { name: string; raw: string; computed: string };
 export function fromPage(spec: PaletteSpec, el?: Element): PaletteSource {
   const names = [spec.ground, spec.ink, ...(spec.accents ?? [])].map(propertyName);
   if (names.length > 5) throw new RangeError(`fromPage takes at most 3 accents, got ${names.length - 2}`);
+  const namedKeys = Object.keys(spec.named ?? {});
+  for (const k of namedKeys) if (!NAMED_KEY.test(k)) throw new Error(`fromPage: the named key "${k}" must match ${NAMED_KEY}`);
+  const namedProps = namedKeys.map((k) => propertyName(spec.named![k]!));
+  const allNames = [...names, ...namedProps];
   const hostOf = () => el ?? document.body ?? document.documentElement;
-  const tokens: PaletteTokens = { ground: names[0]!, ink: names[1]!, accents: names.slice(2) };
+  const tokens: PaletteTokens = { ground: names[0]!, ink: names[1]!, accents: names.slice(2), ...(namedKeys.length ? { named: Object.fromEntries(namedKeys.map((k, i) => [k, namedProps[i]!])) } : {}) };
 
   /** Each token's raw value on the host and its computed colour on a probe; no parsing, never throws. */
   function resolveAll(): Resolved[] {
@@ -362,7 +403,7 @@ export function fromPage(spec: PaletteSpec, el?: Element): PaletteSource {
     probe.style.display = "none";
     host.appendChild(probe);
     try {
-      return names.map((name) => {
+      return allNames.map((name) => {
         const raw = hostStyle.getPropertyValue(name).trim();
         probe.style.color = `var(${name})`;
         return { name, raw, computed: getComputedStyle(probe).color };
@@ -386,8 +427,9 @@ export function fromPage(spec: PaletteSpec, el?: Element): PaletteSource {
   return {
     tokens,
     read() {
-      const [ground, ink, ...accents] = resolveAll().map(toColour);
-      return buildRamp(ground!, ink!, accents);
+      const colours = resolveAll().map(toColour);
+      const [ground, ink, ...accents] = colours.slice(0, names.length);
+      return buildRamp(ground!, ink!, accents, Object.fromEntries(namedKeys.map((k, i) => [k, colours[names.length + i]!])));
     },
     watch(onChange) {
       // Fire only when a resolved token actually changes: attribute writes that leave every token as it was

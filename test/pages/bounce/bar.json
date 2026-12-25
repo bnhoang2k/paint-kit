@@ -1,0 +1,10 @@
+{
+  "id": "bounce-test",
+  "reference": { "shelfKey": "none", "title": "A ribbed plaster wall standing on a lit floor, up at +y, under a key with a bounce (bounce law test; copies test/pages/rig's key level and kelvin)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["bounce"],
+  "alive": { "rests": "a wall stands still" },
+  "beats": ["Opens on a ribbed plaster wall over a sand floor, lit from above by a warm key, the ribs' undersides warmed by the light the floor returns"]
+}

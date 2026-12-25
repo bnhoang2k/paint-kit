@@ -1,0 +1,29 @@
+{
+  "id": "15-golden-sea",
+  "reference": {
+    "shelfKey": "none",
+    "title": "Open sea at golden hour, the low sun's path toward the viewer (the blind water test's brief); builds from REFERENCE.md"
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": ["--glow", "--dusk", "--sea"],
+    "named": { "zenith": "--sky-zenith", "haze": "--sky-haze", "warm": "--sky-warm", "sol": "--sky-sol", "sun": "--sun-gold" }
+  },
+  "detail": 0.5,
+  "view": { "width": 960, "height": 540 },
+  "seeds": [1, 2, 3],
+  "kitOnly": true,
+  "laws": ["sky", "haze", "mirror", "footprint", "ocean"],
+  "footprint": { "sunPath": true },
+  "alive": { "t0": 2, "t1": 3.6 },
+  "settle": 2,
+  "text": { "always": ["h1"], "lit": [] },
+  "beats": [
+    "Opens on open sea to a soft, hazy horizon under a low golden sun a little right of centre, the headline in the sky at the upper left",
+    "The sun lays a path of light toward the viewer: a smooth column near the horizon that breaks into separate glints near the viewer",
+    "Far water mirrors the golden sky; near water shows its own deep blue",
+    "Near the viewer the road breaks into short glints that flicker as the ripples turn",
+    "Moving the sun moves its disc and the path together"
+  ]
+}

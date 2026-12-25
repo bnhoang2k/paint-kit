@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/bounce-card",
+  "switch": "bounce-white",
+  "why": "The bounce's term has no ground colour (uGround) in it (shade.ts pkBounce). The bounce law's (b) should fail on it (test/pages/bounce/bounce.test.ts). The bounce's second page (Phase 4 Task 7): the world's up is +z (the default: the sheet lies flat under the sky), and a ribbed card is held tipped back, its top away, by the page's tilt (`tilt: { max: 60, drive: \"none\" }`, held with the hook's setTilt at load), so its faces turn from up and see the lit desk below, which returns the key's light in the desk's colour (the ground token). The margin round the card is the bare desk. The bounce law reads it (test/pages/bounce/bounce.test.ts)."
+}

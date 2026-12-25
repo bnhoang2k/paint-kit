@@ -1,0 +1,5 @@
+{
+  "page": "bars/15-golden-sea",
+  "switch": "sea-spread-linear",
+  "why": "The fault flag is set (glsl/ocean.ts, PK_FAULT_SEA_SPREAD_LINEAR): the analytic sea's slope spread takes 1 - wr of each wave's variance, not 1 - wr^2, so a half-drawn wave loses a quarter of its variance and the sky's mirror and the glint's lobe read too little spread. Its bar.json is bar 15's."
+}

@@ -1,0 +1,5 @@
+{
+  "page": "bars/15-golden-sea",
+  "switch": "sea-flat",
+  "why": "The sea has no waves (glsl/ocean.ts, PK_FAULT_SEA_FLAT): its height and slope read 0 under a lit sun, so the relief law's sea branch reads an rms slope of 0 and fails (Phase 4 Task 4b)."
+}

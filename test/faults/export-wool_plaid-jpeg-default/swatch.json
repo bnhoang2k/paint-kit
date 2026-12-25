@@ -1,0 +1,41 @@
+{
+  "id": "export-wool_plaid-jpeg-default",
+  "name": "wool_plaid",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (colour quality): a copy of swatches/wool_plaid without its declared export.colorQuality, so its colour picture is the kit's 0.92 JPEG, which smears the yarn-colour edges; the export check must fail it at every seed on the relit colour."
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent-orange",
+      "--accent-rust",
+      "--accent-brown"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 640,
+    "height": 640
+  },
+  "tile": {
+    "metres": 0.192,
+    "repeat": true,
+    "detailScaleMm": 0.1875
+  },
+  "beats": [
+    "A square of wool block check, thick twisted yarns over and under in four warm bands, solid where like colours cross and a fine checker where two colours cross, lit from one side, that repeats with no seam"
+  ]
+}

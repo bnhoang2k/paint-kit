@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit sky</title>
+<!-- The visible sky (Phase 4 Task 24): matte ground on the left of the sheet and a still pool on its right, under a key,
+     an even ambient light and the sky, seen by a low perspective camera with the horizon a quarter of the way down the
+     frame. Above the horizon every ray misses the sheet's plane and sees the sky's own radiance (lights.sky emits); the
+     matte takes the sky as fill and the pool mirrors it. Between the horizon and the sheet's far edge the rays meet the
+     plane beyond the sheet, where the bare ground shows. test/pages/sky/sky.test.ts reads it; notes.md has every value's
+     reason. The tokens and the sky are test/pages/rig's. Query options, each off by default:
+     - `camera=ortho`: the page declares the ortho camera instead, where no ray misses the plane;
+     - `screen=1`: the page adds the finish's halftone screen (test/pages/halftone-lit's), which prints on the sheet and
+       not on the visible sky. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  // The camera (builder, a geometric criterion, notes.md): fovY 40; the horizon a quarter of the frame's height from
+  // its top; down the middle column, the bottom row meets the sheet's near edge (y -0.5) and the middle row its centre.
+  const CAMERA = { kind: "perspective", eye: [0, -0.72596, 0.13211], target: [0, 0, 0], up: [0, 0, 1], fovY: 40 };
+  // A still pool (wave height 0, rate 0): its normal is the sheet's (test/pages/pool-mirror's pool).
+  const POOL = { waves: 6, speed: 0, depth: 0, floor: 1.0 };
+  // The pool's box on the sheet, short-side units: x 0 to 0.7, y -0.45 to 0.45, inside the sheet (half 0.8 x 0.5 at
+  // 960 x 600), so the water's chunk, which ends at the sheet's edge, holds the whole pool.
+  const BOX = { min: [0, -0.45], max: [0.7, 0.45] };
+  // The halftone screen of `?screen=1` (builder, test/pages/halftone-lit's SCREEN).
+  const SCREEN = { cell: 8, angle: 45, ground: 1 };
+  // The floor's one tone: the ground token, ramp position 0, as a red code (pool-mirror's).
+  const TONE = 0;
+
+  const tone = document.createElement("canvas");
+  tone.width = tone.height = 1;
+  const t1 = new ImageData(1, 1);
+  t1.data[0] = TONE;
+  t1.data[3] = 255;
+  tone.getContext("2d").putImageData(t1, 0, 0);
+  // The pool's box: slot 1 (the water) inside it; outside it the slot is left as it was (0, the matte).
+  const pool = fields.shape({
+    writes: ["slot"],
+    uniforms: { uMin: BOX.min, uMax: BOX.max },
+    glsl: /* glsl */ `
+uniform vec2 uMin, uMax;
+vec4 field(vec2 uv, vec2 q) {
+  bool inside = all(greaterThanEqual(q, uMin)) && all(lessThanEqual(q, uMax));
+  return vec4(0.0, 1.0, 0.0, inside ? 1.0 : -1.0);
+}
+`,
+  });
+
+  const q = new URLSearchParams(location.search);
+  const seed = Number(q.get("seed") ?? 1);
+  const camera = q.get("camera") === "ortho" ? { kind: "ortho" } : CAMERA;
+  window.painter = paint(document.querySelector("canvas"), {
+    seed,
+    camera,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.water(POOL), pool],
+    materials: [materials.matte({ tone: 0 }), materials.water({ under: tone })],
+    lights: [
+      lights.key({ dir: [-0.6, 0.55, 0.65], level: 0.5, kelvin: 4500 }),
+      lights.ambient(0.15),
+      lights.sky({ level: 0.95, zenith: 1, horizon: 0.5 }),
+    ],
+    ...(q.get("screen") === "1" ? { finish: { halftone: SCREEN } } : {}),
+  });
+</script>
+</body>
+</html>

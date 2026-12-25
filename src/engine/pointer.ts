@@ -12,6 +12,7 @@
 //
 // Frame: x 0 left to 1 right, y 0 top to 1 bottom, as fractions of the canvas (the lamp's and the glow's frame).
 import { STEP } from "./loop.ts";
+import type { Surface } from "./surface.ts";
 import type { Light, TiltOptions, Uniforms } from "./types.ts";
 
 export type PointerOptions = {
@@ -59,6 +60,12 @@ export type Pointer = {
   /** The deterministic pointer at t: from the rest point, every tick up to t, toward the path (or the rest point). */
   replay(t: number): void;
   /**
+   * A host draw forward to t (paint.ts `hostDraw`): every tick from the last stepped one to round(t / STEP). With a
+   * path set, each tick steps toward the path's position at that tick's time, as `replay` does, so stepping to t in
+   * one call or tick by tick lands where `replay(t)` does. With no path, `advance(t, STEP)`: toward the live input.
+   */
+  stepTo(t: number): void;
+  /**
    * Each light's uniforms as drawn at time `t`: its `pointer` hook's values for the eased pointer laid over them, then
    * its `frame` hook's (time and eased pointer). The one place per-draw light uniforms are made.
    */
@@ -77,6 +84,14 @@ export function createPointer(opts: PointerOptions = {}): Pointer {
     x += (tx - x) * ease;
     y += (ty - y) * ease;
   };
+  function advance(t: number, dt: number) {
+    if (!(dt > 0)) return;
+    const to = Math.round(t / STEP);
+    // A long gap (the tab was hidden) needs at most this many ticks to land within 1e-6 of the target.
+    const n = Math.min(to - ticks, Math.ceil(Math.log(1e-6) / Math.log(1 - Math.min(ease, 1 - 1e-9))));
+    for (let k = 0; k < n; k++) step(target[0], target[1]);
+    ticks = Math.max(ticks, to);
+  }
   return {
     at: () => [x, y],
     input(px, py) {
@@ -85,14 +100,7 @@ export function createPointer(opts: PointerOptions = {}): Pointer {
     setPath(p) {
       path = p && p.length > 0 ? p.map((s) => ({ ...s })) : null;
     },
-    advance(t, dt) {
-      if (!(dt > 0)) return;
-      const to = Math.round(t / STEP);
-      // A long gap (the tab was hidden) needs at most this many ticks to land within 1e-6 of the target.
-      const n = Math.min(to - ticks, Math.ceil(Math.log(1e-6) / Math.log(1 - Math.min(ease, 1 - 1e-9))));
-      for (let k = 0; k < n; k++) step(target[0], target[1]);
-      ticks = Math.max(ticks, to);
-    },
+    advance,
     replay(t) {
       [x, y] = rest;
       const n = Math.round(t / STEP);
@@ -102,6 +110,16 @@ export function createPointer(opts: PointerOptions = {}): Pointer {
       }
       ticks = n;
       target = path ? pathAt(path, n * STEP) : [...rest];
+    },
+    stepTo(t) {
+      if (!path) return advance(t, STEP);
+      const n = Math.round(t / STEP);
+      for (let k = ticks + 1; k <= n; k++) {
+        const [tx, ty] = pathAt(path, k * STEP);
+        step(tx, ty);
+      }
+      ticks = Math.max(ticks, n);
+      target = pathAt(path, ticks * STEP);
     },
     uniforms(lights, base, t) {
       return base.map((u, i) => {
@@ -114,21 +132,25 @@ export function createPointer(opts: PointerOptions = {}): Pointer {
 }
 
 /**
- * Feeds a canvas's pointer from the window's `pointermove` events (anywhere on the page, as the reference does),
- * as fractions of the canvas box. Returns the unsubscribe.
+ * Feeds the engine pointer from the surface's `pointermove` events (`surface.events`: the window standalone, anywhere on
+ * the page as the reference does; the host's pointer element in host mode), as fractions of the surface's box. No
+ * events (null) listens to nothing. Returns the unsubscribe.
  */
-export function listenPointer(canvas: HTMLCanvasElement, p: Pointer): () => void {
-  const on = (e: PointerEvent) => {
-    const r = canvas.getBoundingClientRect();
-    if (r.width > 0 && r.height > 0) p.input((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height);
+export function listenPointer(surface: Surface, p: Pointer): () => void {
+  const target = surface.events;
+  if (!target) return () => {};
+  const on = (e: Event) => {
+    const { clientX, clientY } = e as PointerEvent;
+    const r = surface.rect();
+    if (r.width > 0 && r.height > 0) p.input((clientX - r.left) / r.width, (clientY - r.top) / r.height);
   };
-  addEventListener("pointermove", on);
-  return () => removeEventListener("pointermove", on);
+  target.addEventListener("pointermove", on);
+  return () => target.removeEventListener("pointermove", on);
 }
 
-/** A path in viewport fractions (bar.json, the checks) as canvas fractions, against the canvas box now. */
-export function viewportToCanvas(path: readonly PointerStop[], canvas: HTMLCanvasElement): PointerStop[] {
-  const r = canvas.getBoundingClientRect();
+/** A path in viewport fractions (bar.json, the checks) as fractions of the surface's box now. */
+export function viewportToCanvas(path: readonly PointerStop[], surface: Surface): PointerStop[] {
+  const r = surface.rect();
   const w = Math.max(1, r.width);
   const h = Math.max(1, r.height);
   return path.map((s) => ({ t: s.t, x: (s.x * innerWidth - r.left) / w, y: (s.y * innerHeight - r.top) / h }));
@@ -200,6 +222,8 @@ export type Tilt = {
   setPath(path: readonly PointerStop[] | null): void;
   advance(t: number, dt: number): void;
   replay(t: number): void;
+  /** `Pointer.stepTo`, for the tilt's own pointer. */
+  stepTo(t: number): void;
 };
 
 const CENTRE: [number, number] = [0.5, 0.5];
@@ -242,29 +266,38 @@ export function createTilt(ease?: number, leaveSnaps = false): Tilt {
       lastT = t;
       p.replay(t);
     },
+    stepTo(t) {
+      lastT = t;
+      p.stepTo(t);
+    },
   };
 }
 
 /**
- * Feeds the tilt from the window's `pointermove` events: a position on the canvas tips it, and a position off the
- * canvas, the pointer leaving the page, or the window losing focus is a leave. Returns the unsubscribe.
+ * Feeds the tilt from the surface's `pointermove` events: a position on the surface's box tips it, and a position off
+ * it, the pointer leaving (the page's root standalone, the pointer element in host mode), or the window losing focus
+ * is a leave. No events (null) listens to nothing. Returns the unsubscribe.
  */
-export function listenTilt(canvas: HTMLCanvasElement, tilt: Tilt): () => void {
-  const move = (e: PointerEvent) => {
-    const r = canvas.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width;
-    const y = (e.clientY - r.top) / r.height;
+export function listenTilt(surface: Surface, tilt: Tilt): () => void {
+  const target = surface.events;
+  if (!target) return () => {};
+  const move = (e: Event) => {
+    const { clientX, clientY } = e as PointerEvent;
+    const r = surface.rect();
+    const x = (clientX - r.left) / r.width;
+    const y = (clientY - r.top) / r.height;
     if (r.width > 0 && r.height > 0 && x >= 0 && x <= 1 && y >= 0 && y <= 1) tilt.input(x, y);
     else tilt.leave();
   };
   const leave = () => tilt.leave();
-  const root = document.documentElement;
-  addEventListener("pointermove", move);
-  root.addEventListener("pointerleave", leave);
+  // The window's events: the pointer leaves the page at its root element, as before Task 19.
+  const leaves = target === window ? document.documentElement : target;
+  target.addEventListener("pointermove", move);
+  leaves.addEventListener("pointerleave", leave);
   addEventListener("blur", leave);
   return () => {
-    removeEventListener("pointermove", move);
-    root.removeEventListener("pointerleave", leave);
+    target.removeEventListener("pointermove", move);
+    leaves.removeEventListener("pointerleave", leave);
     removeEventListener("blur", leave);
   };
 }

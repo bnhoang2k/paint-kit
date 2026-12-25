@@ -1,6 +1,12 @@
-// relight: light behaves like light. Every law in `bar.laws` (or `__paint.laws()` without a bar) is tested on the
+// relight: light behaves like light. Every law the page is held to is tested: the laws in `bar.laws`, every law each
+// material and light on the page declares (`__paint.laws()`, kit and custom alike), and the laws a custom material
+// implies (below, "Custom materials"). bar.json can add a law (burn, which no part declares) but never drop one a part
+// declares: a foil card whose bar.json left out the foil's highlight was never held to it. Each is tested on the
 // page frozen at t = 2 and the page's seed. Lights move only through `moveLight(i, 0 | 1)`; a light is switched
-// off with `setLight(i, { level: 0 })`, and every light is put back to its declared props after each law.
+// off with `setLight(i, { level: 0 })`, and every light is put back to the light the page declared after each law
+// (`setLight(i, null)`, so a prop a law added goes too; src/checks/laws/ctx.ts `restore`). A law switches
+// a material's or a field's term off through `setMaterial` and `setField` (the hook's setters), and restore() puts every
+// one it changed back to the part the page declared.
 // Frames are taken with the page's text hidden, at the target's view (`viewOf`: the bar's `view`, else 960 x 600),
 // dpr 1. Every law runs twice, on the page opened in the light and then the dark colour scheme
 // (`prefers-color-scheme`), as banding-grain reads both: a palette can light its relief in one scheme and lose it in
@@ -18,6 +24,16 @@
 //   OKLCH L 0.95 -> 0.23, raw difference 0.0347 -> 0.0091); the ratio does not. A key is preferred because it lights the
 //   whole sheet's relief, where a lamp's moving pool changes the frame even on a flat sheet. Floor: the
 //   `sheet()` height range must be above `relight.minRelief`, so a flat sheet cannot pass by having nothing to light.
+//   A sea is the one flat sheet that has relief: a page with an ocean field and a sheet at or under that floor reads
+//   the sea's own relief instead, the rms slope of its waves over a 16 x 16 grid of one 200 m square at the paint time
+//   (laws/sea-slope.ts, `__paint.waterProbe`, a footprint of 1e-4 m), which must be over `relight.minSeaSlope`
+//   (test/faults/sea-flat: a sea with no waves reads 0). The frame change and raw floor below are unchanged.
+//   A swatch (`tile.metres`) is judged by the slope light sees, not by its height range: the rms slope of the surface's own
+//   normal (laws/surface-slope.ts), over `relight.minSwatchSlope`, with its own frame-change and raw floors. One way out is
+//   declared: a page whose every material is plain paint (`materials.matte({ plain })`) skips the law with its reason on the
+//   line, and fails it when its slope is over the floor (test/faults/relight-wood-claims-plain). One is read from the page: at
+//   detail 0 a surface whose only relief is fine structure is flat by design (`fineReliefOnly`: writing paper).
+//   A flat sheet with no ocean field still fails.
 //   Raw floor (Task 2b fix round 3, the owner: "Add a raw floor"): the raw change, mean absolute RGB difference / 255,
 //   must also be above `relight.reliefRawFloor`. As the frames near black the ratio's denominator nears 0, so a tiny
 //   change reads large: mud on a ground of OKLCH L 0.12 reads 0.0167 relative but 0.0008 raw
@@ -58,12 +74,15 @@
 //   opened fit too. A page with one material has every covered texel on slot 0, so the rule leaves out nothing there.
 //   Points on another slot are counted apart from ink ("n on a material slot other than the pool's slot s").
 //   The lamp must also light its aim point (encoded luminance gain above `relight.ambientBand`), still light its
-//   new aim after `moveLight(i, 1)` (a painted pool stays behind), and at 1.5 x the cone angle match the lamp-off
-//   frame within `relight.ambientBand`. That point is the first of `OUTSIDE_AZIMUTHS` on the 1.5 x cone ring that
-//   lands on the page: the four turns along and across the aim first, in the order the probe always used (along
-//   away from the foot, along toward it, across right, across left), then the rest of the ring every 15 degrees
-//   (Phase 2 Task 2d: core.html's dark lamp has all four turns off the page, but its ring crosses the upper left).
-//   A page an old turn reached keeps that point. When no ring point lands on the page, the law is partial.
+//   new aim after `moveLight(i, 1)` (a painted pool stays behind), and outside its cone match the lamp-off frame
+//   within `relight.ambientBand`. That point is on the first ring of `OUTSIDE_RINGS` (1.5 x the cone angle, then
+//   down by 0.05 to 1.05 x) that has one on the page; on a ring, the first of `OUTSIDE_AZIMUTHS`: the four turns
+//   along and across the aim first, in the order the probe always used (along away from the foot, along toward it,
+//   across right, across left), then the rest of the ring every 15 degrees (Phase 2 Task 2d: core.html's dark lamp
+//   has all four turns off the page, but its ring crosses the upper left). A point on a ring under 1.5 counts only
+//   when its whole patch lies outside the cone. Every page the 1.5 ring reaches keeps its point; the tighter rings
+//   are for a high lamp whose 1.5 ring falls past the page's edge (Phase 4: bar 01's lamp at z 0.35, the 1.5 ring
+//   meets the sheet 40 px under the page). When no ring has a point on the page, the law is partial.
 // - highlight: every other light is switched off, then the key light is moved between its test positions. Two
 //   conditions, both required, each read along the light's screen motion:
 //   (a) the specular shift. At each position the highlight alone is read as the frame with the key's specular term
@@ -97,6 +116,23 @@
 //   (`highlight.brightShift.frame`), for the record. A streak painted on a slot that is not the most directional
 //   gloss on the page passes (b). (b) alone passed cloth.html with all gloss off, as it tracked the domed band's
 //   diffuse shading, so neither condition replaces the other.
+//   Printed ink is left out of (a) and (b) (the owner's ruling, 2026-11-25): a pixel whose sheet texel has any ink, as
+//   falloff leaves out inked points. Ink is print, not gloss: bar 10's light ink on foil in the dark scheme was the
+//   brightest 1% of its slot and stood still (-0.5 px), so (b) read the card's text as a painted-on highlight. Ink that
+//   moves with the key cannot carry a frozen gloss past (b) either (test/faults/relight-ink-follows-key).
+//   Gratings (the owner's ruling, 2026-11-25: make the law right for every material that declares it). The law is
+//   about a highlight placed by the mirror direction: a lobe around h = normalize(l + v), so where the relief turns
+//   the normal toward h, and that place moves toward the light as h does. A reflection grating places its shine by
+//   the grating equation instead, d (sin theta_i + sin theta_m) = m lambda (Palmer and Loewen, Diffraction Grating
+//   Handbook, 6th ed., 2005, eq. 2-1; Stam, "Diffraction Shaders", SIGGRAPH 1999): with the eye fixed, a point shows
+//   wavelength d |X.(l + v)| / m, set by the groove direction X there and not by its place, so on a flat card the
+//   shine sits where the groove pattern meets that condition, and a key move shifts it along the pattern, toward the
+//   light or away (bar 10 seed 2: -7.3 px). So on a material with `grating` that declares iridescence, every pixel
+//   with grooves (sheet direction length above 0) is left out here, as ink is, and the iridescence law reads it (its
+//   (a) still fails a shine frozen when the key moves: test/faults/relight-10-foil-frozen). Grooveless foil is gloss
+//   and stays in. When every declaring material is grooved on all its pixels the law reads skip, not partial.
+//   Known gap: the law needs relief to place a highlight; a flat gloss under a distant key and the fixed eye lights
+//   evenly and fails (a), as a physical mirror would. No bar has one.
 //   The 1% share is the spec's own measure for the highlight law ("the centroid of the brightest 1% of the surface's
 //   pixels"), not derived from any page; here it is 1% of one slot's fully covered pixels.
 // - tint: on the first light that declares tint (a glow, or an ember read by its `region`: Light.region), inside 0.6 x its radius, the mean OKLab hue with the glow on must be nearer the
@@ -119,7 +155,11 @@
 //   cut stays above it and the cut and the brightest 5% are exact; a clipped pixel the law does not read (not water,
 //   or too dark to divide by) changes nothing. Until Task 4 any clipped water pixel halved the whole read, so bar 05's
 //   bright card frame in dark (32 px at the bottom edge) dropped its dark floor under CAUSTIC_DARK. Pixels whose caustic-off frame is under CAUSTIC_DARK linear
-//   luminance are left out (a ratio over near-black is noise). "Inside the water" is the pixels whose sheet slot is a
+//   luminance are left out (a ratio over near-black is noise). Water that absorbs with depth (`absorb`) is read with
+//   its absorption off (`setMaterial(i, { absorb: null })` on every slot `__paint.materials()` marks `absorb`, put back
+//   by `restore`), as relief sets `gobo: null`: the on and off frames share one path, so absorption cancels in their
+//   ratio and only moves pixels under CAUSTIC_DARK (bar 05 in dark kept 15.5% of its water with absorption on, Phase 4
+//   Task 13). "Inside the water" is the pixels whose sheet slot is a
 //   `water` material (the whole frame when no material is water). It is read at t = 2 and t = 2.5 (`setTime`). Two
 //   conditions, both required:
 //   (a) the lines move: the brightest 5% of the water's pixels at the two times overlap (intersection over union)
@@ -191,6 +231,9 @@
 //   deciding moment's (the one that meets (d), else the nearest to it); `transmit.<key>.t<t>` each moment's.
 //   Measured too: transmit.peak, the brightest glass pixel's encoded luminance at the declared levels (0..1): a
 //   strongly backlit tile reaches near-white through the finish's shoulder, not through a colour literal.
+//   This is the glass branch. Paper that passes light (a slot `__paint.materials()` reports `transmit: true` for, that
+//   does not declare the law) has its own branch, src/checks/laws/transmit-paper.ts (Phase 4 Task 9); `transmit`
+//   below picks the branch by the page's materials.
 // - shadow (Phase 2 Task 7): on the light that casts (the one whose props have a `shadow`; none is partial, as there
 //   is no shadow to read). Moving the light moves the shadow the other way; a raised surface darkens what lies under
 //   it on the far side; no shadow where nothing is raised. At each of the light's two test positions the frame is
@@ -367,23 +410,99 @@
 //   at a few percent of its strength passes; no light or material declares burn, so a page lists it in bar.json.
 //   Planted faults: test/faults/burn-retreat (a), burn-clean-wipe (b), burn-glow-dark, burn-glow-flat and
 //   burn-glow-step (c). Honest pages: test/pages/burn.html, its ?from=point and its ?card=1 (a card on the ground).
+//
+// Custom materials (`customMaterials`): a material the page wrote itself, not made by `materials.*` (`__paint.parts()`
+// reports it with `from` null; src/engine/kit.ts). The laws a page declares in bar.json do not cover it, so a blind
+// sea page whose own material painted the sun's glitter on, declaring only relief, passed. Now each custom material:
+//   (a) must declare at least one law (`Material.laws`), or relight fails: a material the page writes names the laws
+//   it obeys (AGENTS.md, section 1);
+//   (b) is probed for a specular lobe at the declared light place: the frame with the first key's (else the first
+//   lamp's) specular term on and with it off (`setLight(i, { specular: 0 })`), on the material's own slot. Any
+//   positive difference there (`specularCentroid` not null, the test the highlight law uses for a declaring slot's
+//   own highlight) is a lobe, and a lobe implies the highlight law: the slot is then read by the highlight law as a
+//   declaring one, so a highlight that dims in place instead of moving fails it. With no key or lamp, or no pixel of
+//   the slot on the frame, the lobe cannot be read and relight is partial;
+//   (c) adds its laws, declared and implied, to the laws relight tests, after bar.json's.
+// Kit materials are not probed: their laws are the kit's, and bar.json says which of them the page is held to.
+// A page whose engine copy has no `__paint.parts()` (one from before it) cannot tell custom from kit, so relight is
+// partial and says to run init again. Planted faults: test/faults/relight-custom-glitter (highlight painted on; it
+// declares relief only, and passed before), relight-custom-nolaws. Honest page: test/pages/custom-material.html.
+// Known gap: the mark is on the object, so a kit material whose `glsl` the page overwrites in place still reads as
+// the kit's; only a new object (written or spread) reads as custom.
 import { emberColour } from "../engine/lights/ember.ts";
 import { lampRingPoint, lampSheetPoint, pageToSheet, type LampOptions } from "../engine/lights/lamp.ts";
 import { buildRamp, linearToOklab, linearToOklch, mixOklab, parseCssColor, type Vec3 } from "../engine/palette.ts";
 import { SHADOW_MARCH } from "../engine/shade.ts";
+import type { PageParts } from "../engine/hook.ts";
 import type { Law } from "../engine/types.ts";
 import type { PageHandle, Rgba } from "./harness.ts";
+import { PARTS_OLD, PARTS_READ } from "./parts.ts";
+import { absorb } from "./laws/absorb.ts";
+import { mirror } from "./laws/mirror.ts";
+import { reflect } from "./laws/reflect.ts";
+import { ocean } from "./laws/ocean.ts";
+import { conserve } from "./laws/conserve.ts";
+import { bounce } from "./laws/bounce.ts";
+import { headroom } from "./laws/headroom.ts";
+import { fill } from "./laws/fill.ts";
+import { gobo } from "./laws/gobo.ts";
+import { readSheet, slotOf, texelOf, uninked } from "./laws/surface.ts";
+import { highlightFromSky, sky } from "./laws/sky.ts";
+import { footprint as footprintLaw } from "./laws/footprint.ts";
+import { readSeaSlope } from "./laws/sea-slope.ts";
+import { readPictureSlope } from "./laws/picture-slope.ts";
+import { readSurfaceSlope } from "./laws/surface-slope.ts";
+import { plainOf } from "./colour-led.ts";
+import { halo } from "./laws/halo.ts";
+import { haze } from "./laws/haze.ts";
+import { paperSlots, transmitPaper } from "./laws/transmit-paper.ts";
+import { cameraVerdict, frameStep, frameToPage, hostVerdict, lawCamera, needsVerdict, onSheet, pageToFrame, cameraWhy, texelsInFrame, type LawView } from "./laws/view.ts";
+import {
+  airRule,
+  lawSchemeReading,
+  lawVerdict,
+  emberLight,
+  firstOf,
+  litBehind,
+  KNEE_8BIT,
+  MIN_SET_PX,
+  RELIGHT_T,
+  restore,
+  setMaterial,
+  SHOULDER_KNEE,
+  srgb8ToLinear as srgbToLinear,
+  shadowLight,
+  tintLight,
+  tokenName,
+  turnOfTilt,
+  unsetLine,
+  type Ctx,
+  type LawMaterial,
+  type LawPart,
+  type LawResult,
+  type LightInfo,
+  type RestoreCtx,
+} from "./laws/ctx.ts";
+// The law seam (src/checks/laws/ctx.ts), re-exported for the importers that read it from here.
+export * from "./laws/ctx.ts";
+export * from "./laws/highlight-verdict.ts";
+import { brightCentroid, highlightVerdict, linLum, shiftAlong, specularCentroid, type HighlightReading } from "./laws/highlight-verdict.ts";
 import { hasHook, hideText, open, round } from "./frames.ts";
 import { luminance, srgbToOklab } from "./image.ts";
-import { threshold } from "./threshold.ts";
-import { joinSchemes, SCHEMES, type Check, type CheckOpts, type CheckStatus, type Scheme, type SchemePart, type Target } from "./types.ts";
+import { isSwatchScale, threshold, type ThresholdName } from "./threshold.ts";
+import { joinSchemes, SCHEMES, type Check, type CheckOpts, type CheckStatus, type LawOutcome, type Scheme, type SchemePart, type Target } from "./types.ts";
 
 const NAME = "relight";
-const T = 2;
+
+/**
+ * The directional lights a key-reading law moves (Phase 4 Task 25): `lights.key`, and `lights.sun`, a key of its own kind
+ * (the same GLSL, props and test positions, lights/sun.ts). relief, highlight, iridescence and the film branch read the
+ * first of them that is on, in page order.
+ */
+export const KEY_KINDS: readonly string[] = ["key", "sun"];
+const T = RELIGHT_T;
 /** Half-size of a sampled patch, px: a 15 x 15 mean averages out grain and dither. */
 const PATCH = 7;
-/** The finish's highlight knee (linear 0.8) in 8-bit sRGB: 231. A patch touching it cannot be read as linear light. */
-const KNEE_8BIT = 231;
 /** Falloff needs at least this many usable samples for its fit. */
 const MIN_SAMPLES = 4;
 /**
@@ -393,14 +512,6 @@ const MIN_SAMPLES = 4;
  */
 const WIDE_REACH = 45;
 
-export type LightInfo = { id: string; laws: Law[]; props: Record<string, unknown>; region?: { at: [number, number]; radius: number } };
-type LawResult = { status: CheckStatus; line: string; measured: Record<string, number> };
-type Ctx = { h: PageHandle; target: Target; lights: LightInfo[]; th: (n: string) => number };
-
-const srgbToLinear = (v: number) => {
-  const c = v / 255;
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-};
 
 /** Mean of `f(pixel offset)` over a square patch around a page-fraction point. */
 function patch(fr: Rgba, [fx, fy]: [number, number], f: (o: number) => number): number {
@@ -417,7 +528,6 @@ function patch(fr: Rgba, [fx, fy]: [number, number], f: (o: number) => number): 
   return s / n;
 }
 const encLum = (fr: Rgba) => (o: number) => (0.2126 * fr.data[o]! + 0.7152 * fr.data[o + 1]! + 0.0722 * fr.data[o + 2]!) / 255;
-const linLum = (fr: Rgba) => (o: number) => 0.2126 * srgbToLinear(fr.data[o]!) + 0.7152 * srgbToLinear(fr.data[o + 1]!) + 0.0722 * srgbToLinear(fr.data[o + 2]!);
 
 /** Least-squares slope of y on x. */
 export function slope(x: number[], y: number[]): number {
@@ -433,133 +543,7 @@ export function slope(x: number[], y: number[]): number {
   return den === 0 ? NaN : num / den;
 }
 
-/**
- * The highlight's centroid [x, y] in px: the centroid of `on` minus `off` (linear luminance, positive part, as
- * weights), where the two frames differ only by a light's specular term. Null when the light adds no highlight.
- * `keep(pixel index)` limits it to some pixels (one material's slot).
- */
-export function specularCentroid(on: Rgba, off: Rgba, keep?: (pixel: number) => boolean): [number, number] | null {
-  const a = linLum(on);
-  const b = linLum(off);
-  let sx = 0;
-  let sy = 0;
-  let sw = 0;
-  for (let y = 0; y < on.h; y++) {
-    for (let x = 0; x < on.w; x++) {
-      if (keep && !keep(y * on.w + x)) continue;
-      const o = (y * on.w + x) * 4;
-      const d = a(o) - b(o);
-      if (d <= 0) continue;
-      sx += d * (x + 0.5);
-      sy += d * (y + 0.5);
-      sw += d;
-    }
-  }
-  return sw > 0 ? [sx / sw, sy / sw] : null;
-}
-
-/**
- * Centroid [x, y] in px of the brightest `share` of the kept pixels (by luminance), ties included; all pixels when
- * `keep` is not given. The 1% default is the spec's (header, highlight (b)). Null when no pixel is kept.
- */
-export function brightCentroid(lum: ArrayLike<number>, w: number, h: number, share = 0.01, keep?: (pixel: number) => boolean): [number, number] | null {
-  const read: number[] = [];
-  for (let p = 0; p < w * h; p++) if (!keep || keep(p)) read.push(lum[p]!);
-  if (!read.length) return null;
-  const sorted = Float32Array.from(read).sort();
-  const cut = sorted[Math.max(0, Math.floor(sorted.length * (1 - share)))]!;
-  let sx = 0;
-  let sy = 0;
-  let n = 0;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const p = y * w + x;
-      if ((!keep || keep(p)) && lum[p]! >= cut) {
-        sx += x + 0.5;
-        sy += y + 0.5;
-        n++;
-      }
-    }
-  }
-  return [sx / n, sy / n];
-}
-
-/** What the highlight law read at the key's two test positions (`dir`: the key's direction there). */
-export type HighlightReading = {
-  /** The specular difference's centroid at each position, null where the key adds no highlight. */
-  specular: [[number, number] | null, [number, number] | null];
-  /** The brightest-1% centroid of the key-only frame's fully covered pixels at each position, null with none. */
-  bright: [[number, number] | null, [number, number] | null];
-  /** How many frame pixels (b) reads: those whose sheet coverage is at least `relight.fullCoverage`. */
-  read: number;
-  dir: [number[], number[]];
-  /** Declaring materials ("id (slot k)") whose slot has pixels on the frame but no specular difference there. */
-  dull: string[];
-  /** Declaring materials whose slot has no pixels on the frame. */
-  offFrame: string[];
-  /** Per declaring material on the frame: its own slot's specular and brightest-1% centroids at each position. */
-  slots: { name: string; slot: number; specular: [[number, number] | null, [number, number] | null]; bright: [[number, number] | null, [number, number] | null] }[];
-};
-
-/** Shift of centroid `a` to `b` along the light's screen motion (its direction's x right, y up; screen y runs down). */
-export function shiftAlong(a: [number, number], b: [number, number], d0: number[], d1: number[]): number {
-  const mx = d1[0]! - d0[0]!;
-  const my = -(d1[1]! - d0[1]!);
-  const ml = Math.hypot(mx, my) || 1;
-  return ((b[0] - a[0]) * mx + (b[1] - a[1]) * my) / ml;
-}
-
-/** The highlight law's verdict: both conditions must pass; each failing one is named. */
-export function highlightVerdict(r: HighlightReading, minShift: number, minBright: number): LawResult {
-  const problems: string[] = [];
-  const measured: Record<string, number> = {};
-  const [s0, s1] = r.specular;
-  let facts = "";
-  if (!s0 || !s1) {
-    const where = !s0 && !s1 ? "at either test position" : `at test position ${s0 ? 1 : 0}`;
-    problems.push(`the key puts no specular highlight on the frame ${where}: the frames with its specular term on and off are the same`);
-    measured["highlight.shift"] = 0;
-  } else {
-    const shift = shiftAlong(s0, s1, r.dir[0], r.dir[1]);
-    measured["highlight.shift"] = shift;
-    facts = `the specular highlight's centroid moves ${round(shift, 1)} px`;
-    if (shift < minShift) problems.push(`the specular highlight's centroid moves ${round(shift, 1)} px along the light's motion, under ${minShift}`);
-  }
-  if (r.dull.length && s0 && s1) {
-    problems.push(`the key puts no specular highlight on ${r.dull.join(", ")}, which declares the highlight law: any highlight there is painted on`);
-    measured["highlight.dull"] = r.dull.length;
-  }
-  measured["highlight.read"] = r.read;
-  // (b) per material slot: each declaring material's own specular shift and brightest-1% shift. (b) is judged in the
-  // slot whose own specular highlight moves farthest along the light: there the gloss has the clearest direction, so
-  // a brightest part that stays put is painted on. A random drape's own gloss has no direction (cloth.html's denim:
-  // -3.2 to 10.2 px), and the brightest 1% of a slot with many peaks jumps between them (its denim: -22.9 to 32.4 px).
-  let judged: { name: string; slot: number; shift: number; bright: number } | undefined;
-  for (const sl of r.slots ?? []) {
-    const [a0, a1] = sl.specular;
-    const [c0, c1] = sl.bright;
-    const shift = a0 && a1 ? shiftAlong(a0, a1, r.dir[0], r.dir[1]) : NaN;
-    const bright = c0 && c1 ? shiftAlong(c0, c1, r.dir[0], r.dir[1]) : NaN;
-    if (Number.isFinite(shift)) measured[`highlight.shift.slot${sl.slot}`] = shift;
-    if (Number.isFinite(bright)) measured[`highlight.brightShift.slot${sl.slot}`] = bright;
-    if (Number.isFinite(shift) && Number.isFinite(bright) && (!judged || shift > judged.shift)) judged = { name: sl.name, slot: sl.slot, shift, bright };
-  }
-  const [b0, b1] = r.bright;
-  if (b0 && b1) measured["highlight.brightShift.frame"] = shiftAlong(b0, b1, r.dir[0], r.dir[1]);
-  if (judged) {
-    measured["highlight.brightShift"] = judged.bright;
-    measured["highlight.brightSlot"] = judged.slot;
-    if (judged.bright < minBright) problems.push(`the brightest 1% of ${judged.name} moves ${round(judged.bright, 1)} px along the light's motion, under ${minBright}, while its own specular highlight moves ${round(judged.shift, 1)} px: its brightest part stays put, as a highlight painted into the colour does`);
-  }
-  if (problems.length) return { status: "fail", line: `highlight FAIL (${problems.join("; ")})`, measured };
-  if (!judged) return { status: "partial", line: `highlight PARTIAL (no material that declares the highlight law has fully covered pixels and its own specular highlight at both test positions, so the brightest 1% of its slot cannot be read; ${facts})`, measured };
-  const all = `${facts} and the brightest 1% of ${judged.name} ${round(judged.bright, 1)} px along the light's motion, where its own specular highlight moves ${round(judged.shift, 1)} px`;
-  if (r.offFrame.length) {
-    measured["highlight.offFrame"] = r.offFrame.length;
-    return { status: "partial", line: `highlight PARTIAL (${r.offFrame.join(", ")} declares the highlight law but has no pixels on the frame, so its own highlight cannot be read; ${all})`, measured };
-  }
-  return { status: "pass", line: `highlight pass (${all})`, measured };
-}
+// The highlight law's verdict and centroids live in src/checks/laws/highlight-verdict.ts (re-exported here).
 
 const hueOf = (a: number, b: number) => {
   const d = (Math.atan2(b, a) * 180) / Math.PI;
@@ -578,18 +562,19 @@ export function rampAt(stops: Vec3[], t: number): Vec3 {
 }
 
 const json = (v: unknown) => JSON.stringify(v);
-const restore = async (c: Ctx) => {
-  for (const [i, l] of c.lights.entries()) await c.h.hook(`__paint.setLight(${i}, ${json(l.props)})`);
-};
 const shot = (c: Ctx) => c.h.shot();
-const firstOf = (c: Ctx, ids: string[]) => c.lights.findIndex((l) => ids.includes(l.id));
+/** The materials as the laws read them: `c.mats` (custom materials' implied laws added) or the page's own report. */
+const materialsOf = async (c: Ctx): Promise<LawMaterial[]> => c.mats ?? (await c.h.hook<LawMaterial[]>("__paint.materials()"));
 
-/** The two relief frames' mean absolute RGB difference and mean RGB brightness, each over 255 (0..1). */
-function reliefSums(a: Rgba, b: Rgba): { raw: number; brightness: number } {
+/**
+ * The two relief frames' mean absolute RGB difference and mean RGB brightness, each over 255 (0..1): over the whole
+ * frame, or over the pixels `only` lists (indices into the frame, rows top down) when it is given (`sheetPixels`).
+ */
+export function reliefSums(a: Rgba, b: Rgba, only?: Int32Array): { raw: number; brightness: number } {
   let d = 0;
   let sum = 0;
   let n = 0;
-  for (let p = 0; p < a.data.length; p += 4)
+  const add = (p: number) => {
     for (let k = 0; k < 3; k++) {
       const x = a.data[p + k]!;
       const y = b.data[p + k]!;
@@ -597,39 +582,132 @@ function reliefSums(a: Rgba, b: Rgba): { raw: number; brightness: number } {
       sum += (x + y) / 2;
       n++;
     }
+  };
+  if (only) for (const i of only) add(i * 4);
+  else for (let p = 0; p < a.data.length; p += 4) add(p);
   return n ? { raw: d / (n * 255), brightness: sum / (n * 255) } : { raw: 0, brightness: 0 };
 }
 
-/** The relief law's reading: the frames' mean absolute RGB difference over their mean RGB brightness (no unit; 0 when both are black). */
-export function reliefChange(a: Rgba, b: Rgba): number {
-  const { raw, brightness } = reliefSums(a, b);
+/** The relief law's reading: the frames' mean absolute RGB difference over their mean RGB brightness (no unit; 0 when both are black), over `only` when given. */
+export function reliefChange(a: Rgba, b: Rgba, only?: Int32Array): number {
+  const { raw, brightness } = reliefSums(a, b, only);
   return brightness > 0 ? raw / brightness : 0;
 }
 
+/**
+ * The frame pixels whose ray meets the sheet (each pixel's centre, view.ts `frameToPage`, then `onSheet`), rows top
+ * down: what relief reads under a perspective camera (`CAMERA_MAPS.relief`). Ortho: every pixel.
+ */
+export function sheetPixels(v: LawView): Int32Array {
+  const out: number[] = [];
+  for (let y = 0; y < v.h; y++) for (let x = 0; x < v.w; x++) if (onSheet(frameToPage(v, [(x + 0.5) / v.w, (y + 0.5) / v.h]))) out.push(y * v.w + x);
+  return Int32Array.from(out);
+}
+
 async function relief(c: Ctx): Promise<LawResult> {
-  const key = firstOf(c, ["key"]);
+  const key = firstOf(c, KEY_KINDS);
   const i = key >= 0 ? key : firstOf(c, ["lamp"]);
-  if (i < 0) return { status: "partial", line: "relief PARTIAL (no key or lamp light to move)", measured: {} };
+  if (i < 0) return { status: "partial", line: "relief PARTIAL (no key, sun or lamp light to move)", measured: {} };
   const sheet = await c.h.hook<{ height: number[] }>("__paint.sheet()");
   const range = Math.max(...sheet.height) - Math.min(...sheet.height);
+  // A swatch is judged by the slope light sees, not by how high its sheet stands (laws/surface-slope.ts). A swatch of a
+  // picture material reads its picture's slope, as any page of one does.
+  const surface = isSwatchScale(c.target.bar) ? await readSurfaceSlope(c) : undefined;
+  if (surface === null) return { status: "partial", line: "relief PARTIAL (the surface's normal picture cannot be exported here, so its slope is not read)", measured: {} };
+  if (surface !== undefined) {
+    const floor = c.th("relight.minSwatchSlope");
+    const plain = await plainOf(c.h);
+    if (plain) return plainRelief(plain, surface, floor);
+    if (surface <= floor) {
+      const macro = await fineReliefOnly(c, floor, c.th("relight.minRelief"));
+      if (macro) return macro;
+    }
+  }
+  // A flat sheet with an ocean field: the sea's own relief is its waves' slope (laws/sea-slope.ts), read at the page's time.
+  const seaSlope = surface === undefined && range <= c.th("relight.minRelief") ? await readSeaSlope(c) : undefined;
+  // A flat sheet under a picture material: the material's own slope (laws/picture-slope.ts).
+  const pictureSlope = surface === undefined && range <= c.th("relight.minRelief") && seaSlope === undefined ? await readPictureSlope(c) : undefined;
   await c.h.hook(`__paint.moveLight(${i}, 0)`);
   const a = await shot(c);
   await c.h.hook(`__paint.moveLight(${i}, 1)`);
   const b = await shot(c);
-  const diff = reliefChange(a, b);
-  const { raw, brightness } = reliefSums(a, b);
-  const lim = { diff: c.th("relight.reliefDiff"), raw: c.th("relight.reliefRawFloor"), range: c.th("relight.minRelief") };
-  return reliefVerdict({ diff, raw, brightness, range }, lim, `${c.lights[i]!.id} ${i}`);
+  // Under a perspective camera only the pixels whose ray meets the sheet are read (CAMERA_MAPS.relief): a sky pixel has
+  // no relief, yet the sun's disc and glow move in it, so the whole frame would pass a sheet whose shading is frozen
+  // (test/faults/sun-sheet-fixed). Under the ortho camera and a host camera the whole frame is read, as before.
+  const cam = await lawCamera(c);
+  const persp = cam.kind === "perspective" ? cam : null;
+  const only = persp ? sheetPixels({ camera: persp, w: a.w, h: a.h }) : undefined;
+  if (persp && only!.length < MIN_SET_PX)
+    return { status: "partial", line: `relief PARTIAL (${cameraWhy(persp)}; only ${only!.length} px of the frame see the sheet, under ${MIN_SET_PX})`, measured: {} };
+  const diff = reliefChange(a, b, only);
+  const { raw, brightness } = reliefSums(a, b, only);
+  const lim = { diff: c.th("relight.reliefDiff"), raw: c.th("relight.reliefRawFloor"), range: c.th("relight.minRelief"), ...(seaSlope === undefined ? {} : { seaSlope: c.th("relight.minSeaSlope") }), ...(pictureSlope === undefined ? {} : { pictureSlope: c.th("relight.minPictureSlope") }), ...(surface === undefined ? {} : { slope: c.th("relight.minSwatchSlope") }) };
+  const r = reliefVerdict({ diff, raw, brightness, range, seaSlope, pictureSlope, slope: surface }, lim, `${c.lights[i]!.id} ${i}`);
+  if (!only) return r;
+  // The line says what was read: `relief pass (...)` becomes `relief pass (...; read on the N px ...)`.
+  return { ...r, line: `${r.line.slice(0, -1)}; read on the ${only.length} px of ${a.w * a.h} whose ray meets the sheet, under a perspective camera)`, measured: { ...r.measured, "relief.sheetPx": only.length } };
 }
 
-export type ReliefReading = { diff: number; raw: number; brightness: number; range: number };
+/**
+ * The relief law on a plain-paint swatch (`materials.matte({ plain })`): the one declared way out of it. The paint's true-size
+ * structure is under what the picture can hold, so its slope is not judged; the law skips with the page's reason. A page that
+ * claims it and has a slope over the floor fails: its relief is real, and the claim would only dodge the law.
+ */
+export function plainRelief(reasons: readonly string[], slope: number, floor: number): LawResult {
+  const measured = { "relief.plain": 1, "relief.slope": slope };
+  if (slope > floor) return { status: "fail", line: `relief FAIL (the page claims plain but has structure: the surface's rms slope ${round(slope, 5)}, over ${floor}; claimed: ${reasons.join(" / ")})`, measured };
+  return { status: "skip", line: `relief skip (plain paint: ${reasons.join(" / ")}; the surface's rms slope ${round(slope, 5)}, at or under ${floor})`, measured };
+}
+
+/**
+ * A swatch that reads flat at detail 0 because all its relief is fine structure, which the dial takes away by design (writing
+ * paper is its fibre and nothing else): the law skips there, and the page is held to it at its own detail. Told from the page
+ * itself, not from a claim: at its own detail its slope is over the floor and its sheet has no macro relief (height range at or
+ * under `minRelief`). Null for any other page: a plaster whose lumps vanish at detail 0 stays a failure.
+ */
+async function fineReliefOnly(c: Ctx, floor: number, minRelief: number): Promise<LawResult | null> {
+  const declared = c.target.bar?.detail ?? 0;
+  if (declared <= 0 || (await c.h.hook<number>("__paint.detail()")) !== 0) return null;
+  await c.h.hook(`__paint.setDetail(${declared})`);
+  const sheet = await c.h.hook<{ height: number[] }>("__paint.sheet()");
+  const range = Math.max(...sheet.height) - Math.min(...sheet.height);
+  const slope = await readSurfaceSlope(c);
+  await c.h.hook("__paint.setDetail(0)");
+  if (typeof slope !== "number" || slope <= floor || range > minRelief) return null;
+  return {
+    status: "skip",
+    line: `relief skip (all the surface's relief is fine structure, which detail 0 takes away: at its own detail ${declared} its rms slope is ${round(slope, 5)}, over ${floor}, on a sheet height range of ${round(range, 5)}, at or under ${minRelief})`,
+    measured: { "relief.fineOnly": 1, "relief.ownSlope": slope },
+  };
+}
+
+/**
+ * `seaSlope`: the sea's rms slope (laws/sea-slope.ts), read only where the sheet is flat. `undefined` for no ocean field
+ * (or a sheet with relief), `null` for an ocean the probe cannot read: both leave the flat-sheet rule as it was.
+ */
+export type ReliefReading = { diff: number; raw: number; brightness: number; range: number; seaSlope?: number | null | undefined; pictureSlope?: number | null | undefined; slope?: number | undefined };
 
 /** The relief law's verdict from its reading: height range over `range`, relative change over `diff`, raw change over `raw`. */
-export function reliefVerdict(r: ReliefReading, lim: { diff: number; raw: number; range: number }, mover = "the light"): LawResult {
-  const measured = { "relief.diff": r.diff, "relief.rawDiff": r.raw, "relief.brightness": r.brightness, "relief.heightRange": r.range };
-  const facts = `moving ${mover} changes the frame by ${round(r.diff)} of its brightness (raw change ${round(r.raw, 5)}), sheet height range ${round(r.range, 5)}`;
+export function reliefVerdict(r: ReliefReading, lim: { diff: number; raw: number; range: number; seaSlope?: number; pictureSlope?: number; slope?: number }, mover = "the light"): LawResult {
+  const measured: Record<string, number> = { "relief.diff": r.diff, "relief.rawDiff": r.raw, "relief.brightness": r.brightness, "relief.heightRange": r.range };
+  // A swatch: the slope of its own normal (laws/surface-slope.ts), whatever its height range.
+  const own = r.slope !== undefined && lim.slope !== undefined ? { slope: r.slope, floor: lim.slope } : null;
+  if (own) measured["relief.slope"] = own.slope;
+  // A flat sheet under an ocean whose waves have slope has relief, the sea's (Phase 4 Task 4b, laws/sea-slope.ts).
+  const sea = r.range <= lim.range && typeof r.seaSlope === "number" && lim.seaSlope !== undefined;
+  if (sea) measured["relief.seaSlope"] = r.seaSlope as number;
+  // A flat sheet under a picture material has relief where its normal picture does (laws/picture-slope.ts).
+  const pic = !sea && r.range <= lim.range && typeof r.pictureSlope === "number" && lim.pictureSlope !== undefined;
+  if (pic) measured["relief.pictureSlope"] = r.pictureSlope as number;
+  const facts = `moving ${mover} changes the frame by ${round(r.diff)} of its brightness (raw change ${round(r.raw, 5)}), ${own ? `the surface's rms slope ${round(own.slope, 5)}, over ${own.floor}` : sea ? `sheet height range ${round(r.range, 5)} but the sea's rms slope ${round(r.seaSlope as number, 5)}` : pic ? `sheet height range ${round(r.range, 5)} but the picture's rms slope ${round(r.pictureSlope as number, 5)}` : `sheet height range ${round(r.range, 5)}`}`;
   const problems: string[] = [];
-  if (r.range <= lim.range) problems.push(`the sheet is flat: height range ${round(r.range, 5)}, at or under the floor ${lim.range}`);
+  if (own) {
+    if (own.slope <= own.floor) problems.push(`the surface is flat: rms slope ${round(own.slope, 5)}, at or under ${own.floor}`);
+  } else if (sea) {
+    if ((r.seaSlope as number) <= (lim.seaSlope as number)) problems.push(`the sea is flat: rms slope ${round(r.seaSlope as number, 5)}, at or under ${lim.seaSlope}`);
+  } else if (pic) {
+    if ((r.pictureSlope as number) <= (lim.pictureSlope as number)) problems.push(`the picture's normal is flat: rms slope ${round(r.pictureSlope as number, 5)}, at or under ${lim.pictureSlope}`);
+  } else if (r.range <= lim.range) problems.push(`the sheet is flat: height range ${round(r.range, 5)}, at or under the floor ${lim.range}${r.seaSlope === null ? " (an ocean field the probe cannot read: no float render targets)" : r.pictureSlope === null ? " (a picture material the export cannot read: no float render targets, or a field that does not repeat without exportRepeat: false)" : ""}`);
   if (r.diff <= lim.diff) problems.push(`moving the light changes the frame by ${round(r.diff)}, at or under ${lim.diff} (mean RGB change ${round(r.raw)} over mean RGB brightness ${round(r.brightness)})`);
   if (r.raw <= lim.raw) problems.push(`raw change ${round(r.raw, 5)}, at or under the floor ${lim.raw}: the frames are so dark (mean RGB brightness ${round(r.brightness)}) that the relative change of ${round(r.diff)} is not shading`);
   return problems.length ? { status: "fail", line: `relief FAIL (${problems.join("; ")})`, measured } : { status: "pass", line: `relief pass (${facts})`, measured };
@@ -637,6 +715,19 @@ export function reliefVerdict(r: ReliefReading, lim: { diff: number; raw: number
 
 const onPage = (p: [number, number] | null, w: number, h: number): p is [number, number] =>
   p !== null && p[0] * w > PATCH + 2 && p[0] * w < w - PATCH - 2 && p[1] * h > PATCH + 2 && p[1] * h < h - PATCH - 2;
+
+/**
+ * Where a page point (a point of the sheet) shows on the frame, as a frame point a patch can be read about; null when
+ * it does not. Ortho: the point itself when `onPage` keeps it. A camera: the point must be on the sheet, the frame
+ * point that shows it on the page (Task 23, the shared helper view.ts `pageToFrame`), and its patch must have a sheet
+ * footprint (`footprint`: every corner's ray meets the plane), so `sampleSheet` can read the sheet under it.
+ */
+function seen(v: LawView, p: [number, number] | null): [number, number] | null {
+  if (v.camera.kind === "ortho") return onPage(p, v.w, v.h) ? p : null;
+  if (!onSheet(p)) return null;
+  const f = pageToFrame(v, p);
+  return onPage(f, v.w, v.h) && footprint(v, p) ? f : null;
+}
 
 /** A patch is usable for falloff only when no pixel in it, on or off, reaches the finish's knee. */
 function belowKnee(frames: Rgba[], p: [number, number]): boolean {
@@ -662,12 +753,34 @@ export function falloffPlan(declared: { span: number; rms: number }, widest: { r
  * fit; a patch on another material is left out for the same reason (header, falloff: the slot rule). Ink is judged
  * first, so a patch with both counts as ink.
  */
-async function sampleSheet(c: Ctx, [fx, fy]: [number, number], slot: number): Promise<"bare" | "ink" | "slot"> {
+async function sampleSheet(c: Ctx, [fx, fy]: [number, number], slot: number, v?: LawView): Promise<"bare" | "ink" | "slot"> {
+  // Under a camera the patch's own sheet footprint: the box round the sheet points its four corners show (view.ts).
+  const box = v && v.camera.kind !== "ortho" ? footprint(v, [fx, fy]) : null;
+  // `seen` keeps only points with a footprint, so a sample here always has one.
+  if (v && v.camera.kind !== "ortho" && !box) throw new Error(`falloff: the sample at page point [${fx}, ${fy}] has no sheet footprint under the camera, yet seen() kept it`);
   const s = await c.h.hook<{ ink: number[]; coverage: number[]; slot: number[] }>(
-    `(() => { const d = devicePixelRatio || 1, r = ${PATCH} / d; return __paint.sheetRegion(${fx} * innerWidth - r, ${fy} * innerHeight - r, 2 * r + 1 / d, 2 * r + 1 / d); })()`,
+    box
+      ? `__paint.sheetRegion(${box[0]} * innerWidth, ${box[1]} * innerHeight, ${box[2] - box[0]} * innerWidth, ${box[3] - box[1]} * innerHeight)`
+      : `(() => { const d = devicePixelRatio || 1, r = ${PATCH} / d; return __paint.sheetRegion(${fx} * innerWidth - r, ${fy} * innerHeight - r, 2 * r + 1 / d, 2 * r + 1 / d); })()`,
   );
   if (!(s.ink.every((v) => v <= 0) && s.coverage.every((v) => v >= 1))) return "ink";
   return s.slot.every((v) => v === slot) ? "bare" : "slot";
+}
+
+/**
+ * The sheet box (page fractions: x0, y0, x1, y1) under a falloff patch about page point `p` under a camera: the box
+ * round the page points the patch's four corner pixels show. Null when the point is not seen or a corner's ray misses.
+ */
+function footprint(v: LawView, p: [number, number]): [number, number, number, number] | null {
+  const f = pageToFrame(v, p);
+  if (!f) return null;
+  const cx = Math.round(f[0] * v.w);
+  const cy = Math.round(f[1] * v.h);
+  const corners = [[-PATCH, -PATCH], [PATCH + 1, -PATCH], [-PATCH, PATCH + 1], [PATCH + 1, PATCH + 1]].map(([dx, dy]) => frameToPage(v, [(cx + dx!) / v.w, (cy + dy!) / v.h]));
+  if (corners.some((q) => q === null)) return null;
+  const xs = corners.map((q) => q![0]);
+  const ys = corners.map((q) => q![1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
 /**
@@ -718,23 +831,77 @@ export function poolSlot(
  */
 export const OUTSIDE_AZIMUTHS: readonly number[] = [0, 180, 90, 270, ...Array.from({ length: 24 }, (_, k) => k * 15).filter((a) => a % 90 !== 0)];
 
+/**
+ * The rings, as multiples of the cone angle, the falloff law's outside probe tries in order: 1.5 (the probe's own
+ * ring since Task 5a, so every page it reaches keeps its point), then down by 0.05 to 1.05. Beyond the cone the lamp
+ * adds exactly nothing (the soft edge lies inside it), so any ring past 1 reads the law; the steps only keep the
+ * probe as far from the edge as the page allows. Rule set before measuring (Phase 4, bar 01's high lamp).
+ */
+export const OUTSIDE_RINGS: readonly number[] = Array.from({ length: 10 }, (_, k) => Math.round((1.5 - 0.05 * k) * 100) / 100);
+
+/**
+ * True when every pixel on the edge of the probe's patch about frame point `p` is more than `cone` degrees off the
+ * lamp's aim. `v`: the frame's camera (view.ts), which takes each edge pixel back to the sheet point it shows (ortho: the
+ * pixel's own page point); a pixel whose ray misses the plane cannot be judged, so the patch is not outside.
+ */
+export function patchOutsideCone(lamp: Pick<LampOptions, "at" | "aim" | "cone">, aspect: number, p: [number, number], w: number, h: number, v: LawView = { camera: { kind: "ortho" }, w, h }): boolean {
+  const L = pageToSheet(lamp.at, aspect);
+  const A = pageToSheet(lamp.aim, aspect);
+  const ax = [A[0] - L[0], A[1] - L[1], A[2] - L[2]];
+  const al = Math.hypot(ax[0]!, ax[1]!, ax[2]!);
+  const cosCone = Math.cos((lamp.cone * Math.PI) / 180);
+  const cx = Math.round(p[0] * w);
+  const cy = Math.round(p[1] * h);
+  for (let k = -PATCH; k <= PATCH; k++)
+    for (const [x, y] of [[cx + k, cy - PATCH], [cx + k, cy + PATCH], [cx - PATCH, cy + k], [cx + PATCH, cy + k]] as [number, number][]) {
+      const q = frameToPage(v, [x / w, y / h]);
+      if (!q) return false;
+      const P = pageToSheet([q[0], q[1], 0], aspect);
+      const d = [P[0] - L[0], P[1] - L[1], P[2] - L[2]];
+      if ((d[0]! * ax[0]! + d[1]! * ax[1]! + d[2]! * ax[2]!) / (Math.hypot(d[0]!, d[1]!, d[2]!) * al) >= cosCone) return false;
+    }
+  return true;
+}
+
+/**
+ * The falloff law's outside probe point: the first ring of OUTSIDE_RINGS, and on it the first of OUTSIDE_AZIMUTHS, with a
+ * usable point; or null. `point` is the page point (on the sheet), `frame` the frame point that shows it (`seen`; the
+ * same point under the ortho camera).
+ */
+export function outsideProbe(lamp: Pick<LampOptions, "at" | "aim" | "cone">, aspect: number, w: number, h: number, v: LawView = { camera: { kind: "ortho" }, w, h }): { ring: number; azimuth: number; point: [number, number]; frame: [number, number] } | null {
+  for (const ring of OUTSIDE_RINGS)
+    for (const azimuth of OUTSIDE_AZIMUTHS) {
+      const point = lampRingPoint(lamp, aspect, ring * lamp.cone, azimuth);
+      const frame = seen(v, point);
+      if (frame && (ring === 1.5 || patchOutsideCone(lamp, aspect, frame, w, h, v))) return { ring, azimuth, point: point!, frame };
+    }
+  return null;
+}
+
 async function falloff(c: Ctx): Promise<LawResult> {
   const i = firstOf(c, ["lamp"]);
   const partial = (why: string, measured: Record<string, number> = {}): LawResult => ({ status: "partial", line: `falloff PARTIAL (${why})`, measured });
   if (i < 0) return partial("no lamp light");
   const lamp = c.lights[i]!.props as unknown as LampOptions;
+  const cam = await lawCamera(c);
+  if (cam.kind === "host") return hostVerdict("falloff", cam)!;
   const on = await shot(c);
   await c.h.hook(`__paint.setLight(${i}, { level: 0 })`);
   const off = await shot(c);
   const aspect = on.w / on.h;
+  // Every sample, aim and probe is a page point (on the sheet); `px` is the frame point a patch is read about there
+  // (Task 23: through the camera, view.ts; the point itself under the ortho camera).
+  const v: LawView = { camera: cam, w: on.w, h: on.h };
+  const camNote = cam.kind === "ortho" ? "" : ` (${cameraWhy(cam)})`;
+  const px = (p: [number, number]): [number, number] => pageToFrame(v, p) ?? [NaN, NaN];
   const full = lamp.cone - lamp.soft;
   if (!(full >= 2)) return partial(`the lamp's full-light cone (${full} degrees) is too narrow to sample`);
   const aim = lampSheetPoint(lamp, aspect, 0);
-  if (!onPage(aim, on.w, on.h)) return partial("the lamp's aim point is off the page");
-  // The outside probe: the first point of the 1.5 x cone ring, in OUTSIDE_AZIMUTHS order, that lands on the page.
-  const outsideAzimuth = OUTSIDE_AZIMUTHS.find((az) => onPage(lampRingPoint(lamp, aspect, 1.5 * lamp.cone, az), on.w, on.h));
-  if (outsideAzimuth === undefined) return partial("no point on the ring at 1.5 x the cone angle, swept every 15 degrees, lands on the page");
-  const outside = lampRingPoint(lamp, aspect, 1.5 * lamp.cone, outsideAzimuth)!;
+  if (!seen(v, aim)) return partial(cam.kind === "ortho" ? "the lamp's aim point is off the page" : `the lamp's aim point is not in the frame the camera draws${camNote}`);
+  // The outside probe: the first usable point on the rings of OUTSIDE_RINGS, in OUTSIDE_AZIMUTHS order (outsideProbe).
+  const probe = outsideProbe(lamp, aspect, on.w, on.h, v);
+  if (probe === null) return partial(`no point on the rings at 1.5 down to 1.05 x the cone angle, swept every 15 degrees, lands on the page${camNote}`);
+  const { ring: outsideRing, azimuth: outsideAzimuth, point: outside } = probe;
   // The slot rule: the slot the declared full-light pool mostly falls on (poolSlot); samples on another slot are left out.
   // Run in the page on the whole sheet (rows top down), so only the slot number comes back.
   const geo = { at: lamp.at, aim: lamp.aim, cone: lamp.cone, soft: lamp.soft };
@@ -749,7 +916,7 @@ async function falloff(c: Ctx): Promise<LawResult> {
     const reach = 0.85 * (fitCone - lamp.soft);
     const turns: [number, boolean][] = [-1, -0.5, 0, 0.5, 1].map((k) => [k * reach, false] as [number, boolean]);
     turns.push(...[-1, -0.5, 0.5, 1].map((k) => [k * reach, true] as [number, boolean]));
-    return turns.map(([deg, across]) => lampSheetPoint(lamp, aspect, deg, across)).filter((p): p is [number, number] => onPage(p, on.w, on.h));
+    return turns.map(([deg, across]) => lampSheetPoint(lamp, aspect, deg, across)).filter((p): p is [number, number] => seen(v, p) !== null);
   };
   const distOf = (p: [number, number]) => {
     const P = pageToSheet([p[0], p[1], 0], aspect);
@@ -764,7 +931,7 @@ async function falloff(c: Ctx): Promise<LawResult> {
     const points: [number, number][] = [];
     let otherSlot = 0;
     for (const p of onPagePoints) {
-      const kind = await sampleSheet(c, p, pool);
+      const kind = await sampleSheet(c, p, pool, v);
       if (kind === "bare") points.push(p);
       else if (kind === "slot") otherSlot++;
     }
@@ -774,18 +941,18 @@ async function falloff(c: Ctx): Promise<LawResult> {
     await c.h.hook(`__paint.setLight(${i}, { level: ${json(lamp.level)}, specular: 0, cone: ${json(cone)} })`);
     let fit = await shot(c);
     let dim = 1;
-    let kept = points.filter((p) => belowKnee([fit, off], p));
+    let kept = points.filter((p) => belowKnee([fit, off], px(p)));
     for (const k of [0.5, 0.25]) {
       if (kept.length >= MIN_SAMPLES) break;
       await c.h.hook(`__paint.setLight(${i}, { level: ${json(lamp.level * k)} })`);
       const f = await shot(c);
-      const k2 = points.filter((p) => belowKnee([f, off], p));
+      const k2 = points.filter((p) => belowKnee([f, off], px(p)));
       if (k2.length > kept.length) [fit, dim, kept] = [f, k, k2];
     }
     const samples = kept
       .map((p) => {
         const d = distOf(p);
-        return { d, lambert: L[2] / d, gain: patch(fit, p, linLum(fit)) - patch(off, p, linLum(off)) };
+        return { d, lambert: L[2] / d, gain: patch(fit, px(p), linLum(fit)) - patch(off, px(p), linLum(off)) };
       })
       .sort((a, b) => a.d - b.d);
     const span = samples.length >= 2 ? Math.log(samples.at(-1)!.d / samples[0]!.d) : 0;
@@ -810,8 +977,11 @@ async function falloff(c: Ctx): Promise<LawResult> {
   const fitCone = open ? wide : lamp.cone;
   const { samples, dim, inked, otherSlot, span, lit, exponent } = fitCone === lamp.cone ? declared : widest;
   const rms = noise;
-  const aimGain = patch(on, aim, encLum(on)) - patch(off, aim, encLum(off));
-  const outsideDiff = Math.abs(patch(on, outside, encLum(on)) - patch(off, outside, encLum(off)));
+  const aimGain = patch(on, px(aim!), encLum(on)) - patch(off, px(aim!), encLum(off));
+  // The aim is read under the same rule as the samples and the moved aim: over a burned hole, ink or another material
+  // the lamp has nothing to light, so a zero there is not a lamp that ignores setLight (issue #3, flaw 1).
+  const aimKind = await sampleSheet(c, aim!, pool, v);
+  const outsideDiff = Math.abs(patch(on, px(outside), encLum(on)) - patch(off, px(outside), encLum(off)));
 
   // The lamp moved to its second test position must light its new aim point (a painted pool stays behind).
   await c.h.hook(`__paint.setLight(${i}, { level: ${json(lamp.level)}, specular: ${json(lamp.specular ?? 1)}, cone: ${json(lamp.cone)} })`);
@@ -819,11 +989,14 @@ async function falloff(c: Ctx): Promise<LawResult> {
   const moved = (await c.h.hook<LightInfo[]>("__paint.lights()"))[i]!.props as unknown as LampOptions;
   const movedAim = lampSheetPoint(moved, aspect, 0);
   let movedGain = NaN;
-  if (onPage(movedAim, on.w, on.h)) {
+  // The new aim is read only where the samples are: on full coverage with no ink, on the pool's slot. A point over a
+  // burned hole, ink or another material has nothing the lamp can light, so the move reads partial there (issue #3).
+  const movedKind = seen(v, movedAim) ? await sampleSheet(c, movedAim!, pool, v) : null;
+  if (movedKind === "bare") {
     const mOn = await shot(c);
     await c.h.hook(`__paint.setLight(${i}, { level: 0 })`);
     const mOff = await shot(c);
-    movedGain = patch(mOn, movedAim, encLum(mOn)) - patch(mOff, movedAim, encLum(mOff));
+    movedGain = patch(mOn, px(movedAim!), encLum(mOn)) - patch(mOff, px(movedAim!), encLum(mOff));
   }
 
   const band = c.th("relight.ambientBand");
@@ -837,6 +1010,7 @@ async function falloff(c: Ctx): Promise<LawResult> {
     "falloff.otherSlot": otherSlot,
     "falloff.poolSlot": pool,
     "falloff.outsideAzimuth": outsideAzimuth,
+    "falloff.outsideRing": outsideRing,
     "falloff.dim": dim,
     "falloff.cone": fitCone,
     "falloff.declaredSpan": declared.span,
@@ -849,13 +1023,18 @@ async function falloff(c: Ctx): Promise<LawResult> {
     "falloff.movedGain": movedGain,
     "falloff.outsideDiff": outsideDiff,
   };
-  const facts = `exponent ${round(exponent, 2)} (inverse square is 2) over ${samples.length} samples (${inked} left out over ink${otherSlot ? `, ${otherSlot} on a material slot other than the pool's slot ${pool}` : ""}) at ${dim} x level${fitCone !== lamp.cone ? ` with the cone opened from ${lamp.cone} to ${round(fitCone, 1)} degrees (the declared one's samples span ln-distance ${round(declared.span, 3)}, under ${ratio} x the page's fit rms ${round(noise, 4)})` : ""} spanning ln-distance ${round(span, 3)} (the page's fit rms ${round(noise, 4)}), aim gain ${round(aimGain)}, moved-aim gain ${round(movedGain)}, at 1.5 x cone${OUTSIDE_AZIMUTHS.indexOf(outsideAzimuth) >= 4 ? ` (ring azimuth ${outsideAzimuth} degrees)` : ""} ${round(outsideDiff)} from lamp off`;
+  const facts = `exponent ${round(exponent, 2)} (inverse square is 2) over ${samples.length} samples (${inked} left out over ink${otherSlot ? `, ${otherSlot} on a material slot other than the pool's slot ${pool}` : ""}) at ${dim} x level${fitCone !== lamp.cone ? ` with the cone opened from ${lamp.cone} to ${round(fitCone, 1)} degrees (the declared one's samples span ln-distance ${round(declared.span, 3)}, under ${ratio} x the page's fit rms ${round(noise, 4)})` : ""} spanning ln-distance ${round(span, 3)} (the page's fit rms ${round(noise, 4)}), aim gain ${round(aimGain)}, moved-aim gain ${round(movedGain)}, at ${outsideRing} x cone${OUTSIDE_AZIMUTHS.indexOf(outsideAzimuth) >= 4 ? ` (ring azimuth ${outsideAzimuth} degrees)` : ""} ${round(outsideDiff)} from lamp off`;
   const problems: string[] = [];
-  if (aimGain <= band) problems.push(`turning the lamp off changes its aim point by ${round(aimGain)}, at or under ${band}: the light does not answer setLight`);
+  if (aimKind === "bare" && aimGain <= band) problems.push(`turning the lamp off changes its aim point by ${round(aimGain)}, at or under ${band}: the light does not answer setLight`);
   else if (Number.isFinite(movedGain) && movedGain <= band) problems.push(`moved to its second test position, the lamp adds ${round(movedGain)} at its new aim, at or under ${band}: the light does not follow the lamp`);
-  if (outsideDiff > band) problems.push(`at 1.5 x the cone angle (ring azimuth ${outsideAzimuth} degrees) the lamp still adds ${round(outsideDiff)}, over ${band}`);
+  if (outsideDiff > band) problems.push(`at ${outsideRing} x the cone angle (ring azimuth ${outsideAzimuth} degrees) the lamp still adds ${round(outsideDiff)}, over ${band}`);
   if (problems.length) return { status: "fail", line: `falloff FAIL (${problems.join("; ")}; ${facts})`, measured };
-  if (!Number.isFinite(movedGain)) return partial(`the lamp's second test position aims off the page; ${facts}`, measured);
+  const onWhat = (k: "ink" | "slot" | "bare") => (k === "ink" ? "ink or partial coverage (a burned hole, the print)" : k === "slot" ? `a material slot other than the pool's slot ${pool}` : "the pool's surface, yet its patch read no number");
+  if (aimKind !== "bare") return partial(`the lamp's aim point lands on ${onWhat(aimKind)}, which the lamp's samples leave out; ${facts}`, measured);
+  if (!Number.isFinite(movedGain)) {
+    const where = movedKind === null ? `aims off the page${camNote}` : `aims at ${onWhat(movedKind)}, which the lamp's samples leave out`;
+    return partial(`the lamp's second test position ${where}; ${facts}`, measured);
+  }
   if (samples.length < MIN_SAMPLES) return partial(`only ${samples.length} samples in the full-light cone are on the page and under the finish's knee, needs ${MIN_SAMPLES}; ${facts}`, measured);
   // The span gate: span against the widest fit's rms (`falloffPlan`), never the narrow fit's own.
   if (!(span >= ratio * rms) && lit) return partial(`the lamp's geometry cannot resolve its falloff: its full-light samples span ln-distance ${round(span, 3)}, under ${ratio} x the page's own fit rms ${round(noise, 4)}; ${facts}`, measured);
@@ -864,28 +1043,49 @@ async function falloff(c: Ctx): Promise<LawResult> {
 }
 
 async function highlight(c: Ctx): Promise<LawResult> {
-  const i = firstOf(c, ["key"]);
-  if (i < 0) return { status: "partial", line: "highlight PARTIAL (no key light to move)", measured: {} };
+  const i = firstOf(c, KEY_KINDS);
+  if (i < 0) return { status: "partial", line: "highlight PARTIAL (no key or sun light to move)", measured: {} };
   // Only the key lights the frame while the highlight is measured; restore() puts the others back.
   for (const j of c.lights.keys()) if (j !== i) await c.h.hook(`__paint.setLight(${j}, { level: 0 })`);
   const declared = (c.lights[i]!.props.specular as number | undefined) ?? 1;
-  // The materials that declare the law, by slot, and the sheet's slot under each frame pixel (read once at the
-  // sheet's resolution, rows top down, as the slots do not move with the light).
-  const mats = await c.h.hook<{ id: string; laws: Law[] }[]>("__paint.materials()");
+  // The materials that declare the law, by slot, and the sheet's slot, coverage and ink under each frame pixel, at the
+  // sheet's resolution, rows top down. Slots do not move with the light, but a page may redraw its ink when a light
+  // moves, so a page with ink is read again at the second position and ink is left out where it is drawn there.
+  const mats = await materialsOf(c);
   const glossy = [...mats.entries()].filter(([, m]) => m.laws.includes("highlight"));
-  // Read once for the coverage too: (b) reads only fully covered pixels, as the bare ground (coverage 0) is drawn
-  // unlit and cannot carry a highlight, and an edge pixel mixes the ground into the surface's colour.
-  const grid = await c.h.hook<{ slot: number[]; coverage: number[]; w: number; h: number }>("(() => { const s = __paint.stats(); return { ...__paint.sheetRegion(0, 0, innerWidth, innerHeight), w: s.sheetW, h: s.sheetH }; })()");
-  const texel = (p: number, fw: number, fh: number) => Math.floor((Math.floor(p / fw) * grid.h) / fh) * grid.w + Math.floor(((p % fw) * grid.w) / fw);
-  const slotAt = (p: number, fw: number, fh: number) => grid.slot[texel(p, fw, fh)];
+  type Grid = { slot: number[]; coverage: number[]; ink: number[]; dir?: [number, number][]; w: number; h: number };
+  // A grating's shine is placed by its grooves, not by the mirror direction (header, highlight, "Gratings"): on a
+  // grating material that declares iridescence, a pixel with grooves (direction length above 0) is the iridescence
+  // law's to read and is left out here, as ink is. A grating that does not declare iridescence is read here as gloss.
+  const groovedSlots = new Set(mats.flatMap((m, k) => (m.grating && m.laws.includes("iridescence") ? [k] : [])));
+  const readGrid = () => readSheet(c.h);
   const full = c.th("relight.fullCoverage");
-  let covered: Uint8Array | undefined;
-  const coveredOf = (fw: number, fh: number) => {
-    if (covered) return covered;
-    covered = new Uint8Array(fw * fh);
-    for (let p = 0; p < covered.length; p++) covered[p] = grid.coverage[texel(p, fw, fh)]! >= full ? 1 : 0;
-    return covered;
+  /**
+   * One position's masks. Printed ink is print, not gloss: a pixel whose texel has any ink is left out of (a) and
+   * (b), as falloff leaves out inked points; its slot reads -1, so no material's reading and no frame-wide reading
+   * sees it. (b) reads only fully covered pixels, as the bare ground (coverage 0) is drawn unlit and cannot carry a
+   * highlight, and an edge pixel mixes the ground into the surface's colour.
+   */
+  const masks = (grid: Grid, fw: number, fh: number) => {
+    const texel = (p: number) => texelOf(grid, p, fw, fh);
+    const slot = new Int32Array(fw * fh);
+    const covered = new Uint8Array(fw * fh);
+    const inked = new Uint8Array(fw * fh);
+    for (let p = 0; p < slot.length; p++) {
+      const k = texel(p);
+      const d = grid.dir?.[k];
+      const grooved = groovedSlots.has(grid.slot[k]!) && d !== undefined && Math.hypot(d[0], d[1]) > 0;
+      if (grooved) grooves.add(grid.slot[k]!);
+      inked[p] = grid.ink[k]! > 0 || grooved ? 1 : 0;
+      slot[p] = inked[p] ? -1 : grid.slot[k]!;
+      covered[p] = !inked[p] && grid.coverage[k]! >= full ? 1 : 0;
+    }
+    return { slot, covered, inked };
   };
+  let read = 0;
+  let grid: Grid | undefined;
+  /** Grating slots that had grooved pixels on the frame (left out). */
+  const grooves = new Set<number>();
   const name = ([k, m]: [number, { id: string }]) => `${m.id} (slot ${k})`;
   let onFrame: Set<number> | undefined;
   const at = async (step: 0 | 1) => {
@@ -896,36 +1096,44 @@ async function highlight(c: Ctx): Promise<LawResult> {
     // restore() resets the declared props, which may not name `specular`, so it is put back here.
     await c.h.hook(`__paint.setLight(${i}, { specular: ${json(declared)} })`);
     const dir = (await c.h.hook<LightInfo[]>("__paint.lights()"))[i]!.props.dir as number[];
+    // The sheet is read at the first position, and again at the second only on a page with ink there (a full-size
+    // read is slow, and slots and coverage do not move with the light). Known gap: ink that appears only after the
+    // key moves is not left out.
+    if (!grid || grid.ink.some((v) => v > 0)) grid = await readGrid();
+    const { slot, covered: cov, inked } = masks(grid, on.w, on.h);
     if (!onFrame) {
       onFrame = new Set<number>();
-      if (glossy.length) for (let p = 0; p < on.w * on.h; p++) onFrame.add(slotAt(p, on.w, on.h)!);
+      if (glossy.length) for (let p = 0; p < on.w * on.h; p++) onFrame.add(slot[p]!);
+      read = cov.reduce((n, v) => n + v, 0);
     }
     const shown = glossy.filter(([k]) => onFrame!.has(k));
     // A material on the frame shows no highlight when its slot has no specular difference.
-    const dull = shown.filter(([k]) => !specularCentroid(on, off, (p) => slotAt(p, on.w, on.h) === k)).map(name);
-    const cov = coveredOf(on.w, on.h);
+    const dull = shown.filter(([k]) => !specularCentroid(on, off, (p) => slot[p] === k)).map(name);
     const lum = luminance(on);
     const slots = shown.map(([k, m]) => ({
       name: name([k, m]),
       slot: k,
-      specular: specularCentroid(on, off, (p) => slotAt(p, on.w, on.h) === k),
-      bright: brightCentroid(lum, on.w, on.h, 0.01, (p) => cov[p] === 1 && slotAt(p, on.w, on.h) === k),
+      specular: specularCentroid(on, off, (p) => slot[p] === k),
+      bright: brightCentroid(lum, on.w, on.h, 0.01, (p) => cov[p] === 1 && slot[p] === k),
     }));
-    return { specular: specularCentroid(on, off), bright: brightCentroid(lum, on.w, on.h, 0.01, (p) => cov[p] === 1), dir, dull, slots };
+    return { specular: specularCentroid(on, off, (p) => inked[p] === 0), bright: brightCentroid(lum, on.w, on.h, 0.01, (p) => cov[p] === 1), dir, dull, slots };
   };
   const p0 = await at(0);
   const p1 = await at(1);
-  const offFrame = glossy.filter(([k]) => !onFrame!.has(k)).map(name);
+  // Every declaring material is a grating whose grooves cover all of it on the frame: nothing here is gloss placed by
+  // the mirror direction, so the law does not apply; the iridescence law reads the grooves' shine.
+  const placedByGrooves = glossy.filter(([k]) => grooves.has(k) && !onFrame!.has(k));
+  if (glossy.length && placedByGrooves.length === glossy.length)
+    return { status: "skip", line: `highlight skip (${placedByGrooves.map(name).join(", ")} shows a grating's shine on every pixel, which its grooves place, not the mirror direction; the iridescence law reads it)`, measured: { "highlight.grooved": placedByGrooves.length } };
+  const offFrame = glossy.filter(([k]) => !onFrame!.has(k) && !grooves.has(k)).map(name);
   const slots = p0.slots.map((a, j) => ({ name: a.name, slot: a.slot, specular: [a.specular, p1.slots[j]!.specular] as HighlightReading["bright"], bright: [a.bright, p1.slots[j]!.bright] as HighlightReading["bright"] }));
   return highlightVerdict(
-    { specular: [p0.specular, p1.specular], bright: [p0.bright, p1.bright], read: covered!.reduce((n, v) => n + v, 0), dir: [p0.dir, p1.dir], dull: [...new Set([...p0.dull, ...p1.dull])], offFrame, slots },
+    { specular: [p0.specular, p1.specular], bright: [p0.bright, p1.bright], read, dir: [p0.dir, p1.dir], dull: [...new Set([...p0.dull, ...p1.dull])], offFrame, slots },
     c.th("relight.highlightShift"),
     c.th("relight.brightShift"),
   );
 }
 
-const tokenName = (t: string) => t.replace(/^var\(\s*/, "").replace(/\s*\)$/, "");
-const unsetLine = (unset: string[]) => `the palette token${unset.length > 1 ? "s" : ""} ${unset.join(", ")} ${unset.length > 1 ? "are" : "is"} unset`;
 
 /**
  * A tinting light's own hue as an OKLab (a, b) direction: the mean of its colours, a glow's ramp positions or an ember's
@@ -959,17 +1167,41 @@ async function lightAb(c: Ctx, info: LightInfo): Promise<{ ab: [number, number] 
   return { ab: [ga, gb] };
 }
 
+/**
+ * Under a camera, each frame pixel's distance on the sheet's plane from the page point `at`, short-side units (the
+ * tint law's region): the page point the pixel's centre shows (view.ts `frameToPage`), both taken to the sheet's frame.
+ * NaN where the pixel's ray misses the plane.
+ */
+export function tintDistances(v: LawView, at: [number, number]): Float32Array {
+  const a = v.w / v.h;
+  const C = pageToSheet([at[0], at[1], 0], a);
+  const d = new Float32Array(v.w * v.h);
+  for (let y = 0; y < v.h; y++)
+    for (let x = 0; x < v.w; x++) {
+      const q = frameToPage(v, [(x + 0.5) / v.w, (y + 0.5) / v.h]);
+      if (!q) {
+        d[y * v.w + x] = NaN;
+        continue;
+      }
+      const P = pageToSheet([q[0], q[1], 0], a);
+      d[y * v.w + x] = Math.hypot(P[0] - C[0], P[1] - C[1]);
+    }
+  return d;
+}
+
 async function tint(c: Ctx): Promise<LawResult> {
   // The first light that declares tint: a glow on the front (a glow behind the sheet declares transmit instead), or an
   // ember. A light that gives a `region` (Light.region: an ember lights a band along its front) is read by that circle,
   // as `__paint.lights()` reports it at the frozen time; a glow by its `at` and `radius`.
-  const i = c.lights.findIndex((l) => l.laws.includes("tint"));
+  const i = tintLight(c);
   if (i < 0) return { status: "partial", line: "tint PARTIAL (no glow light)", measured: {} };
   const info = c.lights[i]!;
   const g = { ...(info.props as { at: [number, number]; radius: number; hues: "accents" | number[] }), ...info.region };
   const hue = await lightAb(c, info);
   if ("unset" in hue) return { status: "partial", line: `tint PARTIAL (${unsetLine(hue.unset)}, so the glow's hue is unknown)`, measured: {} };
   const glowHue = hueOf(hue.ab[0], hue.ab[1]);
+  const cam = await lawCamera(c);
+  if (cam.kind === "host") return hostVerdict("tint", cam)!;
 
   const on = await shot(c);
   await c.h.hook(`__paint.setLight(${i}, { level: 0 })`);
@@ -977,13 +1209,17 @@ async function tint(c: Ctx): Promise<LawResult> {
   const side = Math.min(on.w, on.h);
   const cx = g.at[0] * on.w;
   const cy = g.at[1] * on.h;
-  const dist = (p: number) => Math.hypot((p % on.w) + 0.5 - cx, Math.floor(p / on.w) + 0.5 - cy) / side;
+  // A pixel's distance from the glow's centre on the sheet, short-side units. Ortho: in the frame, as it always was.
+  // A camera (Task 23): the sheet point the pixel shows (view.ts `frameToPage`) from the centre; NaN where the ray
+  // misses the plane, so the pixel is in neither region.
+  const tinted = cam.kind === "ortho" ? null : tintDistances({ camera: cam, w: on.w, h: on.h }, g.at);
+  const dist = tinted ? (p: number) => tinted[p]! : (p: number) => Math.hypot((p % on.w) + 0.5 - cx, Math.floor(p / on.w) + 0.5 - cy) / side;
   const mean = (fr: Rgba) => {
     let a = 0;
     let b = 0;
     let n = 0;
     for (let p = 0; p < fr.w * fr.h; p++) {
-      if (dist(p) >= 0.6 * g.radius) continue;
+      if (!(dist(p) < 0.6 * g.radius)) continue;
       const [, aa, bb] = srgbToOklab(fr.data[p * 4]!, fr.data[p * 4 + 1]!, fr.data[p * 4 + 2]!);
       a += aa;
       b += bb;
@@ -996,7 +1232,7 @@ async function tint(c: Ctx): Promise<LawResult> {
   let s = 0;
   let n = 0;
   for (let p = 0; p < on.w * on.h; p++) {
-    if (dist(p) <= 1.2 * g.radius) continue;
+    if (!(dist(p) > 1.2 * g.radius)) continue;
     for (let k = 0; k < 3; k++) s += Math.abs(on.data[p * 4 + k]! - off.data[p * 4 + k]!);
     n++;
   }
@@ -1181,21 +1417,24 @@ export type CausticFrames = { v: [Float32Array, Float32Array]; w: number; h: num
 /**
  * The caustic law's exposure (header, caustic): every light but light `i` off, grain 0, light `i` at `level` x its
  * declared level, or, when `level` is not given, halved from 1 until the knee cannot change what the law reads
- * (`kneeBiases`; `clear` false when it still can at the last level). Puts the lights and the grain back before it
- * returns.
+ * (`kneeBiases`; `clear` false when it still can at the last level), with every absorbing water slot's `absorb` off.
+ * Puts the lights, the grain and those materials back before it returns.
  */
 export async function readCaustic(h: PageHandle, lights: LightInfo[], i: number, level?: number): Promise<CausticFrames> {
   const props = lights[i]!.props;
   const declared = (props.caustic as number | undefined) ?? 1;
   const own = (props.level as number | undefined) ?? 1;
   const grain = await h.hook<number>("__paint.grain()");
-  const mats = await h.hook<{ id: string }[]>("__paint.materials()");
+  const mats = await h.hook<{ id: string; absorb?: true }[]>("__paint.materials()");
+  const absorbing = [...mats.entries()].filter(([, m]) => m.absorb).map(([k]) => k);
+  const parts: RestoreCtx = { h, lights };
   const waterSlots = new Set([...mats.entries()].filter(([, m]) => m.id === "water").map(([k]) => k));
   const grid = waterSlots.size
-    ? await h.hook<{ slot: number[]; coverage: number[]; w: number; h: number }>("(() => { const s = __paint.stats(); return { ...__paint.sheetRegion(0, 0, innerWidth, innerHeight), w: s.sheetW, h: s.sheetH }; })()")
+    ? await h.hookPacked<{ slot: number[]; coverage: number[]; w: number; h: number }>("(() => { const s = __paint.stats(); return { ...__paint.sheetRegion(0, 0, innerWidth, innerHeight), w: s.sheetW, h: s.sheetH }; })()")
     : null;
   try {
     for (const j of lights.keys()) if (j !== i) await h.hook(`__paint.setLight(${j}, { level: 0 })`);
+    for (const k of absorbing) await setMaterial(parts, k, { absorb: null });
     await h.hook("__paint.setGrain(0)");
     let water: Uint8Array | null = null;
     const waterOf = (w: number, hh: number) => {
@@ -1203,7 +1442,7 @@ export async function readCaustic(h: PageHandle, lights: LightInfo[], i: number,
       water = new Uint8Array(w * hh);
       for (let p = 0; p < water.length; p++) {
         if (grid) {
-          const g = Math.floor((Math.floor(p / w) * grid.h) / hh) * grid.w + Math.floor(((p % w) * grid.w) / w);
+          const g = texelOf(grid, p, w, hh);
           if (!waterSlots.has(grid.slot[g]!) || !(grid.coverage[g]! > 0)) continue;
         }
         water[p] = 1;
@@ -1243,6 +1482,7 @@ export async function readCaustic(h: PageHandle, lights: LightInfo[], i: number,
     await h.hook(`__paint.setTime(${T})`);
     await h.hook(`__paint.setGrain(${json(grain)})`);
     for (const [j, l] of lights.entries()) await h.hook(`__paint.setLight(${j}, ${json(l.props)})`);
+    if (parts.partsChanged) await restore(parts);
   }
 }
 
@@ -1492,12 +1732,31 @@ export function transmitVerdict(r: TransmitReading, minShare: number, maxOverlap
   return { status: "pass", line: `transmit pass (${facts})`, measured };
 }
 
+/**
+ * The transmit law: the paper branch (src/checks/laws/transmit-paper.ts) on the paper slots that pass light from
+ * behind (`__paint.materials()` reports `transmit: true`, and the slot does not declare the law), the glass branch
+ * (`transmitGlass`) on the slots that declare it. A page with paper that passes light and no glass reads the paper
+ * branch alone; a page with both reads both, and the worse status decides; any other page reads the glass branch, as
+ * before the paper branch (Phase 4 Task 9).
+ */
 async function transmit(c: Ctx): Promise<LawResult> {
-  const behind = [...c.lights.keys()].filter((i) => c.lights[i]!.props.behind === true);
+  const mats = await materialsOf(c);
+  const paper = paperSlots(mats);
+  if (!paper.length) return transmitGlass(c, mats);
+  const p = await transmitPaper(c, paper);
+  if (!mats.some((m) => m.laws.includes("transmit"))) return p;
+  await restore(c);
+  const g = await transmitGlass(c, mats);
+  const status: CheckStatus = [p, g].some((r) => r.status === "fail") ? "fail" : [p, g].some((r) => r.status === "partial") ? "partial" : "pass";
+  return { status, line: `${p.line}; ${g.line}`, measured: { ...g.measured, ...p.measured } };
+}
+
+/** The transmit law's glass branch (the header's (a) to (d)) on the slots whose material declares the law. */
+async function transmitGlass(c: Ctx, mats: LawMaterial[]): Promise<LawResult> {
+  const behind = litBehind(c);
   if (!behind.length) return { status: "fail", line: "transmit FAIL (no light sits behind the sheet: the glass that declares the law is lit from the front only)", measured: {} };
-  const mats = await c.h.hook<{ id: string; laws: Law[] }[]>("__paint.materials()");
   const slots = new Set(mats.flatMap((m, k) => (m.laws.includes("transmit") ? [k] : [])));
-  const readGrid = () => c.h.hook<{ slot: number[]; coverage: number[]; w: number; h: number }>("(() => { const s = __paint.stats(); return { ...__paint.sheetRegion(0, 0, innerWidth, innerHeight), w: s.sheetW, h: s.sheetH }; })()");
+  const readGrid = () => readSheet(c.h);
   const grid = await readGrid();
   const full = c.th("relight.fullCoverage");
   type Props = { level?: number; at?: [number, number]; radius?: number };
@@ -1517,7 +1776,7 @@ async function transmit(c: Ctx): Promise<LawResult> {
     const glass = new Uint8Array(W * H);
     const whole = new Uint8Array(W * H);
     for (let p = 0; p < W * H; p++) {
-      const t = Math.floor((Math.floor(p / W) * g.h) / H) * g.w + Math.floor(((p % W) * g.w) / W);
+      const t = texelOf(g, p, W, H);
       const cov = g.coverage[t]!;
       const isGlass = cov > 0 && slots.has(Math.round(g.slot[t]!));
       glass[p] = isGlass ? 1 : 0;
@@ -1641,8 +1900,31 @@ export function shadowMask(on: Rgba, off: Rgba, dark: number): ShadowMaskReading
   return { share: n / (on.w * on.h), centroid: n ? [sx / n, sy / n] : null, depth };
 }
 
-/** What the sheet's height says about a shadow: see `shadowOracle`. Points are page fractions (x right, y down). */
-export type ShadowGeometry = { share: number; centroid: [number, number] | null; raised: [number, number] | null };
+/**
+ * How far the shadow law's mask (`shadowMask`, the same pixels) reaches along the unit screen direction `away` (px,
+ * y down): the largest projection of a mask pixel's centre on `away`, null with no mask. Host mode's quality reads it
+ * at two qualities at the same light position (test/pages/host/quality.test.ts): a march that keeps its reach keeps it.
+ */
+export function shadowReach(on: Rgba, off: Rgba, dark: number, away: [number, number]): number | null {
+  const a = linLum(on);
+  const b = linLum(off);
+  let far: number | null = null;
+  for (let y = 0; y < on.h; y++)
+    for (let x = 0; x < on.w; x++) {
+      const o = (y * on.w + x) * 4;
+      const lb = b(o);
+      if (lb <= 0 || (lb - a(o)) / lb <= dark) continue;
+      const p = (x + 0.5) * away[0] + (y + 0.5) * away[1];
+      if (far === null || p > far) far = p;
+    }
+  return far;
+}
+
+/**
+ * What the sheet's height says about a shadow: see `shadowOracle`. Points are page fractions (x right, y down);
+ * `raisedZ` is the raised region's mean height (short-side units), `hit` the shadow texels' indices when asked for.
+ */
+export type ShadowGeometry = { share: number; centroid: [number, number] | null; raised: [number, number] | null; raisedZ: number; hit?: number[] };
 
 /**
  * The geometric shadow the sheet's height casts, as the shading pass's march (shade.ts SHADOW_MARCH) finds it with a
@@ -1650,7 +1932,9 @@ export type ShadowGeometry = { share: number; centroid: [number, number] | null;
  * the ray has risen to `march.top` (or, for a lamp, to its foot), the texel in shadow when a sample's height stands
  * above the ray. `light` is a key's `dir` (x right, y up, z toward the viewer) or a lamp's `at` (the page frame:
  * x, y fractions with y down, z height in short-side units). Gives the share of texels in shadow and their centroid,
- * and the raised region's centroid: the texels above the middle of the height range (null on a sheet of one height).
+ * and the raised region's centroid: the texels above the middle of the height range (null on a sheet of one height),
+ * with their mean height. With `wantHit` it also lists the shadow texels' indices (`hit`; a camera maps them, view.ts
+ * `texelsInFrame`).
  * `grid` is the sheet at its own resolution, rows top down, as `__paint.sheetRegion` reads it. A texel with coverage
  * 0 (the bare ground) receives no shadow unless `light.ground` is on (the light's `shadow.ground`), as the shading
  * pass draws it: the ground there is drawn unlit and unshadowed. It still blocks by its height. Without `coverage`
@@ -1661,7 +1945,8 @@ export function shadowOracle(
   grid: { height: ArrayLike<number>; coverage?: ArrayLike<number>; w: number; h: number },
   light: { dir?: number[]; at?: number[]; ground?: boolean },
   march: { steps: number; top: number; start: number },
-): { share: number; centroid: [number, number] | null; raised: [number, number] | null } {
+  wantHit = false,
+): { share: number; centroid: [number, number] | null; raised: [number, number] | null; raisedZ: number; hit?: number[] } {
   const w = grid.w;
   const h = grid.h;
   const side = Math.min(w, h);
@@ -1677,6 +1962,7 @@ export function shadowOracle(
   const mid = lo + (hi - lo) / 2;
   let rx = 0;
   let ry = 0;
+  let rz = 0;
   let rn = 0;
   if (hi > lo)
     for (let ty = 0; ty < h; ty++)
@@ -1684,6 +1970,7 @@ export function shadowOracle(
         if (grid.height[ty * w + tx]! > mid) {
           rx += tx + 0.5;
           ry += ty + 0.5;
+          rz += grid.height[ty * w + tx]!;
           rn++;
         }
   const heightAt = (qx: number, qy: number) => {
@@ -1697,6 +1984,7 @@ export function shadowOracle(
   let hit = 0;
   let cx = 0;
   let cy = 0;
+  const hits: number[] = [];
   for (let ty = 0; ty < h; ty++)
     for (let tx = 0; tx < w; tx++) {
       if (!light.ground && grid.coverage && !(grid.coverage[ty * w + tx]! > 0)) continue;
@@ -1719,6 +2007,7 @@ export function shadowOracle(
           hit++;
           cx += tx + 0.5;
           cy += ty + 0.5;
+          if (wantHit) hits.push(ty * w + tx);
           break;
         }
       }
@@ -1727,11 +2016,14 @@ export function shadowOracle(
     share: hit / (w * h),
     centroid: hit ? [cx / hit / w, cy / hit / h] : null,
     raised: rn ? [rx / rn / w, ry / rn / h] : null,
+    raisedZ: rn ? rz / rn : 0,
+    ...(wantHit ? { hit: hits } : {}),
   };
 }
 
 /**
- * One test position of the shadow law: the mask, the share of the frame the sheet's height blocks (`predicted`), the
+ * One test position of the shadow law: the mask, the share of the frame the sheet's height blocks (`predicted`: under
+ * a camera, the frame's pixels that show a shadow texel, view.ts `texelsInFrame`; under ortho a texel is a pixel), the
  * raised region's centroid in px, and the unit screen direction away from the light there (px, y down; null when the
  * light gives none, a lamp straight above the raised centroid).
  */
@@ -1808,11 +2100,13 @@ export function shadowVerdict(r: ShadowReading, lim: { dark: number; shift: numb
 }
 
 async function shadow(c: Ctx): Promise<LawResult> {
-  const i = c.lights.findIndex((l) => typeof l.props.shadow === "object" && l.props.shadow !== null);
+  const i = shadowLight(c);
   if (i < 0) return { status: "partial", line: "shadow PARTIAL (no light casts a shadow: none has a shadow option, so there is no shadow to read)", measured: {} };
   const declared = c.lights[i]!.props.shadow;
   // The bare ground receives the shadow only with `shadow.ground` on (shade.ts PK_SHADOW_GROUND).
   const groundOn = (declared as { ground?: boolean }).ground === true;
+  const cam = await lawCamera(c);
+  if (cam.kind === "host") return hostVerdict("shadow", cam)!;
   const sheet = await c.h.hook<{ height: number[] }>("__paint.sheet()");
   const range = Math.max(...sheet.height) - Math.min(...sheet.height);
   const dark = c.th("relight.shadowDark");
@@ -1820,6 +2114,8 @@ async function shadow(c: Ctx): Promise<LawResult> {
   const at: number[][] = [];
   const dirs: number[][] = [];
   let size: [number, number] = [0, 0];
+  let raisedPage: [number, number] | null = null;
+  let raisedZ = 0;
   for (const step of [0, 1] as const) {
     await c.h.hook(`__paint.moveLight(${i}, ${step})`);
     const on = await shot(c);
@@ -1833,17 +2129,51 @@ async function shadow(c: Ctx): Promise<LawResult> {
     const bulb = dir ? null : (props.at as number[]);
     if (dir) dirs.push(dir);
     else at.push(bulb!);
-    const geo = await c.h.hook<ShadowGeometry>(
-      `(() => { const s = __paint.stats(); const g = { ...__paint.sheetRegion(0, 0, innerWidth, innerHeight), w: s.sheetW, h: s.sheetH }; return (${shadowOracle.toString()})(g, ${json({ ...(dir ? { dir } : { at: bulb }), ground: groundOn })}, ${json(SHADOW_MARCH)}); })()`,
+    // Under a camera the oracle also lists its shadow texels, which the camera maps into the frame (below).
+    const persp = cam.kind !== "ortho";
+    const geo = await c.h.hook<ShadowGeometry & { gw: number; gh: number }>(
+      `(() => { const s = __paint.stats(); const g = { ...__paint.sheetRegion(0, 0, innerWidth, innerHeight), w: s.sheetW, h: s.sheetH }; return { ...(${shadowOracle.toString()})(g, ${json({ ...(dir ? { dir } : { at: bulb }), ground: groundOn })}, ${json(SHADOW_MARCH)}, ${persp}), gw: s.sheetW, gh: s.sheetH }; })()`,
     );
-    const raised: [number, number] | null = geo.raised ? [geo.raised[0] * on.w, geo.raised[1] * on.h] : null;
+    // The oracle's points are page points (on the sheet). Ortho: a page point times the frame's size is its pixel, and
+    // a texel is a pixel, so its share is the frame's. A camera (Task 23): the raised centroid goes through the camera
+    // at the raised region's mean height (view.ts `pageToFrame`), the direction away from the light is the screen step
+    // a move away from it across the plane at that height makes there (`frameStep`), and the predicted share is the
+    // frame's pixels that show a shadow texel (`texelsInFrame`). A shadow texel the frame does not show makes the law
+    // partial: what the march predicts for the frame is then not the whole shadow.
+    const v: LawView = { camera: cam, w: on.w, h: on.h };
+    let predicted = geo.share;
+    if (persp) {
+      const inFrame = texelsInFrame(v, geo.hit ?? [], geo.gw, geo.gh);
+      if (inFrame.outside > 0) return { status: "partial", line: `shadow PARTIAL (at test position ${step} the sheet's height shades ${inFrame.outside} of its ${geo.hit!.length} shadow texels outside the frame the camera draws (${cameraWhy(cam)}), so the march cannot predict the shadow the frame shows)`, measured: {} };
+      predicted = inFrame.share;
+    }
+    const raisedAt = geo.raised ? pageToFrame(v, geo.raised, geo.raisedZ) : null;
+    const raised: [number, number] | null = raisedAt ? [raisedAt[0] * on.w, raisedAt[1] * on.h] : null;
+    if (geo.raised) [raisedPage, raisedZ] = [geo.raised, geo.raisedZ];
     let away: [number, number] | null = null;
-    if (dir) away = [-dir[0]!, dir[1]!];
+    if (cam.kind !== "ortho") {
+      if (geo.raised) {
+        const r = pageToSheet([geo.raised[0], geo.raised[1], 0], on.w / on.h);
+        const foot = bulb ? pageToSheet([bulb[0]!, bulb[1]!, 0], on.w / on.h) : null;
+        away = frameStep(v, geo.raised, dir ? [-dir[0]!, -dir[1]!] : [r[0] - foot![0], r[1] - foot![1]], geo.raisedZ);
+      }
+    } else if (dir) away = [-dir[0]!, dir[1]!];
     else if (raised) away = [raised[0] - bulb![0]! * on.w, raised[1] - bulb![1]! * on.h];
     const al = away ? Math.hypot(away[0], away[1]) : 0;
-    frames.push({ mask: shadowMask(on, off, dark), predicted: geo.share, raised, away: al > 1e-9 ? [away![0] / al, away![1] / al] : null });
+    frames.push({ mask: shadowMask(on, off, dark), predicted, raised, away: al > 1e-9 ? [away![0] / al, away![1] / al] : null });
   }
-  const move: [number, number] = dirs.length === 2 ? [dirs[1]![0]! - dirs[0]![0]!, -(dirs[1]![1]! - dirs[0]![1]!)] : [(at[1]![0]! - at[0]![0]!) * size[0], (at[1]![1]! - at[0]![1]!) * size[1]];
+  let move: [number, number] = dirs.length === 2 ? [dirs[1]![0]! - dirs[0]![0]!, -(dirs[1]![1]! - dirs[0]![1]!)] : [(at[1]![0]! - at[0]![0]!) * size[0], (at[1]![1]! - at[0]![1]!) * size[1]];
+  // A camera: the light's move as the screen step it makes at the raised centroid, from its move across the sheet (a
+  // key's direction, or a lamp's foot); [0, 0] when there is no raised region to read it at.
+  if (cam.kind !== "ortho") {
+    const a = size[0] / size[1];
+    const d = dirs.length === 2 ? [dirs[1]![0]! - dirs[0]![0]!, dirs[1]![1]! - dirs[0]![1]!] : (() => {
+      const f0 = pageToSheet([at[0]![0]!, at[0]![1]!, 0], a);
+      const f1 = pageToSheet([at[1]![0]!, at[1]![1]!, 0], a);
+      return [f1[0] - f0[0], f1[1] - f0[1]];
+    })();
+    move = (raisedPage && frameStep({ camera: cam, w: size[0], h: size[1] }, raisedPage, [d[0]!, d[1]!], raisedZ)) || [0, 0];
+  }
   return shadowVerdict({ range, frames, move }, { dark, shift: c.th("relight.shadowShift"), none: c.th("relight.shadowNone"), minRelief: c.th("relight.minRelief") });
 }
 
@@ -1872,7 +2202,7 @@ export const GROOVE_APART = 30;
  * half (b) compares, so the film grain and the finish's grain (zero-mean, a few pixels across) average out of a half's
  * mean; a smaller group (a rim's slope ring, a corner) is left out of (b) and (d), never failed by them.
  */
-export const GROOVE_MIN_PX = 400;
+export const GROOVE_MIN_PX = MIN_SET_PX;
 
 /**
  * The distance of two OKLab colours in the chroma plane alone (a, b; lightness left out). The iridescence law reads
@@ -2011,7 +2341,6 @@ export function foilTexels(
 }
 
 /** The sheet texel under frame pixel `p` of a `fw` x `fh` frame, as the highlight law maps them. */
-const texelOf = (t: { w: number; h: number }, p: number, fw: number, fh: number) => Math.floor((Math.floor(p / fw) * t.h) / fh) * t.w + Math.floor(((p % fw) * t.w) / fw);
 
 /**
  * Each frame pixel's foil group (-1: not foil), frame pixels mapped to sheet texels as the highlight law maps them.
@@ -2228,13 +2557,22 @@ export type IridescenceLimits = { shift: number; match: number; apart: number; b
 /** The line (e) gives when no groove spans `U_SPAN` in u: not read, the verdict comes from (a) to (d). */
 export const E_NOT_READ = `(e) not read: no groove spans ${U_SPAN} in u`;
 
+/** The colour law's five conditions as parts: failed with its problem, not read (partial; (e), which decides nothing, skip), or passed. */
+function colourParts(problems: { tag: string; text: string }[], unread: Partial<Record<string, boolean>>): LawPart[] {
+  return ["a", "b", "c", "d", "e"].flatMap((tag): LawPart[] => {
+    const bad = problems.filter((p) => p.tag === tag);
+    if (bad.length) return bad.map((p) => ({ tag, status: "fail", text: p.text }));
+    return [unread[tag] ? { tag, status: tag === "e" ? "skip" : "partial", text: "not read" } : { tag, status: "pass", text: "holds" }];
+  });
+}
+
 /**
  * The iridescence law's verdict (header, iridescence): (a) to (e) on the reading. A fail line lists only the
  * conditions that fail, each with its reading; (e) unread is said in a pass or partial line and decides nothing.
  */
 export function iridescenceVerdict(r: IridescenceReading, lim: IridescenceLimits, mover = "the key light"): LawResult {
   const measured: Record<string, number> = { "iridescence.foil": r.foil };
-  const partial = (why: string): LawResult => ({ status: "partial", line: `iridescence PARTIAL (${why})`, measured });
+  const partial = (why: string, parts: LawPart[] = []): LawResult => ({ status: "partial", line: `iridescence PARTIAL (${why})`, measured, parts });
   if (r.foil === 0) return partial("no pixel on the frame is a fully covered, uninked texel of a material that declares the iridescence law, so there is no foil to read");
   measured["iridescence.light"] = r.light;
   if (r.tilt !== null) measured["iridescence.tilt"] = r.tilt;
@@ -2254,46 +2592,32 @@ export function iridescenceVerdict(r: IridescenceReading, lim: IridescenceLimits
     measured["iridescence.spread"] = r.spread.dist;
     measured["iridescence.spread.du"] = r.spread.du;
   }
-  const problems: string[] = [];
-  if (r.light <= lim.shift) problems.push(`(a) moving ${mover} between its test positions moves the foil's colour ${round(r.light, 4)} per point in OKLab chroma, at or under ${lim.shift}: its colour does not come from the light`);
-  if (r.tilt !== null && r.tilt <= lim.shift) problems.push(`(a) tilting the surface by half its max moves the foil's colour ${round(r.tilt, 4)} per point in OKLab chroma, at or under ${lim.shift}: its colour does not come from the view`);
+  const problems: { tag: string; text: string }[] = [];
+  if (r.light <= lim.shift) problems.push({ tag: "a", text: `moving ${mover} between its test positions moves the foil's colour ${round(r.light, 4)} per point in OKLab chroma, at or under ${lim.shift}: its colour does not come from the light` });
+  if (r.tilt !== null && r.tilt <= lim.shift) problems.push({ tag: "a", text: `tilting the surface by half its max moves the foil's colour ${round(r.tilt, 4)} per point in OKLab chroma, at or under ${lim.shift}: its colour does not come from the view` });
   if (r.time !== null && r.time >= lim.band)
-    problems.push(`(c) with nothing moved (the surface still under ${round(100 * r.still, 1)}% of the foil), the foil changes ${round(r.time, 4)} (mean absolute 8-bit difference) from t to t + 1, at or over ${lim.band}: its colour moves with the clock`);
+    problems.push({ tag: "c", text: `with nothing moved (the surface still under ${round(100 * r.still, 1)}% of the foil), the foil changes ${round(r.time, 4)} (mean absolute 8-bit difference) from t to t + 1, at or over ${lim.band}: its colour moves with the clock` });
   if (r.match && r.match.spread >= lim.match)
-    problems.push(`(b) foil of one groove (${r.match.groove} degrees), share and grating u (${round(r.match.u, 4)}) differs ${round(r.match.spread, 4)} in OKLab chroma between its halves, at or over ${lim.match}: under one key its colour is not a function of its groove and u`);
+    problems.push({ tag: "b", text: `foil of one groove (${r.match.groove} degrees), share and grating u (${round(r.match.u, 4)}) differs ${round(r.match.spread, 4)} in OKLab chroma between its halves, at or over ${lim.match}: under one key its colour is not a function of its groove and u` });
   if (r.apart && r.apart.dist <= lim.apart)
-    problems.push(`(d) the two largest foil groups whose grooves run ${round(r.apart.angle, 1)} degrees apart (${r.apart.grooves[0]} and ${r.apart.grooves[1]}) differ ${round(r.apart.dist, 4)} in OKLab chroma, at or under ${lim.apart}: its colour ignores the groove direction`);
+    problems.push({ tag: "d", text: `the two largest foil groups whose grooves run ${round(r.apart.angle, 1)} degrees apart (${r.apart.grooves[0]} and ${r.apart.grooves[1]}) differ ${round(r.apart.dist, 4)} in OKLab chroma, at or under ${lim.apart}: its colour ignores the groove direction` });
   if (r.spread && r.spread.dist <= lim.spread)
-    problems.push(`(e) two grating bins of one groove (${r.spread.groove} degrees) ${round(r.spread.du, 4)} apart in u differ ${round(r.spread.dist, 4)} in OKLab chroma, at or under ${lim.spread}: its colour does not follow the grating's u across the surface`);
-  if (problems.length) return { status: "fail", line: `iridescence FAIL (${problems.join("; ")})`, measured };
+    problems.push({ tag: "e", text: `two grating bins of one groove (${r.spread.groove} degrees) ${round(r.spread.du, 4)} apart in u differ ${round(r.spread.dist, 4)} in OKLab chroma, at or under ${lim.spread}: its colour does not follow the grating's u across the surface` });
+  const parts = colourParts(problems, { b: !r.match, c: r.time === null, d: !r.apart, e: !r.spread });
+  if (problems.length) return { status: "fail", line: `iridescence FAIL (${problems.map((p) => `(${p.tag}) ${p.text}`).join("; ")})`, measured, parts };
   const eLine = r.spread ? `(e) two bins ${round(r.spread.du, 4)} apart in u differ ${round(r.spread.dist, 4)}` : E_NOT_READ;
   const tilt = r.tilt === null ? "the page does not tilt" : `tilting it ${round(r.tilt, 4)}`;
   const time = r.time === null ? "the surface moves with the clock" : `time ${round(r.time, 4)}`;
   const facts = `moving ${mover} moves the foil's colour ${round(r.light, 4)} per point, ${tilt}, ${time}; ${eLine}`;
-  if (r.time === null) return partial(`no foil texel keeps its height, direction, coverage, slot and ink from t to t + 1: the surface moves with the clock, so (c) cannot be read; ${facts}`);
-  if (!r.match) return partial(`no foil group of one groove, share and grating u holds ${GROOVE_MIN_PX} pixels in two readable halves, so (b) cannot be read; ${facts}`);
-  if (!r.apart) return partial(`the foil has no two groups of at least ${GROOVE_MIN_PX} pixels, one normal and one groove share, whose grooves run ${GROOVE_APART} degrees or more apart, so (d) cannot be read; ${facts}`);
+  if (r.time === null) return partial(`no foil texel keeps its height, direction, coverage, slot and ink from t to t + 1: the surface moves with the clock, so (c) cannot be read; ${facts}`, parts);
+  if (!r.match) return partial(`no foil group of one groove, share and grating u holds ${GROOVE_MIN_PX} pixels in two readable halves, so (b) cannot be read; ${facts}`, parts);
+  if (!r.apart) return partial(`the foil has no two groups of at least ${GROOVE_MIN_PX} pixels, one normal and one groove share, whose grooves run ${GROOVE_APART} degrees or more apart, so (d) cannot be read; ${facts}`, parts);
   return {
     status: "pass",
     line: `iridescence pass (${facts}; one groove's halves differ at most ${round(r.match.spread, 4)}, two grooves ${round(r.apart.angle, 1)} degrees apart ${round(r.apart.dist, 4)})`,
     measured,
+    parts,
   };
-}
-
-/**
- * The rotation that turns the surface for a tilt [a, b] in degrees, as REFERENCE.md documents the tilt (Task 16): b
- * about the horizontal axis (the top goes away), then a about the vertical one (the right side goes away), so the flat
- * card's normal +z turns to (sin a cos b, sin b, cos a cos b); the eye stays at +z. Rows of the 3 x 3 matrix, in the
- * sheet's frame (x right, y up, z toward the viewer). Written here from that contract, not imported from the engine.
- */
-export function turnOfTilt([a, b]: [number, number]): number[][] {
-  const ra = (a * Math.PI) / 180;
-  const rb = (b * Math.PI) / 180;
-  const [ca, sa, cb, sb] = [Math.cos(ra), Math.sin(ra), Math.cos(rb), Math.sin(rb)];
-  // About the vertical axis by a (z toward +x) after about the horizontal axis by b (z toward +y).
-  const ry = [[ca, 0, sa], [0, 1, 0], [-sa, 0, ca]];
-  const rx = [[1, 0, 0], [0, cb, sb], [0, -sb, cb]];
-  return ry.map((row) => [0, 1, 2].map((j) => row[0]! * rx[0]![j]! + row[1]! * rx[1]![j]! + row[2]! * rx[2]![j]!));
 }
 
 /** The foil's mean absolute 8-bit RGB difference between two frames (0..1), over the pixels `keep` holds. */
@@ -2343,10 +2667,11 @@ async function iridescenceFoil(c: Ctx, i: number, slots: number[]): Promise<LawR
     // read at t and again at t + 1, and (c) is judged only where the surface held.
     for (const [j, l] of c.lights.entries()) if (l.id === "throughWater") await c.h.hook(`__paint.setLight(${j}, { caustic: 0 })`);
     const now = await shot(c);
-    await c.h.hook("window.__pkIridSheet = __paint.sheetRegion(0, 0, innerWidth, innerHeight)");
+    // void: keep the sheet in the page; the assignment's value would otherwise be serialised back to Node and dropped.
+    await c.h.hook("void (window.__pkIridSheet = __paint.sheetRegion(0, 0, innerWidth, innerHeight))");
     await c.h.hook(`__paint.setTime(${T + 1})`);
     const later = await shot(c);
-    const held = await c.h.hook<number[]>(`(${sheetHeld.toString()})(window.__pkIridSheet, __paint.sheetRegion(0, 0, innerWidth, innerHeight), ${tex.w}, ${tex.h}, ${HELD_REACH})`);
+    const held = await c.h.hookPacked<number[]>(`(${sheetHeld.toString()})(window.__pkIridSheet, __paint.sheetRegion(0, 0, innerWidth, innerHeight), ${tex.w}, ${tex.h}, ${HELD_REACH})`);
     await c.h.hook("delete window.__pkIridSheet");
     await c.h.hook(`__paint.setTime(${T})`);
     await restore(c);
@@ -2414,8 +2739,6 @@ export const FILM_KEY_TURN = 30;
  * The dimmest mean highlight a bin or a half is read at, linear light. Builder: under it, rounding decides the tint.
  */
 export const FILM_SPEC_MIN = 1 / 255;
-/** The finish's shoulder starts here (finish.ts `_shoulder`): over it a frame is no longer linear. */
-const FILM_KNEE = 0.8;
 /** (d)'s distance along the ramp, nm of OPD: half a wave at 550 nm, the research file's coating example. Builder. */
 export const FILM_APART = 275;
 /** (d) reads a slot whose OPD spans at least this, nm: four bins. */
@@ -2560,7 +2883,7 @@ export type FilmBin = {
  */
 function filmAdd(sum: Float64Array, on: Rgba, off: Rgba, p: number): boolean {
   const o = p * 4;
-  for (let k = 0; k < 3; k++) if (srgbToLinear(on.data[o + k]!) > FILM_KNEE || srgbToLinear(off.data[o + k]!) > FILM_KNEE) return false;
+  for (let k = 0; k < 3; k++) if (srgbToLinear(on.data[o + k]!) > SHOULDER_KNEE || srgbToLinear(off.data[o + k]!) > SHOULDER_KNEE) return false;
   for (let k = 0; k < 3; k++) {
     const v = srgbToLinear(on.data[o + k]!);
     sum[k] = sum[k]! + v - srgbToLinear(off.data[o + k]!);
@@ -2850,7 +3173,7 @@ export type FilmReading = {
 export type FilmLimits = { shift: number; match: number; band: number; apart: number; spread: number };
 
 /** The film's limits from src/checks/thresholds.json, through the caller's threshold reader. */
-export function filmLimits(th: (name: string) => number): FilmLimits {
+export function filmLimits(th: (n: ThresholdName) => number): FilmLimits {
   return { shift: th("relight.filmShift"), match: th("relight.filmMatch"), band: th("relight.ambientBand"), apart: th("relight.filmApart"), spread: th("relight.filmSpread") };
 }
 
@@ -2896,28 +3219,30 @@ function filmFacts(r: FilmReading, mover: string): string {
  */
 export function filmVerdict(r: FilmReading, lim: FilmLimits, mover = "the key light"): LawResult {
   const measured = filmMeasured(r);
-  const partial = (why: string): LawResult => ({ status: "partial", line: `iridescence PARTIAL (${why})`, measured });
+  const partial = (why: string, parts: LawPart[] = []): LawResult => ({ status: "partial", line: `iridescence PARTIAL (${why})`, measured, parts });
   if (r.film === 0) return partial("no pixel on the frame is a fully covered, uninked texel of a film material, so there is no film to read");
-  const problems: string[] = [];
-  if (r.key <= lim.shift) problems.push(`(a) turning ${mover} ${r.turn} degrees moves the film's colour ${round(r.key, 4)} per point in OKLab chroma, at or under ${lim.shift}: its colour does not come from the light`);
-  if (r.tilt !== null && r.tilt <= lim.shift) problems.push(`(a) tilting the surface by half its max moves the film's colour ${round(r.tilt, 4)} per point in OKLab chroma, at or under ${lim.shift}: the surface does not turn`);
+  const problems: { tag: string; text: string }[] = [];
+  if (r.key <= lim.shift) problems.push({ tag: "a", text: `turning ${mover} ${r.turn} degrees moves the film's colour ${round(r.key, 4)} per point in OKLab chroma, at or under ${lim.shift}: its colour does not come from the light` });
+  if (r.tilt !== null && r.tilt <= lim.shift) problems.push({ tag: "a", text: `tilting the surface by half its max moves the film's colour ${round(r.tilt, 4)} per point in OKLab chroma, at or under ${lim.shift}: the surface does not turn` });
   if (r.match && r.match.spread >= lim.match)
-    problems.push(`(b) film of one thickness and angle (OPD ${round(r.match.opd, 1)} nm, slot ${r.match.slot}) differs ${round(r.match.spread, 4)} in tint between its halves by ${r.match.split}, beyond what their thickness difference explains, at or over ${lim.match}: its colour is not a function of its thickness and angle`);
+    problems.push({ tag: "b", text: `film of one thickness and angle (OPD ${round(r.match.opd, 1)} nm, slot ${r.match.slot}) differs ${round(r.match.spread, 4)} in tint between its halves by ${r.match.split}, beyond what their thickness difference explains, at or over ${lim.match}: its colour is not a function of its thickness and angle` });
   if (r.time !== null && r.time >= lim.band)
-    problems.push(`(c) with nothing moved (the surface still under ${round(100 * r.still, 1)}% of the film), the film changes ${round(r.time, 4)} (mean absolute 8-bit difference) from t to t + 1, at or over ${lim.band}: its colour moves with the clock`);
+    problems.push({ tag: "c", text: `with nothing moved (the surface still under ${round(100 * r.still, 1)}% of the film), the film changes ${round(r.time, 4)} (mean absolute 8-bit difference) from t to t + 1, at or over ${lim.band}: its colour moves with the clock` });
   if (r.apart && r.apart.dist <= lim.apart)
-    problems.push(`(d) film ${round(r.apart.d, 1)} nm apart in OPD differs ${round(r.apart.dist, 4)} in tint, the mean of ${r.apart.pairs} pairs, at or under ${lim.apart}: its colour ignores its thickness`);
+    problems.push({ tag: "d", text: `film ${round(r.apart.d, 1)} nm apart in OPD differs ${round(r.apart.dist, 4)} in tint, the mean of ${r.apart.pairs} pairs, at or under ${lim.apart}: its colour ignores its thickness` });
   if (r.spread?.read && r.spread.ratio >= lim.spread)
-    problems.push(`(e) turning ${mover} leaves ${round(r.spread.ratio, 4)} of the move along the film's own ramp undone, at or over ${lim.spread}: its colour ignores the angle`);
-  if (problems.length) return { status: "fail", line: `iridescence FAIL (${problems.join("; ")}${r.spread?.read ? "" : `; ${FILM_E_NOT_READ}`})`, measured };
+    problems.push({ tag: "e", text: `turning ${mover} leaves ${round(r.spread.ratio, 4)} of the move along the film's own ramp undone, at or over ${lim.spread}: its colour ignores the angle` });
+  const parts = colourParts(problems, { b: !r.match, c: r.time === null, d: !r.apart, e: !r.spread?.read });
+  if (problems.length) return { status: "fail", line: `iridescence FAIL (${problems.map((p) => `(${p.tag}) ${p.text}`).join("; ")}${r.spread?.read ? "" : `; ${FILM_E_NOT_READ}`})`, measured, parts };
   const facts = filmFacts(r, mover);
-  if (r.time === null) return partial(`no film texel keeps its height, coverage, slot, ink and param from t to t + 1: the surface moves with the clock, so (c) cannot be read; ${facts}`);
-  if (!r.match) return partial(`no film bin of ${GROOVE_MIN_PX} pixels on a thickness curve (three neighbouring counted bins of its slot) has two readable halves, so (b) cannot be read; ${facts}`);
-  if (!r.apart) return partial(`the film's OPD spans under ${FILM_MIN_SPAN} nm or gives no pair of bins, so (d) cannot be read; ${facts}`);
+  if (r.time === null) return partial(`no film texel keeps its height, coverage, slot, ink and param from t to t + 1: the surface moves with the clock, so (c) cannot be read; ${facts}`, parts);
+  if (!r.match) return partial(`no film bin of ${GROOVE_MIN_PX} pixels on a thickness curve (three neighbouring counted bins of its slot) has two readable halves, so (b) cannot be read; ${facts}`, parts);
+  if (!r.apart) return partial(`the film's OPD spans under ${FILM_MIN_SPAN} nm or gives no pair of bins, so (d) cannot be read; ${facts}`, parts);
   return {
     status: "pass",
     line: `iridescence pass (${facts}; one thickness and angle differs at most ${round(r.match.spread, 4)} in tint, film ${round(r.apart.d, 1)} nm apart in OPD ${round(r.apart.dist, 4)})`,
     measured,
+    parts,
   };
 }
 
@@ -2932,11 +3257,10 @@ export function iridescenceJoin(foil: LawResult | null, film: LawResult | null):
   const status: CheckStatus = parts.some((r) => r.status === "fail") ? "fail" : parts.some((r) => r.status === "partial") ? "partial" : "pass";
   const word = status === "fail" ? "FAIL" : status === "partial" ? "PARTIAL" : "pass";
   const inner = (r: LawResult) => r.line.replace(/^iridescence \S+ \(/, "").replace(/\)$/, "");
-  return { status, line: `iridescence ${word} (foil: ${inner(foil)}; film: ${inner(film)})`, measured: { ...foil.measured, ...film.measured } };
+  return { status, line: `iridescence ${word} (foil: ${inner(foil)}; film: ${inner(film)})`, measured: { ...foil.measured, ...film.measured }, parts: [...(foil.parts ?? []), ...(film.parts ?? [])] };
 }
 
 /** A material as the law reads it: its laws, and its film data when it is a film. */
-type LawMaterial = { id: string; laws: Law[]; film?: { range: [number, number]; ior: number; base: "metal" | "dielectric" } };
 
 /** The film's frame pixels, each with its OPD at the key's two positions. */
 function filmPixelsOf(tex: FilmTexels, fw: number, fh: number, mats: LawMaterial[], a: Vec3, b: Vec3): FilmPixels {
@@ -2991,10 +3315,11 @@ async function filmReading(c: Ctx, i: number, slots: number[], mats: LawMaterial
     // (c) the clock: one second on, nothing moved, read only where the sheet held (`param` included).
     for (const [j, l] of c.lights.entries()) if (l.id === "throughWater") await c.h.hook(`__paint.setLight(${j}, { caustic: 0 })`);
     const now = await shot(c);
-    await c.h.hook("window.__pkFilmSheet = __paint.sheetRegion(0, 0, innerWidth, innerHeight)");
+    // void: keep the sheet in the page (see the foil reading above).
+    await c.h.hook("void (window.__pkFilmSheet = __paint.sheetRegion(0, 0, innerWidth, innerHeight))");
     await c.h.hook(`__paint.setTime(${T + 1})`);
     const later = await shot(c);
-    const held = await c.h.hook<number[]>(`(${sheetHeld.toString()})(window.__pkFilmSheet, __paint.sheetRegion(0, 0, innerWidth, innerHeight), ${tex.w}, ${tex.h}, ${HELD_REACH})`);
+    const held = await c.h.hookPacked<number[]>(`(${sheetHeld.toString()})(window.__pkFilmSheet, __paint.sheetRegion(0, 0, innerWidth, innerHeight), ${tex.w}, ${tex.h}, ${HELD_REACH})`);
     await c.h.hook("delete window.__pkFilmSheet");
     await c.h.hook(`__paint.setTime(${T})`);
     await restore(c);
@@ -3051,23 +3376,20 @@ async function filmReading(c: Ctx, i: number, slots: number[], mats: LawMaterial
  * `relight.filmSpread`, and Infinity to print (e) on every page with no limit in use (scripts/film-readings.mjs).
  */
 export async function filmSchemeReading(target: Target, opts: CheckOpts, scheme: Scheme, turn = FILM_KEY_TURN, limit?: number): Promise<FilmReading> {
-  const h = await open(target, opts, { t: T, dark: scheme === "dark" });
-  try {
-    await hideText(h);
-    const lights = await h.hook<LightInfo[]>("__paint.lights()");
-    const ctx: Ctx = { h, target, lights, th: (n) => threshold(n, target.bar) };
-    const mats = await h.hook<LawMaterial[]>("__paint.materials()");
+  return lawSchemeReading("iridescence", target, opts, scheme, async (ctx) => {
+    const mats = await ctx.h.hook<LawMaterial[]>("__paint.materials()");
     const slots = [...mats.keys()].filter((k) => mats[k]!.film);
-    return await filmReading(ctx, firstOf(ctx, ["key"]), slots, mats, turn, limit ?? ctx.th("relight.filmSpread"));
-  } finally {
-    await h.close();
-  }
+    const key = firstOf(ctx, KEY_KINDS);
+    // A key at level 0 declares nothing (firstOf skips it); say so, as iridescence does, instead of reading lights[-1].
+    if (key < 0) throw new Error("iridescence film: no key or sun light that is on (a key at level 0 declares nothing): the law reads foil under one directional key");
+    return filmReading(ctx, key, slots, mats, turn, limit ?? ctx.th("relight.filmSpread"));
+  }, T);
 }
 
 async function iridescence(c: Ctx): Promise<LawResult> {
-  const i = firstOf(c, ["key"]);
-  if (i < 0) return { status: "partial", line: "iridescence PARTIAL (no key light: the law reads foil under one directional key, as a lamp gives each point its own light direction)", measured: {} };
-  const mats = await c.h.hook<LawMaterial[]>("__paint.materials()");
+  const i = firstOf(c, KEY_KINDS);
+  if (i < 0) return { status: "partial", line: "iridescence PARTIAL (no key or sun light: the law reads foil under one directional key, as a lamp gives each point its own light direction)", measured: {} };
+  const mats = await materialsOf(c);
   const slots = [...mats.keys()].filter((k) => mats[k]!.laws.includes("iridescence"));
   if (!slots.length) return { status: "partial", line: "iridescence PARTIAL (no material on the page declares the iridescence law)", measured: {} };
   const filmSlots = slots.filter((k) => mats[k]!.film);
@@ -3278,8 +3600,7 @@ export function emberReading(frames: readonly BurnFrame[], ab: [number, number],
 
 /** The burn law's verdict: (a), (b) and (c), each named in the line; a fail outranks a partial. */
 export function burnVerdict(r: BurnReading, lim: BurnLimits): LawResult {
-  type Part = { tag: string; status: "pass" | "fail" | "partial"; text: string };
-  const parts: Part[] = [];
+  const parts: LawPart[] = [];
   const measured: Record<string, number> = {};
   // (a)
   const drop = shareDrop(r.shares);
@@ -3320,16 +3641,16 @@ export function burnVerdict(r: BurnReading, lim: BurnLimits): LawResult {
     else if (thin.length) parts.push({ tag: "c", status: "partial", text: `under ${BURN_MIN_PX} px ${thin.join(", ")} of the front, so the ember cannot be judged; ${facts}` });
     else parts.push({ tag: "c", status: "pass", text: facts });
   }
-  const status: CheckStatus = parts.some((p) => p.status === "fail") ? "fail" : parts.some((p) => p.status === "partial") ? "partial" : "pass";
-  const word = { pass: "pass", fail: "FAIL", partial: "PARTIAL" } as const;
-  const line = `burn ${word[status]} (${parts.map((p) => `(${p.tag}) ${p.status === "pass" ? "" : `${word[p.status]}: `}${p.text}`).join("; ")})`;
-  return { status, line, measured };
+  return lawVerdict("burn", parts, measured, { a: ["burnJitter"], b: ["scorchDrop"], c: ["ambientBand", "emberFade"] });
 }
 
 /** The burn law's reading on an open page: five frozen times, the ember as declared and at level 0. */
 async function readBurn(c: Ctx): Promise<BurnReading> {
   const times = burnTimes(c.target.bar?.alive);
-  const e = c.lights.findIndex((l) => l.id === "ember");
+  // The bar declares burn, not the ember, and (c) is the ember's clause: an ember left at level 0 must fail it (warmth 0),
+  // not read partial as "no ember". So an ember that is off is still read; emberLight's skip is for laws a light declares.
+  const on = emberLight(c);
+  const e = on >= 0 ? on : c.lights.findIndex((l) => l.id === "ember");
   let hue: { ab: [number, number] } | { why: string } = { why: "no ember light on the page" };
   if (e >= 0) {
     const h = await lightAb(c, c.lights[e]!);
@@ -3343,7 +3664,7 @@ async function readBurn(c: Ctx): Promise<BurnReading> {
     for (const t of times) {
       await c.h.hook(`__paint.setTime(${t})`);
       shares.push(burnedShare((await c.h.hook<{ coverage: number[] }>("__paint.sheet()")).coverage));
-      const tex = await c.h.hook<BurnTexels>(texels);
+      const tex = await c.h.hookPacked<BurnTexels>(texels);
       const on = e >= 0 ? await shot(c) : null;
       frames.push({ t, tex, on, off: on! });
     }
@@ -3369,55 +3690,234 @@ async function burn(c: Ctx): Promise<LawResult> {
 
 /** The burn law's reading on one page in one scheme, with no limit in use (the gap rule's readings). */
 export async function burnSchemeReading(target: Target, opts: CheckOpts, scheme: Scheme): Promise<BurnReading> {
-  const h = await open(target, opts, { t: T, dark: scheme === "dark" });
-  try {
-    await hideText(h);
-    const lights = await h.hook<LightInfo[]>("__paint.lights()");
-    return await readBurn({ h, target, lights, th: (n) => threshold(n, target.bar) });
-  } finally {
-    await h.close();
-  }
+  return lawSchemeReading("burn", target, opts, scheme, readBurn, T);
 }
 
-const LAWS: Record<Law, (c: Ctx) => Promise<LawResult>> = { relief, falloff, highlight, tint, caustic, transmit, shadow, iridescence, burn };
+/** What `customMaterials` found: the materials as the laws read them, the laws it adds, and its own line (none when no custom material). */
+export type CustomReading = { mats: LawMaterial[]; laws: Law[]; result: LawResult | null };
+
+/** One custom material as the probe read it: its slot, id, declared laws, and whether the key's specular term lights it (null: not read, and why). */
+export type CustomMaterial = { slot: number; id: string; laws: Law[]; lobe: boolean | { notRead: string } };
+
+/**
+ * The custom materials' verdict (header, "Custom materials"): (a) a custom material with no laws fails; (b) one whose
+ * lobe could not be read is partial. Its laws are what it declares, plus highlight for a lobe. Null when the page has
+ * no custom material. `old` is a page whose engine has no `__paint.parts()`.
+ */
+export function customVerdict(found: CustomMaterial[] | "old"): { laws: Law[]; implied: Map<number, Law[]>; result: LawResult } | null {
+  if (found === "old") return { laws: [], implied: new Map(), result: { status: "partial", line: `custom materials PARTIAL (${PARTS_OLD})`, measured: {} } };
+  if (!found.length) return null;
+  const problems: string[] = [];
+  const unread: string[] = [];
+  const notes: string[] = [];
+  const implied = new Map<number, Law[]>();
+  const laws: Law[] = [];
+  for (const m of found) {
+    const name = `${m.id} (slot ${m.slot})`;
+    const own: Law[] = [...m.laws];
+    if (!m.laws.length) problems.push(`${name} declares no laws: a material the page writes must name the laws it obeys (AGENTS.md, section 1)`);
+    if (m.lobe === true) {
+      if (!own.includes("highlight")) {
+        own.push("highlight");
+        implied.set(m.slot, ["highlight"]);
+        notes.push(`${name} has a specular lobe (the key's specular term lights its slot) and does not declare highlight, so the highlight law applies to it`);
+      } else notes.push(`${name} has a specular lobe and declares highlight`);
+    } else if (m.lobe === false) notes.push(`${name} has no specular lobe`);
+    else unread.push(`the specular lobe of ${name} cannot be read: ${m.lobe.notRead}`);
+    laws.push(...own);
+  }
+  const measured: Record<string, number> = { "custom.materials": found.length, "custom.implied": implied.size };
+  const facts = [...notes, ...unread].join("; ");
+  const tested = `; relight tests ${[...new Set(laws)].join(", ") || "no law"} on them`;
+  const result: LawResult = problems.length
+    ? { status: "fail", line: `custom materials FAIL (${[...problems, facts].filter(Boolean).join("; ")}${tested})`, measured }
+    : unread.length
+      ? { status: "partial", line: `custom materials PARTIAL (${facts}${tested})`, measured }
+      : { status: "pass", line: `custom materials read (${facts}${tested})`, measured };
+  return { laws: [...new Set(laws)], implied, result };
+}
+
+/**
+ * Finds the page's custom materials (`__paint.parts()`) and probes each for a specular lobe at the declared light
+ * place (header, "Custom materials"). Returns the materials with implied laws added, for every law to read.
+ */
+async function customMaterials(c: Ctx): Promise<CustomReading | null> {
+  const declared = await c.h.hook<LawMaterial[]>("__paint.materials()");
+  const parts = await c.h.hook<PageParts | null>(PARTS_READ);
+  if (parts === null) return { mats: declared, laws: [], result: customVerdict("old")!.result };
+  const slots = parts.materials.flatMap((m, k) => (m.from === null ? [k] : []));
+  if (!slots.length) return null;
+  const key = firstOf(c, KEY_KINDS);
+  const i = key >= 0 ? key : firstOf(c, ["lamp"]);
+  let lobeOf: (k: number) => boolean | { notRead: string } = () => ({ notRead: "the page has no key, sun or lamp light whose specular term can be switched off" });
+  // The lobe test maps each frame pixel to the sheet texel under it, the ortho way (Task 23): under a camera it is not read.
+  const cam = i >= 0 ? await lawCamera(c) : null;
+  if (cam && cam.kind !== "ortho") lobeOf = () => ({ notRead: cameraWhy(cam) });
+  else if (i >= 0) {
+    const grid = await readSheet(c.h);
+    const on = await shot(c);
+    const specular = (c.lights[i]!.props.specular as number | undefined) ?? 1;
+    await c.h.hook(`__paint.setLight(${i}, { specular: 0 })`);
+    const off = await shot(c);
+    await c.h.hook(`__paint.setLight(${i}, { specular: ${json(specular)} })`);
+    await restore(c);
+    // Printed ink is print, not the material: light ink over the bare sheet would read as gloss the material does not have.
+    const of = (p: number, k: number) => ((t) => slotOf(grid, t) === k && uninked(grid, t))(texelOf(grid, p, on.w, on.h));
+    lobeOf = (k) => {
+      let any = false;
+      for (let p = 0; p < on.w * on.h && !any; p++) any = of(p, k);
+      if (!any) return { notRead: "its slot has no pixels without ink on the frame" };
+      return specularCentroid(on, off, (p) => of(p, k)) !== null;
+    };
+  }
+  const found = slots.map((k) => ({ slot: k, id: parts.materials[k]!.id, laws: [...parts.materials[k]!.laws], lobe: lobeOf(k) }));
+  const v = customVerdict(found)!;
+  const mats = declared.map((m, k) => (v.implied.has(k) ? { ...m, laws: [...m.laws, ...v.implied.get(k)!] } : m));
+  return { mats, laws: v.laws, result: v.result };
+}
+
+// A law in its own file (src/checks/laws/) stands on src/checks/laws/ctx.ts, not on this file, so there is no import cycle.
+/**
+ * Every law's reading by name, before its camera rule and the air rule. Exported for the direct path's test of the air
+ * rule (a law read through ctx.ts `lawSchemeReading`, Task 29 ruling 0); the gate reads `LAWS`.
+ */
+export const READS: Record<Law, (c: Ctx) => Promise<LawResult>> = { relief, falloff, highlight, tint, caustic, transmit, shadow, iridescence, burn, fill, bounce, gobo, absorb, mirror, headroom, sky, haze, halo, footprint: footprintLaw, reflect, ocean, conserve };
+
+/**
+ * Each law under a camera (Task 23, spec Behavior 45: a law never passes unread under a camera). `null`: the law reads
+ * whole frames, or the same pixel in two frames, and maps no sheet point to a pixel, so a camera changes nothing it
+ * reads (headroom); `{ sheet }`: the law reads whole frames under the ortho camera and a host camera, and under a
+ * perspective camera only the frame pixels `sheet` names, whose rays meet the sheet (relief, Task 25 part B round 2:
+ * a sky pixel has no relief but the sun's disc and glow move in it, so the whole frame passes a sheet whose shading is
+ * frozen; a host camera's rays are not a Camera the law can follow, so it reads the whole frame there as before);
+ * "mapped": the law maps its points through the camera itself (view.ts) and reads partial
+ * only under a host camera (falloff, tint, shadow, mirror). Otherwise `{ maps }`, what the law maps from the sheet to
+ * the frame one to one: under any camera but the ortho one it reads partial and says so (`cameraVerdict`). `{ needs }`:
+ * the law reads only through a perspective camera (`needs` says what for: the sky law's visible sky, which no ortho
+ * ray sees), so under the ortho camera or a host camera it reads partial and names the camera (`needsVerdict`; spec,
+ * the law table: `sky`, `haze` and `footprint` are not declared under the ortho camera). The rule is a tagged value, so
+ * a misspelt marker is a type error, not a description. `deferTo` on a `{ maps }` rule: under a perspective camera the
+ * law takes the verdict of the named law's part (c) read in the same run (`highlightFromSky`; the highlight law's glint
+ * is the sky law's, and the sky law runs first, `checkScheme`); with no such reading it reads partial as any `{ maps }` law.
+ */
+export type CameraRule = null | "mapped" | { sheet: string } | { maps: string; deferTo?: "sky" } | { needs: string };
+export const CAMERA_MAPS: Record<Law, CameraRule> = {
+  relief: { sheet: "the frame pixels whose ray meets the sheet (relief has nothing to light in the sky, where the sun's disc and glow move)" },
+  headroom: null,
+  falloff: "mapped",
+  tint: "mapped",
+  shadow: "mapped",
+  mirror: "mapped",
+  highlight: { maps: "each frame pixel to the sheet texel under it (the material slot, coverage and ink the highlight is read on)", deferTo: "sky" },
+  caustic: { maps: "each frame pixel to the sheet texel under it (the slot and coverage of the water the caustic is read on)" },
+  transmit: { maps: "each frame pixel to the sheet texel under it (the glass and paper slots) and each light's place on the page" },
+  iridescence: { maps: "each frame pixel to the sheet texel under it (the grooves, the film and the slots the shift is read on)" },
+  burn: { maps: "each frame pixel to the sheet texel under it (the burned share and the front the scorch and ember are read by)" },
+  fill: { maps: "each frame pixel to the sheet texel under it (the height whose normal the fill is read against)" },
+  bounce: { maps: "each frame pixel to the sheet texel under it (the height whose normal the bounce is read against)" },
+  gobo: { maps: "each frame pixel to the sheet texel under it (the slot and coverage the pattern's slide is read on)" },
+  absorb: { maps: "each depth grid point to the frame pixel at its centre (the depth the absorption is fitted on)" },
+  sky: { needs: "rays that miss the sheet's plane (the visible sky above the horizon)" },
+  haze: { needs: "rays whose distance to the plane differs from pixel to pixel (the haze fades by distance, and under the ortho camera every pixel is the same distance away, so no haze is drawn)" },
+  // Task 27 ruling 5: the profile is fitted to the ortho ray's closed form; a camera ray's h, b and t differ per pixel.
+  halo: { maps: "each frame pixel to its point on the sheet and its ray to the bulb (the profile is fitted to the ortho ray's closed form, t infinite; a camera's ray has its own h, b and t at each pixel)" },
+  // Task 28 part C: under the ortho camera every pixel's footprint is one texel, so nothing is filtered (spec Behavior 30).
+  footprint: { needs: "pixels whose footprint on the plane differs and grows with distance (under the ortho camera every pixel covers one texel, so nothing is filtered)" },
+  // Task 32 part B: mirrorShift predicts the move with the ortho eye at +z, and the read set is each pixel's texel.
+  reflect: { maps: "each frame pixel to the sheet texel under it (the glossy slots, coverage, ink and grooves) and the panel's image to the ortho eye's mirror ray (mirrorShift)" },
+  // Task 38: (a) and (c) read the sea through the probe in sheet units, (b) compares whole frames; a host camera reads partial.
+  ocean: "mapped",
+  // Phase 4 Task 3: the law reads the engine's sky through the probe pass, not a frame, so no camera changes what it reads.
+  conserve: null,
+};
+
+/** Every law's function by name, each under its camera rule (`CAMERA_MAPS`). Exported for a test that runs one law on a page it opens itself (the host page's copies, test/pages/host/quality.test.ts). */
+export const LAWS: Record<Law, (c: Ctx) => Promise<LawResult>> = Object.fromEntries(
+  (Object.keys(READS) as Law[]).map((law) => {
+    const maps = CAMERA_MAPS[law];
+    // The air rule (ctx.ts `airRule`): the halo off for every law but the halo law, the same helper the direct path takes.
+    const read = async (c: Ctx) => {
+      await airRule(law, c);
+      return READS[law](c);
+    };
+    if (maps === null || maps === "mapped" || "sheet" in maps) return [law, read];
+    if ("needs" in maps) return [law, async (c: Ctx) => needsVerdict(law, maps.needs, await lawCamera(c)) ?? read(c)];
+    return [
+      law,
+      async (c: Ctx) => {
+        const cam = await lawCamera(c);
+        if (maps.deferTo === "sky" && cam.kind === "perspective") {
+          const judged = highlightFromSky(c.done?.sky);
+          if (judged) return judged;
+        }
+        return cameraVerdict(law, maps.maps, cam) ?? read(c);
+      },
+    ];
+  }),
+) as Record<Law, (c: Ctx) => Promise<LawResult>>;
 
 const NO_HOOK = "the page has no window.__paint hook, so its lights cannot be moved";
 
 /**
  * relight in one colour scheme: every declared law on the page opened in `scheme`. `noHook` when it has no hook.
- * `only` reads just those laws instead (a page test of one law); the gate never passes it.
+ * `only` reads just those laws instead (a page test of one law; the gate passes `--laws` as it).
+ * `page` is a page the caller already opened as this would open it (the same view, seed, t, detail and scheme) and left
+ * in its opened state; it is read in place and left open for the caller to close. The detail check passes the page it
+ * read its shares on, set back to detail 0 with its finish and ink put back (src/checks/detail.ts).
  */
-export async function checkScheme(target: Target, opts: CheckOpts, scheme: Scheme, only?: readonly Law[]): Promise<SchemePart & { noHook?: true }> {
-  const h = await open(target, opts, { t: T, dark: scheme === "dark" });
+export async function checkScheme(target: Target, opts: CheckOpts, scheme: Scheme, only?: readonly Law[], page?: PageHandle): Promise<SchemePart & { noHook?: true }> {
+  const h = page ?? (await open(target, opts, { t: T, dark: scheme === "dark", hold: true }));
   try {
     if (!(await hasHook(h))) return { scheme, status: "partial", line: NO_HOOK, measured: {}, noHook: true };
     await hideText(h);
-    const laws = only ?? target.bar?.laws ?? (await h.hook<Law[]>("__paint.laws()"));
     const lights = await h.hook<LightInfo[]>("__paint.lights()");
     const ctx: Ctx = { h, target, lights, th: (n) => threshold(n, target.bar) };
-    const results: LawResult[] = [];
-    for (const law of laws) {
-      results.push(await LAWS[law](ctx));
+    // A page test of one law (`only`) reads that law alone; the gate always reads the custom materials.
+    const custom = only ? null : await customMaterials(ctx);
+    if (custom) ctx.mats = custom.mats;
+    // bar.json's laws first, then every law a part declares, then a custom material's implied ones.
+    // A view declares its own laws (bar.json `views`); the default view's are the bar's.
+    const declared = only ?? [...(target.view?.laws ?? target.bar?.laws ?? []), ...(await h.hook<Law[]>("__paint.laws()"))];
+    const laws = [...new Set<Law>([...declared, ...(custom?.laws ?? [])])];
+    const results: LawResult[] = custom?.result ? [custom.result] : [];
+    // A law that takes another's part (`CAMERA_MAPS.highlight`'s `deferTo`) runs after it; the lines keep the declared order.
+    ctx.done = {};
+    const after = (law: Law) => {
+      const rule = CAMERA_MAPS[law];
+      return rule !== null && typeof rule === "object" && "deferTo" in rule && rule.deferTo && laws.includes(rule.deferTo) ? rule.deferTo : null;
+    };
+    const order = [...laws.filter((l) => !after(l)), ...laws.filter((l) => after(l))];
+    for (const law of order) {
+      ctx.done[law] = await LAWS[law](ctx);
       await restore(ctx);
     }
-    if (!results.length) return { scheme, status: "partial", line: "the page declares no laws", measured: {} };
+    for (const law of laws) results.push(ctx.done[law]!);
+    if (!laws.length) return { scheme, status: custom?.result?.status === "fail" ? "fail" : "partial", line: [custom?.result?.line, "the page declares no laws"].filter(Boolean).join("; "), measured: custom?.result?.measured ?? {} };
     const tested = results.filter((r) => r.status !== "skip");
     const status: CheckStatus =
       tested.length === 0 ? "skip" : tested.some((r) => r.status === "fail") ? "fail" : tested.some((r) => r.status === "partial") ? "partial" : "pass";
     const measured = Object.assign({}, ...results.map((r) => r.measured)) as Record<string, number>;
-    return { scheme, status, line: results.map((r) => r.line).join("; "), measured };
+    const outcome = (law: LawOutcome["law"], r: LawResult): LawOutcome => ({ law, status: r.status, line: r.line, parts: (r.parts ?? []).map(({ strip: _strip, ...p }) => p), scheme });
+    const outcomes = [...(custom?.result ? [outcome("custom", custom.result)] : []), ...laws.map((law) => outcome(law, ctx.done![law]!))];
+    return { scheme, status, line: results.map((r) => r.line).join("; "), measured, laws: outcomes };
   } finally {
-    await h.close();
+    if (!page) await h.close();
   }
 }
 
-export const check: Check = async (target, opts) => {
+/** The scheme runner `makeCheck` calls per scheme: `checkScheme`, or a fake in a unit test of what `check` hands it. */
+export type SchemeRunner = typeof checkScheme;
+
+export const makeCheck = (run: SchemeRunner): Check => async (target, opts) => {
   const parts: SchemePart[] = [];
-  for (const scheme of SCHEMES) {
-    const part = await checkScheme(target, opts, scheme);
+  // `opts.schemes` and `opts.laws` narrow the run (the gate names that in its subset text).
+  for (const scheme of SCHEMES.filter((x) => opts.schemes === undefined || opts.schemes.includes(x))) {
+    const part = await run(target, opts, scheme, opts.laws);
     // No hook is a fact about the page, not a scheme: say it once.
     if (part.noHook) return { name: NAME, status: "partial", line: `${NAME}: ${NO_HOOK}`, measured: {} };
     parts.push(part);
   }
   return joinSchemes(NAME, parts);
 };
+
+export const check: Check = makeCheck(checkScheme);

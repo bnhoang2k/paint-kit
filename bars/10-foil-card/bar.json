@@ -11,7 +11,7 @@
   },
   "detail": 0.6,
   "seeds": [1, 2, 3],
-  "laws": ["relief", "shadow", "iridescence"],
+  "laws": ["relief", "shadow", "iridescence", "reflect"],
   "alive": { "rests": "The card lies still on a still page: nothing moves without the pointer. Foil colour never moves with the clock (study.md, Material law (c)), and the study gives no reason for the page to move on its own" },
   "text": { "always": [".card-title", ".card-no", ".card-line", ".card-foot"], "lit": [] },
   "flash": {

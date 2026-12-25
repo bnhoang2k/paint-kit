@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/core.html",
+  "switch": "nofallback",
+  "why": "No fallback is drawn when WebGL2 is missing. The hygiene check must fail."
+}

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/foil-drift.html",
+  "switch": "iridescence-flat-normal",
+  "why": "The grating takes the grooves' frame, and so its u = X.(l + v), from the flat sheet (n = (0, 0, 1)), ignoring the surface normal, so on this curved foil the colour no longer follows the surface's u (far-apart true u shows one colour) while it still shimmers with light and tilt. It fails the relight check's iridescence law by its condition (e) (test/pages/foil.test.ts). A copy of test/pages/foil.html (Phase 2 Task 14 fix round 1) whose foil rides a drifting sheet: the panel's height carries the macro warp of fields.sheet at warp 0.5 (its formula: 0.02 x two simplex octaves drifting at 0.05 per second), so the surface under the foil moves with the clock."
+}

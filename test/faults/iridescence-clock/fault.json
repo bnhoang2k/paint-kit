@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/foil.html",
+  "switch": "iridescence-clock",
+  "why": "Each grating band's wavelength cycles through the spectrum on the paint clock (120 nm a second), a Polychrome-style hue cycle on time. It fails the relight check's iridescence law by its clock condition (c) (test/pages/foil.test.ts). The foil test page (Phase 2 Task 13): a foil panel on a matte desk under one key light. The panel has two groove regions: the left half's grooves run straight up the page, the right half's 30 degrees off that (builder: two directions far enough apart to split the colour, both near enough to square with the key's sweep across the page that the key reaches both)."
+}

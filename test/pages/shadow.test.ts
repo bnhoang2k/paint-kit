@@ -29,7 +29,7 @@ import { resolveTarget } from "../../src/checks/gate.ts";
 import { closeBrowsers, openPage, type Rgba } from "../../src/checks/harness.ts";
 import { checkScheme } from "../../src/checks/relight.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
-import { threshold } from "../../src/checks/threshold.ts";
+import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PAGE = "test/pages/shadow.html";
@@ -45,7 +45,7 @@ afterAll(async () => {
   await closeBrowsers();
 });
 
-const th = (n: string) => threshold(n, null);
+const th = (n: ThresholdName) => threshold(n, null);
 const SCHEMES = ["light", "dark"] as const;
 const CASES = SCHEMES.flatMap((scheme) => [1, 2, 3].map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
 

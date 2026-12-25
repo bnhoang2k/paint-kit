@@ -1,0 +1,10 @@
+{
+  "id": "pool-step-test",
+  "reference": { "shelfKey": "none", "title": "A still pool with a slab of the floor's own tone lifted off a flat floor, the water absorbing with depth (absorb law test; copies test/pages/pool-depth)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["absorb"],
+  "alive": { "rests": "a still pool holds still" },
+  "beats": ["Opens on a still pool with a pale slab lifted in the middle, the slab paler and the deeper floor round it bluer, both one tone"]
+}

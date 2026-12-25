@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/footprint",
+  "switch": "footprint-none",
+  "why": "Every feature drawn at every distance (glsl/footprint.ts pkDrawn returns 1 under PK_FAULT_FOOTPRINT_NONE), so far waves alias. The footprint law's (a), the half-pixel shimmer, should fail on it (test/pages/footprint/footprint.test.ts)."
+}

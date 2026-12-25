@@ -1,0 +1,10 @@
+{
+  "id": "reflect-test",
+  "reference": { "shelfKey": "none", "title": "Three flat sheen strips of rising roughness and a grooved foil patch under a studio with one wide bright panel, the panel's reflection a band that slides down the strips as the card tips (reflect law test)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["reflect"],
+  "alive": { "rests": "a flat card holds still, and the tilt moves only through setTilt" },
+  "beats": ["Opens on three dark metal strips and a foil patch on a pale card, a bright band of light mirrored across all four, sharp on the left strip and softer on each strip to its right"]
+}

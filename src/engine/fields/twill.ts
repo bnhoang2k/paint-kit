@@ -29,7 +29,8 @@ export type TwillOptions = {
 
 export function twill(opts: TwillOptions): Field {
   const wales = Math.max(1, opts.wales);
-  return shape({
+  // The shape it is drawn with, recorded and rebuilt as the twill (its own options, not the shape's).
+  const field = shape({
     writes: ["height", "direction"],
     // The cloth is the sheet: on a page whose fields move it (write "rest"), the weave moves with it.
     carried: true,
@@ -57,4 +58,5 @@ vec2 fieldDir(vec2 uv, vec2 q) {
 }
 `,
   });
+  return { ...field, props: { ...opts }, with: (p) => twill({ ...opts, ...p } as TwillOptions) };
 }

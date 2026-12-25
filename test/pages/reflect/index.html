@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit reflect</title>
+<!-- The reflect law's page (Phase 4 Task 32 part B): a flat card holding three sheen strips of rising roughness and a
+     grooved foil patch, side by side, under lights.studio with one wide bright panel straight overhead, a key (for the
+     foil's iridescence) and a plain ambient light. The panel's reflection is a horizontal band across all four regions;
+     a tilt about the horizontal axis slides it along the strips. The page tilts only through setTilt
+     (`tilt: { max: 20, drive: "none" }`). Every value is the builder's, written in notes.md before any reading. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  // The four regions (notes.md): centres in short-side units across x, each 0.24 wide and 0.9 tall. Slots 0 to 2 are
+  // the sheen strips (roughness 0.1, 0.4, 0.7), slot 3 the foil patch; around them the bare ground (coverage 0).
+  const CENTRES = [-0.45, -0.15, 0.15, 0.45];
+  const HALF = [0.12, 0.45];
+  const ROUGH = [0.1, 0.4, 0.7];
+  // The foil's grooves run up the page (90 degrees from +x), as foil.html's left half.
+  const GROOVE = [0, 1];
+  // The studio (notes.md): one panel straight overhead, 150 x 8 degrees, a 6500 K light at radiance 3, at distance 0.3.
+  const STUDIO = {
+    level: 1,
+    walls: 0.5,
+    distance: 0.3,
+    panels: [{ dir: [0, 0, 1], size: [150, 8], kelvin: 6500, level: 3 }],
+  };
+
+  const card = fields.shape({
+    writes: ["height", "coverage", "slot", "direction"],
+    uniforms: { uCentres: CENTRES, uHalf: HALF, uGroove: GROOVE },
+    glsl: /* glsl */ `
+uniform vec4 uCentres;
+uniform vec2 uHalf, uGroove;
+// The region's slot, or -1 off every region.
+float regionOf(vec2 q) {
+  if (abs(q.y) > uHalf.y) return -1.0;
+  for (int k = 0; k < 4; k++) if (abs(q.x - uCentres[k]) <= uHalf.x) return float(k);
+  return -1.0;
+}
+vec4 field(vec2 uv, vec2 q) {
+  float k = regionOf(q);
+  return k < 0.0 ? vec4(0.0) : vec4(0.0, 1.0, 0.0, k);
+}
+vec2 fieldDir(vec2 uv, vec2 q) { return regionOf(q) == 3.0 ? uGroove : vec2(0.0); }
+`,
+  });
+
+  const q = new URLSearchParams(location.search);
+  const seed = Number(q.get("seed") ?? 1) || 1;
+  window.reflectKit = { CENTRES, HALF, ROUGH, STUDIO };
+  window.painter = paint(document.querySelector("canvas"), {
+    seed,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [card],
+    materials: [
+      ...ROUGH.map((r) => materials.sheen({ roughness: r, anisotropy: 0 })),
+      materials.foil({ spacing: 1.5, orders: 2, pull: 0.3, pullTarget: "nearest" }),
+    ],
+    lights: [lights.studio(STUDIO), lights.key({ dir: [0.55, 0.05, 0.83], level: 0.85 }), lights.ambient(0.2)],
+    tilt: { max: 20, drive: "none" },
+  });
+</script>
+</body>
+</html>

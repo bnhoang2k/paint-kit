@@ -1,0 +1,6 @@
+{
+  "page": "test/pages/film.html",
+  "switch": "tilt-surface-fixed",
+  "query": "base=metal",
+  "why": "The surface does not turn when the page tilts. It must fail: (a) tilt (task-18-law-design.md, \"Planted faults\")."
+}

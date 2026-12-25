@@ -1,0 +1,13 @@
+{
+  "id": "swatch-cloth",
+  "name": "cloth",
+  "reference": { "shelfKey": "none", "title": "Plain-weave linen or cotton cloth (one thread over, one under, 16 threads per cm, uneven yarn with slubs, pale and near-neutral so a tint gives the colour)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1, 2, 3],
+  "laws": ["relief"],
+  "alive": { "rests": "a swatch is a still material; nothing on it moves" },
+  "view": { "width": 640, "height": 640 },
+  "tile": { "metres": 0.04, "repeat": true, "detailScaleMm": 0.0521 },
+  "beats": ["A square of plain-weave cloth, threads over and under, lit from one side, that repeats with no seam"]
+}

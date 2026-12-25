@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/shadow-ink.html",
+  "switch": "shadow-reads-ink",
+  "why": "The shadow march reads the sheet's ink channel as height (a channel slip), so printed text casts a shadow on a flat page. Only relight should fail on it, by the shadow law's floor (relight.shadowNone) (test/pages/shadow.test.ts). Text ink is not height (Phase 2 Task 7, Review Focus 5): a page whose only marks are `data-paint-ink` text, on a sheet with no field that writes height, under a key light that casts a shadow. Printed ink lies flat on the sheet, so the light must cast no shadow from it: test/pages/shadow.test.ts asserts the shadow law reads a mask share under relight.shadowNone here."
+}

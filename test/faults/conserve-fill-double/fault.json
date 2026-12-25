@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/conserve",
+  "switch": "conserve-fill-double",
+  "why": "The fault flag is set. The fill (pkSurroundFill) counts its gather twice; fails (a)'s fill bound."
+}

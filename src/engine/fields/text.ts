@@ -18,7 +18,8 @@
 // The text is printed on the sheet, so it is carried: on a page whose fields move the surface (write "rest"), each
 // pixel reads the text where its point sat on the flat sheet, and the words sway and lift with a strip.
 import { HEADER, VS_FULLSCREEN, bindTexture, locations, program, quad } from "../gl.ts";
-import { GLSL_SHEET, sheetDefines } from "../sheet.ts";
+import { TEXT_NEEDS_SURFACE } from "../surface.ts";
+import { GLSL_SHEET, sheetDefines, type Sheet } from "../sheet.ts";
 import type { Field } from "../types.ts";
 
 export type TextOptions = {
@@ -95,7 +96,7 @@ function useHideRule(): () => void {
   };
 }
 
-/** Draws every matched element's text at its laid-out place. `origin` is the paint canvas's client box. */
+/** Draws every matched element's text at its laid-out place. `origin` is the surface's client box (surface.ts). */
 function drawText(l: Layout, els: HTMLElement[], origin: DOMRect): void {
   const { ctx, w, h } = l;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -165,12 +166,16 @@ export function text(opts: TextOptions = {}): Field {
   return {
     kind: "ink",
     writes: ["ink"],
+    props: { ...opts },
+    with: (p) => text({ ...opts, ...p } as TextOptions),
     init(gl, fctx) {
+      if (!fctx.surface) throw new Error(TEXT_NEEDS_SURFACE);
       const canvas = document.createElement("canvas");
       const c2d = canvas.getContext("2d");
       if (!c2d) throw new Error("paint-kit: fields.text needs a 2D canvas context");
       const layout: Layout = { ctx: c2d, w: 0, h: 0 };
-      const glCanvas = gl.canvas as HTMLCanvasElement;
+      // The ink is laid out from the surface's box: the canvas standalone, the host's surface in host mode.
+      const surface = fctx.surface;
       const tex = gl.createTexture()!;
       gl.bindTexture(gl.TEXTURE_2D, tex);
       // Linear for the carried read; the uncarried one fetches its texel, which filtering does not touch.
@@ -231,7 +236,7 @@ export function text(opts: TextOptions = {}): Field {
         for (const el of [...saved.keys()]) if (!now.has(el)) show(el);
         for (const el of els) hide(el);
         observe(els);
-        drawText(layout, els, glCanvas.getBoundingClientRect());
+        drawText(layout, els, surface.rect());
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
@@ -239,19 +244,25 @@ export function text(opts: TextOptions = {}): Field {
         dirty = false;
       };
 
+      const builtFor = (sheet: Sheet) => {
+        const carried = carries && !!sheet.rest && sheet.readsRest;
+        if (!built || built.float !== sheet.float || built.carried !== carried) {
+          if (built) gl.deleteProgram(built.prog);
+          const prog = program(gl, VS_FULLSCREEN, HEADER + (carried ? "#define PK_CARRIED\n" : "") + sheetDefines(sheet.float) + GLSL_SHEET + FS);
+          built = { float: sheet.float, carried, prog, loc: locations(gl, prog) };
+        }
+        return built;
+      };
+
       return {
         stateful: false,
+        build: (sheet) => void builtFor(sheet),
         draw(sheet) {
           if (dirty || layout.w !== sheet.w || layout.h !== sheet.h) relayout(sheet.w, sheet.h);
-          const carried = carries && !!sheet.rest && sheet.readsRest;
-          if (!built || built.float !== sheet.float || built.carried !== carried) {
-            if (built) gl.deleteProgram(built.prog);
-            const prog = program(gl, VS_FULLSCREEN, HEADER + (carried ? "#define PK_CARRIED\n" : "") + sheetDefines(sheet.float) + GLSL_SHEET + FS);
-            built = { float: sheet.float, carried, prog, loc: locations(gl, prog) };
-          }
+          const built = builtFor(sheet);
           sheet.out.bind();
           gl.useProgram(built.prog);
-          if (carried) bindTexture(gl, built.loc("uRest"), 1, sheet.rest!.tex);
+          if (built.carried) bindTexture(gl, built.loc("uRest"), 1, sheet.rest!.tex);
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, tex);
           gl.uniform1i(built.loc("uText"), 0);

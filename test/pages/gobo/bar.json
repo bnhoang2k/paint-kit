@@ -1,0 +1,10 @@
+{
+  "id": "gobo-test",
+  "reference": { "shelfKey": "none", "title": "Flat paper under a warm key through a window gobo, with the sky's fill (gobo law test; copies test/pages/rig's desk, key level and kelvin, and sky)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["gobo"],
+  "alive": { "rests": "a window's light on a desk holds still" },
+  "beats": ["Opens on flat paper lit by a warm key through a three-by-three window, its panes bright, its bars and the wall round it lit only by the sky's cool fill"]
+}

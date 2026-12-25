@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/reflect",
+  "switch": "reflect-painted",
+  "why": "The blurred reflection is added to the surface's colour after the tilt (shade.ts pkReflectPainted under PK_FAULT_REFLECT_PAINTED), so it stays with the surround's mirror at 0. The reflect law's (c) should fail on it (test/pages/reflect/reflect.test.ts)."
+}

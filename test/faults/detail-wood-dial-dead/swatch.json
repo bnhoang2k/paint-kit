@@ -1,0 +1,39 @@
+{
+  "id": "detail-wood-dial-dead",
+  "name": "wood",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (dial-dead): a copy of swatches/wood where the field reads a fixed 0.6 in place of the detail dial (uDetail), so the dial adds no colour detail; the page is colour-led; the detail check must fail it at every seed."
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 640,
+    "height": 640
+  },
+  "tile": {
+    "metres": 0.6,
+    "repeat": true,
+    "detailScaleMm": 0.29
+  },
+  "beats": [
+    "A square of oak desk top, two flat-sawn boards whose rings rise in cathedral arches with pore dashes in the earlywood, lit from one side, that repeats with no seam"
+  ]
+}

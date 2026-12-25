@@ -1,0 +1,5 @@
+{
+  "page": "bars/15-golden-sea",
+  "switch": "sun-fixed",
+  "why": "The engine fault flag below. Phase 4 Task 43: the same fault as test/faults/sun-fixed on a kept bar: it must fail the relight check's law on bar 15 (its own law list)."
+}

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit level zero</title>
+<!-- The level-zero test page (Phase 4 Task 4): a paper sheet with relief, a key light at level 0 as light 0, and a lit
+     lamp as light 1. ?key=0.5 sets the key's level, so the lit view has a key that is on. The key declares relief; at
+     level 0 it declares nothing, and relief must then read the lamp. Its numbers are builder's values (notes.md). -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.012 85);
+    --ink: oklch(0.23 0.02 260);
+    --accent: oklch(0.76 0.13 70);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.27 0.012 260);
+      --ink: oklch(0.91 0.02 85);
+      --accent: oklch(0.8 0.12 70);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const params = new URLSearchParams(location.search);
+  const darkPaper = matchMedia("(prefers-color-scheme: dark)").matches;
+
+  // Light 0: a key that is off unless ?key= turns it on. Builder's numbers (notes.md).
+  const key = lights.key({ dir: [-0.5, 0.6, 0.62], level: Number(params.get("key") ?? 0), kelvin: 5000, shadow: { soft: 0.5 } });
+  // Light 1: a lit lamp. Numbers from bar 01 (notes.md).
+  const lamp = lights.lamp({ at: [0.5, 0.76, 0.2], aim: [0.5, 0.3, 0], cone: 62, soft: 22, level: darkPaper ? 0.2 : 0.1, kelvin: 5000 });
+
+  paint(document.querySelector("canvas"), {
+    seed: Number(params.get("seed") ?? 1),
+    detail: 0.6,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.sheet({ warp: 0.4 })],
+    materials: [materials.paper()],
+    lights: [key, lamp, lights.ambient(0.06)],
+  });
+</script>
+</body>
+</html>

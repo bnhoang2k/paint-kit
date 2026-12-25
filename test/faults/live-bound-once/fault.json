@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/live-image",
+  "switch": "live-bound-once",
+  "why": "The shade pass binds the first live record forever, so setLive never shows."
+}

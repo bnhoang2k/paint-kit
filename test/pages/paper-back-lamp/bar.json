@@ -1,0 +1,10 @@
+{
+  "id": "paper-back-lamp-test",
+  "reference": { "shelfKey": "none", "title": "A printed poster on its ground with a lamp behind it and a dim key in front (transmit law, paper branch, second test page)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["transmit"],
+  "alive": { "rests": "a bill hanging in a lit window holds still" },
+  "beats": ["Opens on a printed poster with a warm pool of lamplight coming through it from behind, the headline and columns dark where the pool falls, the ground round the sheet unlit by the lamp"]
+}

@@ -9,7 +9,7 @@ import { closeBrowsers, openPage, type OpenOpts, type PageHandle } from "../../s
 import { serveRoot } from "../../src/checks/serve.ts";
 import { check as still } from "../../src/checks/still.ts";
 import { threshold } from "../../src/checks/threshold.ts";
-import { loadBar } from "../../src/bar.ts";
+import { resolveTarget } from "../../src/checks/gate.ts";
 
 type Sheet = { w: number; h: number; height: number[] };
 
@@ -183,7 +183,7 @@ describe("stateless settle time", () => {
 // under test reports. test/faults/halftone-settle-tick-off is bar 03 with engine fault 'settle-tick-off': the engine
 // reports and rests on 44 ticks (0.733 s), agreeing with itself, while bar.json declares 0.75 s.
 describe("still holds a bar to its declared settle time", () => {
-  const target = (dir: string) => ({ url: `${server.url}/${dir}/index.html`, bar: loadBar(path.join(ROOT, dir)), control: false });
+  const target = (dir: string) => resolveTarget(path.join(ROOT, dir), {}, server.url);
 
   it("bar 03 rests where bar.json says; the one-tick-early engine fault fails still", async () => {
     const good = await still(target("bars/03-halftone-resolve"), { seed: 1 });

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit test host</title>
+<!-- The test host page (Phase 4 Task 17; Tasks 18 to 20 add their rows). Its module makes its own WebGL2 context and
+     render targets (host.js) and passes a plain object as `PaintHost` to `paint`. It paints nothing at load: each row
+     of test/pages/host/host.test.ts builds its host and its painters through `window.T`. The tokens are
+     test/pages/timeline.html's (--ground, --ink, --accent), so row (e)'s host frame can be laid beside that page's, and
+     film-foil.html's second accent (--accent-b) for the printed scene. A fault copy (test/faults/host-*/index.html) adds
+     only the `__PAINT_TEST_FAULT` line, as every standalone fault page does. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.03 250);
+    --ink: oklch(0.3 0.04 255);
+    --accent: oklch(0.62 0.13 45);
+    --accent-b: oklch(0.55 0.11 200);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.25 0.03 255);
+      --ink: oklch(0.92 0.02 250);
+      --accent: oklch(0.7 0.12 50);
+      --accent-b: oklch(0.6 0.1 200);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { display: block; }
+</style>
+<script>
+  // Row (a): every requestAnimationFrame call from here on, and those whose caller is paint-kit's engine (its stack
+  // names /dist/src/engine/). Wrapped before the module imports paint-kit.
+  window.__raf = { calls: 0, fromKit: 0 };
+  {
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => {
+      window.__raf.calls++;
+      if ((new Error().stack ?? "").includes("/dist/src/engine/")) window.__raf.fromKit++;
+      return raf(cb);
+    };
+  }
+</script>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas id="view" aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, prepare } from "paint-kit";
+  import * as host from "/test/pages/host/host.js";
+  import * as scenes from "/test/pages/host/scenes.js";
+  window.T = { paint, prepare, ...host, scenes, view: document.getElementById("view") };
+  window.T.ready = true;
+</script>
+</body>
+</html>

@@ -1,0 +1,10 @@
+{
+  "id": "paper-back-test",
+  "reference": { "shelfKey": "none", "title": "A printed paper card on its ground, lit from behind by a warm key and from the front by a dim one (transmit law, paper branch, test; copies test/pages/paper.html's sheet warp and Georgia type)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["transmit"],
+  "alive": { "rests": "a card held up to a window holds still" },
+  "beats": ["Opens on a paper card glowing warm from a light behind it, its printed heading and lines dark against the glow, the ground round the card unlit by the light behind"]
+}

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/host",
+  "switch": "host-own-loop",
+  "why": "Engine fault 'host-own-loop'. test/pages/host/host.test.ts's row must fail on it."
+}

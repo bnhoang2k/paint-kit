@@ -1,0 +1,5 @@
+{
+  "page": "bars/15-golden-sea",
+  "switch": "haze-screen-gradient",
+  "why": "The engine fault flag below. Phase 4 Task 43: the same fault as test/faults/haze-screen-gradient on a kept bar: it must fail the relight check's law on bar 15 (its own law list)."
+}

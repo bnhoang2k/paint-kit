@@ -1,0 +1,5 @@
+{
+  "page": "bars/11-heat-tint",
+  "switch": "film-no-angle",
+  "why": "No angle reaches the film (cos(theta_i) is 1): the colour is painted from param alone. The film law's (e). It must fail the relight check on a kept bar as well as on its test page (Phase 2 Task 25). The rest of the page, its settings and its query options are the bar's."
+}

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/camera",
+  "switch": "camera-view-fixed",
+  "why": "Engine fault 'camera-view-fixed'. test/pages/camera/camera.test.ts's row (c) must fail on it."
+}

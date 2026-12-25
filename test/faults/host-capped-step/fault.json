@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/host",
+  "switch": "host-capped-step",
+  "why": "Engine fault 'host-capped-step'. test/pages/host/host.test.ts's row must fail on it."
+}

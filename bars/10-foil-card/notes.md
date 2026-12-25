@@ -20,6 +20,7 @@ holds the light.", "No. 04", "Sunburst foil", the sun-and-waves line art and the
 |---|---|---|---|
 | Slots | 0 page: `paper` tone 0; 1 card face: `paper` tone 0.25; 2 art window: `foil` | brief (paper card face, foil window), builder (paper page) | The page is paper so the detail dial has fibre over most of the frame and the shadow falls on a lit surface, as on bar 07's desk |
 | Card tone | 0.25, the `--card` accent (ramp stop 1 in both schemes) | builder | Card stock lighter than the page in light, a little lighter than the page in dark: the card has its own tone (beat 1). The three accents sit at stops 1 to 3, so tone 0.25 is `--card` exactly in both schemes (the ramp sorts accents by lightness, from the ground toward the ink) |
+| Card varnish | `varnish: 0.5` on slot 1 (the card face) | the owner (2026-11-30, the card face gets a clear varnish), builder (the share) | A card's face is varnished; the varnish mirrors the studio, so the panels show on the face as well as in the foil. The share is the half of the coat's reflectance its satin lobe keeps: a clear coat has no pigment, so it keeps more than dried ink's semi-gloss 0.25 (shade.ts INK_MIRROR), and a satin's matting agent scatters part of it wide; half is the builder's middle. Its width is paper's VARNISH_ROUGH (0.75, satin, the ray spread about 19 degrees) and its f0 VARNISH_F0 (index 1.5), both with their reasons in materials/paper.ts. The page (slot 0) is not varnished. Chosen before any render or gate |
 | Foil tone | 0 (the ground) | builder | Foil's body is a dim metal stepped from the ink toward its tone; the ground is the palette's most neutral stop, so the body reads as a dark silver, not a tinted one |
 | Detail | 0.6 | bar 07 (bar 03) | The paper pages' detail: fibres show |
 | Page warp | `PAGE = { warp: 0.004, freq: 2.2, clear: 0.03 }` | builder | The page is not a perfect plane, as bar 07's low warp. It is a still seeded fbm (no clock), so the page rests. It clears to flat within 0.03 ss of the card, so the card lies flat and every foil texel has the same normal |
@@ -76,6 +77,47 @@ ring sits on the burst's centre so the line art and the grooves read as one pict
 | Ambient | 0.15 | bar 07 | Copied |
 | Shadow | `{ soft: 0.8 }`, no `ground` | bar 07 (test/pages/shadow.html) | The kit's measured shadow page; the page covers the frame, so `ground` is not needed |
 | Lamp vs key | a key | brief, REFERENCE.md | The iridescence law reads the first key light (a lamp is partial), and under a key every point of one groove shows one colour, as the spec's law (b) says |
+
+## Studio (`STUDIO`, Task 33)
+
+`lights.studio` sits after the key and the ambient in `lightsOf`, so light 0 stays the key (relight's relief, shadow and
+iridescence laws read it). Every value below is a builder value, written here before any render, gate or screenshot,
+and none was changed after one. The studio is a product shot's: dark walls, an overhead softbox and a rim strip, both
+daylight heads.
+
+| Number | Value | Source | Why |
+|---|---|---|---|
+| distance | 0.6 ss | builder, from the crossing below | The panels must cross the card as it tips through `TILT.max` (8 degrees: the mirror ray turns 16). A panel 20 to 30 degrees off overhead whose image starts at the card's edge reaches its centre when d (tan(e + 16) - tan e) is at least the card's half width, 0.2 ss: d at least 0.55 at e = 20. 0.6 is that, rounded up. It also keeps each panel's centre image on the sheet at the reflect law's tilts (below) |
+| level (the room) | 0.05 | builder | Dark walls, as a studio's are: the walls' radiance is the ground's colour x 0.05, so they light the page a third as much as the ambient (0.15) already does. The panels' radiance is scaled by it too (the panels' levels below are relative) |
+| walls | 0 (the ground's stop) | builder | The room takes the page's colour, so the walls' even reflection and fill do not tint the card or the foil; with the level at 0.05 they are dark in either scheme |
+| softbox: dir | [0, 0, 1] (straight overhead) | builder | A product shot's top light. Its image sits on the card's centre at rest (in the foil window) and sweeps across the face and the window with any tilt |
+| softbox: size | 30 x 20 degrees (width along the sheet's x) | builder | A softbox's 3:2 shape. Its image is about 193 x 127 px at d 0.6 (half-extents 0.6 tan 15 and 0.6 tan 10 ss), smaller than the card face (240 x 336 px), so it reads as a panel crossing the card, not a sheen over all of it. Solid angle 0.180 sr |
+| softbox: colour, level | kelvin 5600, level 30 | builder | 5600 K: studio flash is daylight balanced; a neutral panel does not tint the foil's reflections (the anti-goal "hue soup"). Level 30 x the room's 0.05 is radiance 1.5, so radiance x solid angle is 0.27, about a third of the key's 0.85: the softbox reads as a reflection and a little fill, and the foil's grating share, which takes the brightest panel as a light, shows its rainbow a third as strong as the key's. The key's rainbow stays the main event |
+| rim strip: dir | [0.384, -0.32, 0.866] | builder | 30 degrees off overhead, on the heading opposite the key's ([-0.6, 0.5], unit [-0.768, 0.640]): a rim light across from the key, as a studio sets one. At rest its image sits just off the card's right edge; tipping the card toward it brings it across the face and into the window |
+| rim strip: size | 40 x 8 degrees (width along up x dir, the strip's long side) | builder | A strip box's long, narrow shape (5:1). Solid angle 0.095 sr |
+| rim strip: colour, level | kelvin 5600, level 30 | builder | The same heads as the softbox, so the same radiance (1.5); being narrower it gives about half the softbox's light (radiance x solid angle 0.14), so the softbox stays the brightest panel (the reflect law's and the grating's) |
+
+### Panel images (`panelPixel`, read before the first render)
+
+Frame px at 960 x 600 (x right, y down), the eye at +z, the card's normal turned by the tilt (`turnOfTilt`, as the
+reflect law's `mirrorShift`). The card face (A) spans x 360 to 600, y 132 to 468; the foil window (B) x 375 to 585,
+y 177 to 357. Tilt [a, b]: a about the vertical axis (the pointer's x), b about the horizontal axis (its y).
+
+| Tilt | softbox | rim strip |
+|---|---|---|
+| [0, 0] | (480, 300) A, B | (618, 415) off the card's right edge |
+| [0, -6] (law) | (480, 223) A, B | (618, 349) on the sheet |
+| [0, 6] (law) | (480, 377) A | (618, 481) on the sheet |
+| [-8, 0] | (583, 300) A, B | (708, 415) |
+| [8, 0] | (377, 300) A, B | (529, 415) A |
+| [0, -8] | (480, 197) A, B | (618, 326) |
+| [0, 8] | (480, 403) A | (618, 505) |
+| [8, -8] | (375, 194) A, B | (527, 323) A, B |
+| [-8, 8] | (585, 406) A | (710, 507) |
+
+Every panel's centre image stays on the sheet at the law's tilts [0, +-6]. Both panels cross the card face and the
+window as the card tips through 8 degrees: the softbox from edge to edge of the window ([8, 0] to [-8, 0]), the strip
+from off the card to inside the window ([0, 0] to [8, -8]).
 
 ## Pointer (`LOOK.job`, `TILT`, `BIAS`)
 
@@ -155,6 +197,9 @@ spans 0.02 in u. The gate line says so.
 
 `paint-kit gate bars/10-foil-card`: `passed`, all nine checks at seeds 1, 2 and 3, light and dark, in 9 min 7 s.
 
+2026-11-30 (Task 33): the gate now reads `partial`. Relight lists the reflect law, and its (a) and (d) read partial
+on this page. See "Studio readings".
+
 ## Sheet and screenshots (read by eye)
 
 Read at Task 15, before the look review changed the tilt and the pointer's job. The owner's live review below supersedes it.
@@ -201,3 +246,34 @@ Held in the browser pane with `?review=1`, 2026-11-17. The owner's picks:
   (f416c5b): a tilt turns the surface normal and the grooves; the eye stays at +z and the lights stay fixed.
   `relight.iridescenceShift` was re-measured for it (1ea667d).
 - Verdict: kept in the dark scheme and in the light scheme (the owner, look review, 2026-11-17).
+
+## Studio readings (Task 33, seed 1; the values above unchanged after them)
+
+- `reflect` reads PARTIAL. Its (a) is "not measurable here", and (b) and (c) pass. This is the owner's call of
+  2026-11-30, "Measure only if fits", in the driver's shape "fits along the move" (reflect.ts header, "Where (a)
+  reads"). (a) reads a slot only if the panel's image, grown by 2 sigma, fits it along the move at both tilts. Neither
+  glossy slot does. The mirror's move between [0, -6] and [0, 6] is [0, 153.0] px (d 0.6):
+  - Paper (slot 1, the varnished face; sigma 119.4 px at [0, -6]): the face is a ring, and its hole (the art window)
+    lies on the image's path along the move. An off-slot pixel lies 302.8 px inside the grown image.
+  - Foil (slot 2, roughness 0.3; sigma 76.7 px at [0, -6]): the grown image spans 433.9 px along the move, and the
+    window spans 180 px. Since Task 33 fix 1 the fit's shape is (a)'s read set, so the window's pixels that (a) leaves
+    out are holes, and the reason reads first: a hole on the image's path, an off-slot pixel 217.4 px inside the grown
+    image.
+  Read anyway (the rule bypassed, as a planted red), the clipped centroids move [-16.7, 65.4] (paper) and [-2.7, 39.0]
+  (foil) light, 114.07 px off. That is the clip, not the reflection. The owner judges the panels crossing the card by
+  eye at Task 34. The reflect page (test/pages/reflect) keeps gating (a). (b) passes (0 px differ). (c) passes
+  (0.00000 against 0.178) on the varnished face. (d) is partial by design (one glossy slot per material).
+- A face with no reflection fails (a) whether it fits or not (Task 33 fix 1). Planted: the varnish's mirror and ink's
+  mirror both at 0, the face's image sums [0, 0], and the row reads `(a) FAIL: a glossy slot shows no panel reflection`.
+  The varnish's mirror alone at 0 does not fail: the face sums 0.0173 and 0.0130 against 0.4998 and 0.6746 with the
+  varnish (seed 1, light). The rest is ink's small mirror (shade.ts `INK_MIRROR`) on pixels the read set keeps: with it
+  at 0 too, the sum reads 0. Which pixels those are was not mapped. So (a) catches a face that stops mirroring, not a varnish lost under the ink's mirror.
+- A partial law makes relight partial (src/checks/relight.ts `checkScheme`), and so the gate's verdict
+  (src/checks/gate.ts, `verdict`): the gate does not count a partial as a pass. As on bar 12, gate.test.ts pins
+  relight's verdict "partial", with reflect the only PARTIAL, and its reasons.
+- `highlight` skips: the foil shows a grating's shine on every pixel, and the iridescence law reads it.
+- `iridescence`, `relief` and `shadow` pass with the studio on, light and dark (iridescence (a) 0.1158 and 0.0652
+  light, 0.1083 and 0.0626 dark; (d) 0.1533 and 0.1317).
+- `text-contrast` passes: light 8.06 to 10.66, dark 6.83 to 8.21.
+- Sheet: beside the frozen copy's, the studio adds a faint lift to the page and the card. The foil's rainbow still
+  leads; at the sheet's tilt 0 no panel's reflection reads by eye.

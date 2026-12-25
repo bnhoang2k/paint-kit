@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/reflect",
+  "switch": "reflect-with-tilt",
+  "why": "Each tap ray's sideways part is flipped (lights/surround.ts under PK_FAULT_REFLECT_WITH_TILT), so the panel's image slides with the tilt, not against it. The reflect law's (a) should fail on it, on direction (test/pages/reflect/reflect.test.ts)."
+}

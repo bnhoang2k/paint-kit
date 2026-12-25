@@ -1,0 +1,5 @@
+{
+  "page": "bars/15-golden-sea",
+  "switch": "sea-fresnel-flat",
+  "why": "The fault flag is set (lights/surround.ts, PK_FAULT_SEA_FRESNEL_FLAT): the sea's Schlick reflectance reads the plane's normal, not each wave's facet, so the sea mirrors by the flat-water curve under its waves and the mirror law's (a) fails (Phase 4 Task 2d)."
+}

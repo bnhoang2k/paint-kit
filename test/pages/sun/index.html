@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit sun</title>
+<!-- The sun (Phase 4 Task 25): lights.sun low in the visible sky, seen by a wide low perspective camera, over a warped
+     matte sheet with a strip of polished sheen across its middle and a small still pool behind it, under the sun, an even
+     ambient light and the sky. Above the horizon the dome shows the sky's radiance, and the sun's disc and the glow round
+     it; between the horizon and the sheet's far edge the rays meet the plane beyond the sheet, where the bare ground
+     shows. test/pages/sun/sun.test.ts reads it; notes.md has every value's reason. The tokens are test/pages/sky's. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+    --sol: oklch(0.9 0.11 87); /* the sun's hue: read only under ?hue=1 */
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+      --sol: oklch(0.82 0.11 80);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  // The camera (builder, a geometric criterion, notes.md): fovY 60, so the sun's two test positions (60 degrees apart
+  // about up) both sit in frame; the bottom row meets the sheet's near edge; the declared sun's glint on a flat face
+  // falls on the sheet's centre row.
+  const CAMERA = { kind: "perspective", eye: [0, -0.64941, 0.13222], target: [0, 0, 0], up: [0, 0, 1], fovY: 60 };
+  // The sun (notes.md): 10 degrees up, 30 degrees right of the camera's forward; bars/04's key level; a low sun's kelvin.
+  const SUN = { dir: [0.4924, 0.85287, 0.17365], level: 0.85, kelvin: 3500 };
+  // A still pool (wave height 0, rate 0): test/pages/sky's.
+  const POOL = { waves: 6, speed: 0, depth: 0, floor: 1.0 };
+  // The pool's box and the sheen strip's, on the sheet, short-side units (notes.md).
+  const BOX = { min: [-0.6, 0.12], max: [-0.3, 0.4] };
+  const STRIP = { min: [-0.7, -0.06], max: [0.7, 0.06] };
+  // The strip's polished sheen: test/pages/camera's (scene.js SHEEN).
+  const SHEEN = { tone: 0.5, roughness: 0.05, anisotropy: 0.1 };
+  const TONE = 0;
+
+  const tone = document.createElement("canvas");
+  tone.width = tone.height = 1;
+  const t1 = new ImageData(1, 1);
+  t1.data[0] = TONE;
+  t1.data[3] = 255;
+  tone.getContext("2d").putImageData(t1, 0, 0);
+  // A box on the sheet as one slot: inside it the slot is `slot`; outside it the slot is left as it was.
+  const box = (b, slot) => fields.shape({
+    writes: ["slot"],
+    uniforms: { uMin: b.min, uMax: b.max, uSlot: slot },
+    glsl: /* glsl */ `
+uniform vec2 uMin, uMax;
+uniform float uSlot;
+vec4 field(vec2 uv, vec2 q) {
+  bool inside = all(greaterThanEqual(q, uMin)) && all(lessThanEqual(q, uMax));
+  return vec4(0.0, 1.0, 0.0, inside ? uSlot : -1.0);
+}
+`,
+  });
+
+  const q = new URLSearchParams(location.search);
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    detail: 0.6,
+    camera: CAMERA,
+    // ?hue=1: the sun takes the page's --sol hue; ?glow=0: the sun draws no glow. Both off by default (the default view).
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"], ...(q.get("hue") === "1" ? { named: { sol: "--sol" } } : {}) }),
+    fields: [fields.sheet({ warp: 0.45 }), fields.water(POOL), box(BOX, 1), box(STRIP, 2)],
+    materials: [materials.matte({ tone: 0 }), materials.water({ under: tone }), materials.sheen(SHEEN)],
+    lights: [lights.sun({ ...SUN, ...(q.get("hue") === "1" ? { hue: "sol" } : {}), ...(q.get("glow") === "0" ? { glow: false } : {}) }), lights.ambient(0.15), lights.sky({ level: 0.95, zenith: 1, horizon: 0.5 })],
+  });
+</script>
+</body>
+</html>

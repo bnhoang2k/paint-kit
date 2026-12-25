@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/halftone-lit.html",
+  "switch": "halftone-lit-fixed",
+  "why": "The screen sizes its dots from the colour before light (the unlit albedo on its ground), while they still print the lit colour. On this even paper the dots keep one size whatever the light does: a screen before light dressed as one after it. test/pages/halftone.test.ts asserts it fails \"halftone lit\" (the lit split). Halftone after light (Phase 2 Task 8): a warped paper sheet under a grazing key, with the finish's halftone screen on (`finish.halftone`)."
+}

@@ -3,10 +3,13 @@
 // ticks per s, so the frames are the ones a viewer sees at 60 fps and every run gives the same count. CSS animations
 // in the HTML layer are paused and stepped to the same clock, and a pointer path in bar.json (`flash.pointer`) is
 // replayed by the engine's pointer tick by tick. The counting rule is in flash-count.ts.
-import { decodePng } from "./harness.ts";
+import { decodePng, fastShooter } from "./harness.ts";
 import { cellsOf, FLASH_RULE, FlashCounter, type Cells, type FlashMeasure, type FlashRule } from "./flash-count.ts";
 import { hasHook, open, round } from "./frames.ts";
-import { threshold } from "./threshold.ts";
+import { threshold, type ThresholdName } from "./threshold.ts";
+
+/** The table's `flash.` limits, without the prefix. */
+type FlashLimit = ThresholdName extends infer N ? (N extends `flash.${infer K}` ? K : never) : never;
 import type { Check, CheckResult, Target } from "./types.ts";
 import { TICKS_PER_SECOND } from "../bar.ts";
 
@@ -17,7 +20,7 @@ const result = (status: CheckResult["status"], line: string, measured: Record<st
 
 /** The rule with the bar's own overrides (bar.json `thresholds`), else thresholds.json. */
 export function ruleOf(target: Target): FlashRule {
-  const t = (k: string) => threshold(`flash.${k}`, target.bar);
+  const t = (k: FlashLimit) => threshold(`flash.${k}`, target.bar);
   return {
     ...FLASH_RULE,
     maxPerSecond: t("maxPerSecond"),
@@ -67,12 +70,13 @@ export const check: Check = async (target, opts) => {
       }
       await h.hook(`__paint.setPointerPath(${JSON.stringify(path)})`);
     }
+    const shoot = await fastShooter(h.page);
     let lastPng: Buffer | undefined;
     let last: Cells | undefined;
     for (let i = 0; i < count; i++) {
       await h.hook(`__paint.setTime(${i / FPS})`);
       await h.page.evaluate(stepAnimations, i / FPS);
-      const png = await h.page.screenshot({ type: "png" });
+      const png = await shoot();
       // A frame identical to the last is not decoded again: a still page stays cheap.
       if (!(last && lastPng && png.equals(lastPng))) last = cellsOf(decodePng(png), rule);
       counter.push(last);

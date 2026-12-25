@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/rig",
+  "switch": "fill-shadowed",
+  "why": "The key's shadow multiplies the sky's fill too (engine fault 'fill-shadowed': the casting light's visibility, summed before the sky, scales the sky's diffuse), so the card's shadow is lit by nothing while the key's slopes still take the sky. Only the fill law's (a) should fail on it (test/pages/rig/rig.test.ts). The rig (Phase 4 Task 6): a raised paper card on a paper desk, under a warm key that casts a shadow and the sky's fill. The fill law reads it (test/pages/rig/rig.test.ts): where the key gives least, in the card's shadow and on the desk's slopes turned from the key, the paper takes the sky light's colour."
+}

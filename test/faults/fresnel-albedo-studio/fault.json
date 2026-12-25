@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/studio",
+  "switch": "fresnel-albedo",
+  "why": "The engine fault flag below. Phase 4 Task 43: the same fault as test/faults/fresnel-albedo on the studio page (the mirror law's second test page)."
+}

@@ -5,8 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CHECKS, gate, resolveTarget, runEntry } from "../../src/checks/gate.ts";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
-import { threshold } from "../../src/checks/threshold.ts";
+import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 import { expectMudFault } from "./mud-fault.ts";
+import { expectStatuses, lawLine } from "../verdict.ts";
 
 type SheetSample = { height: number[]; coverage: number[]; ink: number[]; slot: number[] };
 type Box = { x: number; y: number; w: number; h: number };
@@ -257,7 +258,7 @@ const gateRun = (rel: string, control = false) => gate(path.join(ROOT, rel), { b
 type GateRun = Awaited<ReturnType<typeof gateRun>>;
 const statusOf = (r: GateRun) => Object.fromEntries(r.results.map((c) => [c.name, c.status]));
 const tc = (r: GateRun) => r.results.find((c) => c.name === "text-contrast")!;
-const th = (n: string) => threshold(n, null);
+const th = (n: ThresholdName) => threshold(n, null);
 const logGate = (name: string, r: GateRun) => console.log(`${name}\n${r.lines.join("\n")}\n${JSON.stringify(tc(r).measured)}`);
 /** Scores in `measured` whose key matches, e.g. "dark.always". */
 const scores = (r: GateRun, prefix: string) =>
@@ -269,10 +270,7 @@ describe("text-contrast check", () => {
   // The paper page's gate statuses, which a fault is compared with. Task 2e: a fault test used to run the paper gate
   // itself when the paper test had not run first, so a test run alone cost two gates. The paper test below now
   // asserts these values, so the comparison keeps the paper page's own result.
-  const PAPER_STATUS: Record<string, string> = {
-    render: "pass", palette: "pass", "banding-grain": "pass", still: "pass", hygiene: "pass",
-    relight: "partial", detail: "pass", "text-contrast": "pass", flash: "pass",
-  };
+  const PAPER_STATUS: Record<string, string> = expectStatuses({ relight: "partial", parts: "skip", export: "skip" });
 
   // Each test below runs one gate alone (a fault test also runs the paper page's gate, when the paper test did not run
   // first). Task 2e: the limit is the page tests' 120 s, the default in vitest.pages.config.ts, not the 300 s earlier
@@ -283,6 +281,8 @@ describe("text-contrast check", () => {
     const r = await gateRun("test/pages/paper.html");
     logGate("paper", r);
     expect(statusOf(r)).toEqual(PAPER_STATUS);
+    // paper.html is not a swatch: the export check skips it with exactly this reason.
+    expect(r.results.find((c) => c.name === "export")!.line).toBe("export: the page is not a swatch (no swatch.json)");
     expect(tc(r).status).toBe("pass");
     const m = tc(r).measured;
     for (const scheme of ["light", "dark"]) {
@@ -354,7 +354,7 @@ describe("text-contrast check", () => {
     // adds show through the flattened paint (relative rise 0.81 to 0.87 light, 0.58 to 0.65 dark, seeds 1-3; with the
     // grain on it read 0.0059, the grain floor swamping them).
     const r = await onlyTextContrastFails("test/faults/paper-mud/index.html", ["relight", "detail"]);
-    expect(r.results.find((c) => c.name === "relight")!.line).toMatch(/relief FAIL \(moving the light changes the frame/);
+    expect(lawLine(r.results.find((c) => c.name === "relight")!, "relief")).toMatch(/relief FAIL \(moving the light changes the frame/);
     const m = tc(r).measured;
     expect(Math.min(m["light.range"]!, m["dark.range"]!)).toBeLessThan(th("text.rangeFloor"));
     expectMudFault(tc(r), null);

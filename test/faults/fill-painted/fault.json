@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/rig",
+  "switch": "fill-painted",
+  "why": "The sky's fill is a grey light that ignores its 'fill' prop, and the sky's colour is multiplied into every pixel whose light is under twice that grey fill (engine fault 'fill-painted'): a blue wash painted into the dark pixels that stays with the sky's fill off. Only the fill law's (b) should fail on it (test/pages/rig/rig.test.ts). The rig (Phase 4 Task 6): a raised paper card on a paper desk, under a warm key that casts a shadow and the sky's fill. The fill law reads it (test/pages/rig/rig.test.ts): where the key gives least, in the card's shadow and on the desk's slopes turned from the key, the paper takes the sky light's colour."
+}

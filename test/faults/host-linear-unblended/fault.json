@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/host",
+  "switch": "host-linear-unblended",
+  "why": "Engine fault 'host-linear-unblended'. test/pages/host/gl-state.test.ts's row (d) ground shadow must fail on it."
+}

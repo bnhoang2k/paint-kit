@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>paint-kit tile noise</title>
+<!-- Draws pkTileNoise(uv * 3, vec2(3)) over two periods side by side (uv 0..2) into a 256x256 float target and
+     leaves each expression's red channel on window.__tile (rows bottom to top). No paint(): a bare GL page. -->
+<script type="module">
+  import { HEADER, VS_FULLSCREEN, program, quad } from "/dist/src/engine/gl.js";
+  import { GLSL_HASH, GLSL_TILE_NOISE } from "/dist/src/engine/glsl/noise.js";
+
+  const W = 256;
+  const canvas = document.createElement("canvas");
+  const gl = canvas.getContext("webgl2");
+  if (!gl || !gl.getExtension("EXT_color_buffer_float")) throw new Error("no float targets");
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, W, W, 0, gl.RGBA, gl.FLOAT, null);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.viewport(0, 0, W, W);
+  const px = new Float32Array(W * W * 4);
+  // One draw per expression; the red channel is kept. An expression that does not compile reads back as null.
+  const draw = (expr) => {
+    try {
+      const fs = HEADER + GLSL_HASH + GLSL_TILE_NOISE + `
+        in vec2 vUv; out vec4 o;
+        void main() {
+          vec2 uv = vUv * vec2(2.0, 1.0);
+          o = vec4(${expr}, 0.0, 0.0, 1.0);
+        }`;
+      gl.useProgram(program(gl, VS_FULLSCREEN, fs));
+      quad(gl);
+      gl.readPixels(0, 0, W, W, gl.RGBA, gl.FLOAT, px);
+      return Array.from(px.filter((_, i) => i % 4 === 0));
+    } catch (e) {
+      return null;
+    }
+  };
+  const seedA = "vec2(0.31, 0.77)"; // not-colour: noise seed
+  const seedB = "vec2(0.64, 0.12)"; // not-colour: noise seed
+  window.__tile = {
+    w: W,
+    noise: draw("pkTileNoise(uv * 3.0, vec2(3.0))"),
+    fbm: draw("pkTileFbm(uv * 3.0, vec2(3.0), 4)"),
+    // fbm at whole-number p (its first octave is 0 there; the offset octaves must not be)
+    fbmInt: draw("pkTileFbm(floor(uv * 3.0), vec2(3.0), 4)"),
+    noiseA: draw(`pkTileNoise(uv * 3.0, vec2(3.0), ${seedA})`),
+    noiseB: draw(`pkTileNoise(uv * 3.0, vec2(3.0), ${seedB})`),
+    fbmA: draw(`pkTileFbm(uv * 3.0, vec2(3.0), 4, ${seedA})`),
+    fbmB: draw(`pkTileFbm(uv * 3.0, vec2(3.0), 4, ${seedB})`),
+  };
+</script>
+</head>
+<body></body>
+</html>

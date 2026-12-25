@@ -1,4 +1,5 @@
 // `bar.json`: the contract a bar page signs. `loadBar` reads and validates it, so a check never sees a half-formed bar.
+import { isThreshold } from "./checks/threshold.ts";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { PointerStop } from "./engine/pointer.ts";
@@ -7,7 +8,7 @@ import type { Law } from "./engine/types.ts";
 export type BarConfig = {
   id: string;
   reference: { shelfKey: string; title: string };
-  palette: { ground: string; ink: string; accents: string[] };
+  palette: { ground: string; ink: string; accents: string[]; named?: Record<string, string> };
   detail: number;
   seeds: number[];
   /** At least one. */
@@ -38,7 +39,32 @@ export type BarConfig = {
    * reads a parameter (`?burnAt=0`) that starts it. `seed`, `t` and `detail` are the harness's own and are refused. Unset: none.
    */
   query?: string;
+  /**
+   * Named page queries with their own laws, beside the default view (`{ name: "default", query, laws }`, which the
+   * top-level `query` and `laws` make). `relight`, `text-contrast` and `banding-grain` run once per view. `name`:
+   * letters, digits and `-`, unique, never "default". `query`: the top-level `query`'s rule. `laws`: at least one.
+   * Unset: only the default view.
+   */
+  views?: PageView[];
+  /**
+   * What the footprint law reads besides (a) and (b)'s mean (src/checks/laws/footprint.ts, Task 28 part C driver's
+   * ruling 3). `sunPath`: the page holds a sun's path of glints, whose width at half height (b) reads against the 4x
+   * reference and reports, never judges (the owner's decision). Unset or false: no path, and no width is read.
+   */
+  footprint?: { sunPath: boolean };
+  /**
+   * The bar promises it is built only from kit parts (spec, "Built only from kit parts"): every field, material and
+   * light came from a kit factory, none written by the page or spread into a new object. The `parts` check runs only
+   * when this is true, and fails when `__paint.parts()` reports any part custom. Unset or false: the check skips.
+   */
+  kitOnly?: boolean;
 };
+
+/** One named view of a page: the URL parameters it opens with, and the laws relight reads in it. */
+export type PageView = { name: string; query: string; laws: Law[] };
+
+/** The view every bar has: the top-level `query` and `laws`. */
+export const DEFAULT_VIEW = "default";
 
 export type BarView = { width: number; height: number };
 
@@ -54,24 +80,32 @@ export const VIEW_SIDE = { min: 320, max: 2560 } as const;
 /** The engine's fixed tick (src/engine/loop.ts STEP): settle times are whole numbers of it. */
 export const TICKS_PER_SECOND = 60;
 
-export const LAWS: readonly Law[] = ["relief", "falloff", "highlight", "tint", "caustic", "transmit", "shadow", "iridescence", "burn"];
+export const LAWS: readonly Law[] = ["relief", "falloff", "highlight", "tint", "caustic", "transmit", "shadow", "iridescence", "burn", "fill", "bounce", "gobo", "absorb", "mirror", "headroom", "sky", "haze", "halo", "footprint", "reflect", "ocean", "conserve"];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const isStr = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const QUERY = /^[A-Za-z0-9_.-]+=[A-Za-z0-9_.-]*(&[A-Za-z0-9_.-]+=[A-Za-z0-9_.-]*)*$/;
+/** URL parameters as `a=1&b=2`, none of them the harness's own (`seed`, `t`, `detail`). */
+const queryOk = (q: unknown): boolean => typeof q === "string" && QUERY.test(q) && !q.split("&").some((kv) => ["seed", "t", "detail"].includes(kv.split("=")[0]!));
 const strList = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
 
 /** Reads `<dir>/bar.json`. Throws an Error naming the first field that is wrong. */
 export function loadBar(dir: string): BarConfig {
-  const file = path.join(dir, "bar.json");
+  return loadBarFile(path.join(dir, "bar.json"));
+}
+
+/** Reads and validates one bar-shaped json file (`loadBar`'s body; a swatch's `swatch.json` is bar-shaped too). */
+export function loadBarFile(file: string): BarConfig {
+  const label = path.basename(file);
   let raw: unknown;
   try {
     raw = JSON.parse(readFileSync(file, "utf8"));
   } catch (e) {
-    throw new Error(`bar.json: cannot read ${file}: ${(e as Error).message}`);
+    throw new Error(`${label}: cannot read ${file}: ${(e as Error).message}`);
   }
   const bad = (field: string, want: string): never => {
-    throw new Error(`bar.json: ${field} must be ${want} (${file})`);
+    throw new Error(`${label}: ${field} must be ${want} (${file})`);
   };
   if (!isObj(raw)) return bad("the file", "an object");
   if (!isStr(raw.id)) bad("id", "a non-empty string");
@@ -79,6 +113,7 @@ export function loadBar(dir: string): BarConfig {
   if (!isObj(ref) || !isStr(ref.shelfKey) || !isStr(ref.title)) bad("reference", "{ shelfKey, title } strings");
   const pal = raw.palette;
   if (!isObj(pal) || !isStr(pal.ground) || !isStr(pal.ink) || !strList(pal.accents)) bad("palette", "{ ground, ink, accents[] } strings");
+  if (isObj(pal) && pal.named !== undefined && !(isObj(pal.named) && Object.values(pal.named).every(isStr))) bad("palette.named", "a map of key to --token name strings");
   if (!isNum(raw.detail) || raw.detail < 0 || raw.detail > 1) bad("detail", "a number from 0 to 1");
   if (!Array.isArray(raw.seeds) || raw.seeds.length === 0 || !raw.seeds.every(isNum)) bad("seeds", "a non-empty list of numbers");
   if (!Array.isArray(raw.laws) || raw.laws.length === 0 || !raw.laws.every((l) => LAWS.includes(l as Law))) {
@@ -91,7 +126,11 @@ export function loadBar(dir: string): BarConfig {
   if (raw.thresholds !== undefined) {
     const t = raw.thresholds;
     if (!isObj(t) || !Object.values(t).every((v) => isObj(v) && isNum(v.value) && isStr(v.why))) bad("thresholds", "a map of { value, why }");
+    const unknown = Object.keys(t as object).filter((n) => !isThreshold(n));
+    if (unknown.length) bad("thresholds", `names from src/checks/thresholds.json (${unknown.join(", ")} is not one, so no check would read it)`);
   }
+  if (raw.footprint !== undefined && !(isObj(raw.footprint) && typeof raw.footprint.sunPath === "boolean")) bad("footprint", "{ sunPath: true | false }");
+  if (raw.kitOnly !== undefined && typeof raw.kitOnly !== "boolean") bad("kitOnly", "true or false");
   if (raw.motion !== undefined && !(isObj(raw.motion) && isStr(raw.motion.from) && isStr(raw.motion.cited))) bad("motion", "{ from, cited } strings");
   if (raw.view !== undefined) {
     const side = (n: unknown) => Number.isInteger(n) && (n as number) >= VIEW_SIDE.min && (n as number) <= VIEW_SIDE.max;
@@ -112,11 +151,19 @@ export function loadBar(dir: string): BarConfig {
     const ok = isObj(f) && (p === undefined || (Array.isArray(p) && p.length >= 2 && p.every(stop) && p.every((s, i) => i === 0 || (s as PointerStop).t > (p[i - 1] as PointerStop).t)));
     if (!ok) bad("flash", "{ pointer?: [{ t, x, y }, ...] }: at least two stops, t in seconds from 0 and rising, x and y viewport fractions from 0 to 1");
   }
-  if (raw.query !== undefined && !(typeof raw.query === "string" && /^[A-Za-z0-9_.-]+=[A-Za-z0-9_.-]*(&[A-Za-z0-9_.-]+=[A-Za-z0-9_.-]*)*$/.test(raw.query))) {
+  if (raw.query !== undefined && !(typeof raw.query === "string" && QUERY.test(raw.query))) {
     bad("query", "URL parameters as a=1&b=2 (letters, digits, _ . -; no leading ?)");
   }
   if (typeof raw.query === "string" && raw.query.split("&").some((kv) => ["seed", "t", "detail"].includes(kv.split("=")[0]!))) {
     bad("query", "URL parameters other than seed, t and detail, which the harness sets");
+  }
+  if (raw.views !== undefined) {
+    const want = `a non-empty list of { name, query, laws }: name letters, digits and -, unique and not "${DEFAULT_VIEW}"; query as a=1&b=2 without seed, t or detail; laws at least one of ${LAWS.join(", ")}`;
+    const v = raw.views;
+    const one = (x: unknown) =>
+      isObj(x) && typeof x.name === "string" && /^[A-Za-z0-9-]+$/.test(x.name) && x.name !== DEFAULT_VIEW && queryOk(x.query) &&
+      Array.isArray(x.laws) && x.laws.length > 0 && x.laws.every((l) => LAWS.includes(l as Law));
+    if (!Array.isArray(v) || v.length === 0 || !v.every(one) || new Set(v.map((x) => (x as PageView).name)).size !== v.length) bad("views", want);
   }
   return raw as unknown as BarConfig;
 }

@@ -1,0 +1,6 @@
+{
+  "page": "test/pages/film.html",
+  "switch": "spec-fixed-light",
+  "query": "base=metal",
+  "why": "The key's highlight keeps the declared key direction when the key moves (lights/basic.ts specDir), while its diffuse light moves. It must fail: (a) key; also (e) (task-18-law-design.md, \"Planted faults\")."
+}

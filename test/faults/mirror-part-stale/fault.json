@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/pool-mirror",
+  "switch": "surround-part-stale",
+  "why": "Every surround resolves its colours as a linear mix, two thirds against the first palette the paint read and one third against the palette now (paint.ts PART_STALE), so a token swap moves the sky, and its reflection, a third of the way. The mirror law's (c), a share of the expected reflection's colour change, should fail on it while (a) and (b) hold (test/pages/pool-mirror/pool-mirror.test.ts)."
+}

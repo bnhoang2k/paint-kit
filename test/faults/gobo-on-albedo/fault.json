@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/gobo",
+  "switch": "gobo-on-albedo",
+  "why": "The gobo's pattern multiplies the surface's colour (shade.ts, m.albedo times the key's gobo under PK_FAULT_GOBO_ON_ALBEDO), so it masks every light, the sky's fill too, and shows with the key off. The gobo law's (b) and (c) should fail on it (test/pages/gobo/gobo.test.ts)."
+}

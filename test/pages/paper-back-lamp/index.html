@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit paper back lamp</title>
+<!-- The paper-back-lamp page (Phase 4 Task 9): a printed sheet, a poster on its ground, with a lamp behind it
+     (`lights.lamp({ behind: true })`), its cone falling on the sheet's back, and a dim key in front. The paper passes
+     the lamp's pool in its own tone (`materials.paper({ transmit })`); the printed headline and columns block it, and
+     the ground round the sheet gains nothing. The text is real HTML marked `data-paint-ink`. Every look value is the
+     builder's (test/pages/paper-back-lamp/notes.md). -->
+<style>
+  :root {
+    --ground: oklch(0.9 0.03 95);
+    --ink: oklch(0.3 0.08 25);
+    --accent: oklch(0.72 0.1 150);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.36 0.03 95);
+      --ink: oklch(0.18 0.05 25);
+      --accent: oklch(0.7 0.09 150);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  main { position: absolute; left: 230px; top: 60px; width: 500px; }
+  h1 { margin: 0 0 16px; font: 800 72px/1 "Helvetica Neue", Arial, sans-serif; letter-spacing: -0.02em; text-transform: uppercase; }
+  .cols { columns: 2; column-gap: 28px; font: 400 15px/1.45 "Helvetica Neue", Arial, sans-serif; }
+  .cols p { margin: 0 0 10px; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<main>
+  <h1 data-paint-ink>Night market</h1>
+  <div class="cols">
+    <p data-paint-ink>Stalls open at dusk along the river walk. Bring a lantern, a basket and a friend who likes to
+      haggle over plums.</p>
+    <p data-paint-ink>Music from the bridge until late. The printed bill hangs in the window, lit from the room
+      behind it.</p>
+  </div>
+</main>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const seed = Number(new URLSearchParams(location.search).get("seed") ?? 1);
+  // The sheet: a portrait poster 0.9 x 0.92 short-side units, centred, with the page's ground round it (coverage 0).
+  const sheet = fields.shape({
+    glsl: `vec4 field(vec2 uv, vec2 q) {
+      vec2 d = abs(q) - vec2(0.45, 0.46); // not-colour: the sheet's half size, short-side units
+      float cov = 1.0 - smoothstep(-0.002, 0.002, max(d.x, d.y));
+      return vec4(0.0, cov, 0.0, -1.0);
+    }`,
+    writes: ["coverage"],
+  });
+  paint(document.querySelector("canvas"), {
+    seed,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.sheet({ warp: 0.2 }), fields.text(), sheet],
+    materials: [materials.paper({ transmit: 0.8 })],
+    lights: [
+      lights.key({ dir: [0.5, 0.5, 0.71], level: 0.35, kelvin: 6500 }),
+      lights.lamp({ at: [0.5, 0.55, -0.45], aim: [0.5, 0.5, 0], cone: 34, soft: 12, level: 1.3, kelvin: 2700, behind: true }),
+      lights.ambient(0.1),
+    ],
+  });
+</script>
+</body>
+</html>

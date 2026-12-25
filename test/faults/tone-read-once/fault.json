@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/tone.html",
+  "switch": "tone-read-once",
+  "why": "The engine resolves the materials' tones once, at start, and never again when the tokens change, so after a swap the card and the desk keep their old colours while the lights and the bare ground follow. The palette check must fail it (test/pages/palette-eval.test.ts) and tone.test.ts asserts the card does not follow. Surface tone (Phase 2 Task 6): a card on a desk, two surfaces in two tones from one palette."
+}

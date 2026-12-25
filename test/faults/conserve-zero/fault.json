@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/conserve",
+  "switch": "conserve-zero",
+  "why": "The fault flag is set. The sky gives 0 below the horizon though the light says bounce; fails (c), the seam."
+}

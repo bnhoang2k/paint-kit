@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/foil.html",
+  "switch": "spec-fixed-light",
+  "why": "The key light's specular direction, which the foil's grating reads (lights/basic.ts specDir, shade.ts), is held at its test position 0, so the grating's colour no longer follows the key while the key's diffuse light still moves. It fails the relight check's iridescence law by its condition (a), the key move (test/pages/foil.test.ts). The foil test page (Phase 2 Task 13): a foil panel on a matte desk under one key light. The panel has two groove regions: the left half's grooves run straight up the page, the right half's 30 degrees off that (builder: two directions far enough apart to split the colour, both near enough to square with the key's sweep across the page that the key reaches both)."
+}

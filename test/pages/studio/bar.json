@@ -1,0 +1,10 @@
+{
+  "id": "studio-test",
+  "reference": { "shelfKey": "none", "title": "A still pool of one floor tone under a studio of two bright panels on even walls, a panel's reflection sliding as the pool tips (lights.studio test; copies test/pages/pool-mirror's pool)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["mirror"],
+  "alive": { "rests": "a still pool holds still, and the tilt moves only through setTilt" },
+  "beats": ["Opens on a still pool whose floor faintly mirrors two bright panels on dark walls, each panel's reflection a soft-edged rectangle that slides across the pool as the surface is turned"]
+}

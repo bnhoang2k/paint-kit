@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { loadBar } from "../../src/bar.ts";
 import { check as flash } from "../../src/checks/flash.ts";
 import { open } from "../../src/checks/frames.ts";
-import { closeBrowsers } from "../../src/checks/harness.ts";
+import { closeBrowsers, decodePng, fastShooter, type Rgba } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import type { Target } from "../../src/checks/types.ts";
 
@@ -69,6 +69,54 @@ describe("flash", () => {
     expect(r.status, r.line).toBe("pass");
     expect(r.measured.generalFlashes).toBe(0);
     expect(r.line).toContain("pointer path: none");
+  }, 120_000);
+
+  // The check reads its frames through fastShooter; every count above rests on those pixels being the page's own.
+  const differing = (a: Rgba, b: Rgba): number => {
+    if (a.w !== b.w || a.h !== b.h) return Infinity;
+    let n = 0;
+    for (let i = 0; i < a.data.length; i++) if (a.data[i] !== b.data[i]) n++;
+    return n;
+  };
+  const barTarget = (id: string, query = ""): Target => ({ url: `${server.url}/bars/${id}/index.html${query}`, bar: loadBar(path.join(ROOT, "bars", id)), control: false });
+  it.each<[string, () => Target, number[], number?]>([
+    ["bar 12 through its burn", () => barTarget("12-burn-card", "?burnAt=0"), [0, 1, 2, 3, 4, 5, 6]],
+    ["bar 05 at its phone size", () => barTarget("05-pool-light"), [0, 1, 2, 3]],
+    ["bar 04 scrolled down", () => barTarget("04-paper-shred"), [0], 900],
+    ["the 5 Hz page", () => target("test/faults/flash-5hz/index.html"), [0, 0.1, 0.2]],
+    ["the red 5 Hz page", () => target("test/faults/flash-red-5hz/index.html"), [0, 0.1, 0.2]],
+  ])("the fast screenshot has page.screenshot's pixels, value for value: %s", async (_name, at, times, scrollY) => {
+    const t0 = at();
+    const h = await open(t0, {}, { t: 0 });
+    try {
+      const shoot = await fastShooter(h.page);
+      if (scrollY) {
+        await h.page.evaluate((y) => window.scrollTo(0, y), scrollY);
+        expect(await h.page.evaluate(() => window.scrollY)).toBe(scrollY);
+      }
+      let before: Rgba | undefined;
+      for (const t of times) {
+        await h.hook(`__paint.setTime(${t})`);
+        const fast = decodePng(await shoot());
+        const normal = decodePng(await h.page.screenshot({ type: "png" }));
+        expect(differing(fast, normal), `colour values that differ at ${t} s`).toBe(0);
+        // The comparison can fail: the frame at the time before is another picture.
+        if (before) expect(differing(before, normal), `the page did not change by ${t} s, so this time compares nothing new`).toBeGreaterThan(0);
+        before = fast;
+      }
+    } finally {
+      await h.close();
+    }
+  }, 120_000);
+
+  it("the fast screenshot refuses a picture that is not the view's size: device ratio 2", async () => {
+    const h = await open(target("test/faults/flash-5hz/index.html"), {}, { t: 0, dpr: 2 });
+    try {
+      const shoot = await fastShooter(h.page);
+      await expect(shoot()).rejects.toThrow("a 960 x 600 picture of a 1920 x 1200 view");
+    } finally {
+      await h.close();
+    }
   }, 120_000);
 
   it("replays the pointer path deterministically: the same t gives the same frame", async () => {

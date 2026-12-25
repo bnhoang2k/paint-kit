@@ -1,0 +1,11 @@
+{
+  "id": "kit-only-test",
+  "reference": { "shelfKey": "none", "title": "A paper sheet under a key light, built only from kit parts (the parts check on a kit-only bar)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1, 2, 3],
+  "laws": ["relief"],
+  "alive": { "rests": "a printed sheet holds still" },
+  "beats": ["Opens on a pale paper sheet lit by a key from the upper left, its relief throwing short shades"],
+  "kitOnly": true
+}

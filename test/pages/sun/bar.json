@@ -1,0 +1,10 @@
+{
+  "id": "sun-test",
+  "reference": { "shelfKey": "none", "title": "A low sun in the visible sky over a warped matte sheet with a strip of polished sheen and a small still pool, seen by a wide low perspective camera: the sun's disc and glow, its light, its highlight on the strip, and bare ground beyond the sheet (lights.sun; the sky law's part (c) and the headroom law). This page tests the engine and its laws, not a look" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1, 2, 3],
+  "laws": ["sky"],
+  "alive": { "rests": "a still sheet and a still pool under a still sun hold still" },
+  "beats": ["Opens on a pale sky over a low horizon with a low warm sun and its glow to the upper right, a strip of bare ground below the horizon, and the sheet: a warped matte ground with a polished strip across it that catches the sun, and a small still pool behind it that mirrors the sky"]
+}

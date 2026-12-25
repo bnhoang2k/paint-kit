@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit gobo</title>
+<!-- PLANTED FAULT (gobo-tilt-slide: engine fault 'gobo-tilt-slide'). A copy of test/pages/gobo/index.html with two changes: the window is turned 10 degrees in its plane (`tilt: 10`, builder: a turn a page could ask for, whose slide error, 2 x 0.376 x sin 5 degrees, about 0.0655 short-side units, is plain to see), and the engine fault adds the plane offset after the turn, in the window's turned frame (glsl/gobo.ts pkGobo under PK_FAULT_GOBO_TILT_SLIDE), so the slide on the sheet turns with the tilt. The gobo law's (a) should fail on it (test/pages/gobo/gobo.test.ts); the honest tilted window, test/pages/gobo?window=tall, passes it. -->
+<!-- The gobo page (Phase 4 Task 8): flat paper (the rig's desk, test/pages/rig) under a warm key with a window gobo,
+     and the sky's fill. The key's light falls through the window's panes; the bars and the wall round the window keep
+     only the sky's fill. Every look value is the builder's (the gobo's height, pane size and softness: a window a third
+     of the short side up, panes about a fifth of it, an edge that softens visibly at that height). Query options, each
+     off by default:
+     - `pattern=leaves`: the leaves pattern in place of the window.
+     - `sway=<n>`: the pattern's drift (`GoboOptions.sway`), for the leaves.
+     - `gobo=none`: the same page with no gobo declared on the key, so the page test can read the relief law on it beside
+       the page with the gobo (test/pages/gobo/gobo.test.ts).
+     - `window=tall`: a tall, turned window in place of the 3 x 3 square one (`panes: [2, 3]`, `aspect: 1.6`, `tilt: 8`,
+       `frame: 0.24`, builder values, notes.md), so the page test can read the gobo law's (a) on a tilted window. -->
+
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script>globalThis.__PAINT_TEST_FAULT = 'gobo-tilt-slide';</script>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  const seed = Number(q.get("seed") ?? 1);
+  const leaves = q.get("pattern") === "leaves";
+  const gobo = leaves
+    ? { pattern: "leaves", height: 0.3, scale: 0.12, soft: 0.3, sway: Number(q.get("sway") ?? 0) }
+    : { pattern: "window", height: 0.3, scale: 0.2, soft: 0.3, sway: Number(q.get("sway") ?? 0), tilt: 10, ...(q.get("window") === "tall" ? { panes: [2, 3], aspect: 1.6, tilt: 8, frame: 0.24 } : {}) };
+  paint(document.querySelector("canvas"), {
+    seed,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.sheet({ warp: 0.4 })],
+    materials: [materials.paper({ tone: 0 })],
+    lights: [
+      lights.key({ dir: [-0.6, 0.55, 0.65], level: 0.8, kelvin: 4500, ...(q.get("gobo") === "none" ? {} : { gobo }) }),
+      lights.sky({ level: 0.95, zenith: 1, horizon: 0.5 }),
+    ],
+  });
+</script>
+</body>
+</html>

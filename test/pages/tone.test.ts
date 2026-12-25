@@ -16,7 +16,7 @@
 //      it is not a bound (the rule fixes the albedo's swing, and lighting and the finish shape what the frame shows).
 //      And the gate's detail check passes the page, light and dark (it read a rise of exactly 0 toward stop 1).
 //   4. Every Phase 1 page renders pixel-identical at its default tone: that is frame-baseline.test.ts, with a baseline
-//      written from the build before tone (FRAME_BASELINE=<dir>; it frames bars 01 to 06 and the Phase 1 test pages).
+//      written from the build before tone (FRAME_BASELINE=<dir>; it frames the ten kept bars and the Phase 1 test pages).
 //      Not repeated here. test/unit/palette.test.ts asserts the default tone resolves to the ground to the bit.
 // Readings at 960 x 600, dpr 1, t 2, detail 0.5: the conditions tone.minSplit was measured in.
 import path from "node:path";

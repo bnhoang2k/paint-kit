@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/foil.html",
+  "switch": "iridescence-place-hue",
+  "why": "Each grating band's centre wavelength gains an offset that ramps with the pixel's x across the canvas (glsl/grating.ts PLACE_HUE_SLOPE, 152.38 nm per canvas width), while the lobe, u, light and view stay. Span, set before any reading (Task 14 round 4 ruling): 20 nm between the two half-centres of one (b) group, the same visible-shift unit the law's (e) uses (U_SPAN 0.02 in u, 20 nm of first order at 1.0 um). From this page's geometry, not a reading: one (b) group is one groove region's flat top, half the panel, 0.42 x 600 = 252 px wide at 960 x 600, so its half-centres sit 126 px apart, 126 / 960 of the width; 20 / (126 / 960) = 152.38 nm per width."
+}

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/water.html",
+  "switch": "static-caustics",
+  "why": "The engine fault makes lights.throughWater draw a caustic baked once, read at t = 0 and laid over the picture at each pixel's own point (an overlay), not at the floor point seen through the water. The surface still moves and still refracts the floor, so the page is alive; only the caustic lines stand still. Only the relight check's caustic law should fail on it (test/pages/water.test.ts, \"static caustics fail\")."
+}

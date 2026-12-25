@@ -1,0 +1,13 @@
+{
+  "id": "swatch-linen_coarse",
+  "name": "linen_coarse",
+  "reference": { "shelfKey": "none", "title": "A coarse natural linen for seat cushions: a clearly visible plain weave, about 7 threads per cm, uneven slubby yarn, a pale oatmeal near neutral so a tint gives the colour" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1, 2, 3],
+  "laws": ["relief"],
+  "alive": { "rests": "a swatch is a still material; nothing on it moves" },
+  "view": { "width": 640, "height": 640 },
+  "tile": { "metres": 0.08, "repeat": true, "detailScaleMm": 0.119 },
+  "beats": ["A square of coarse linen, slubby threads over and under, lit from one side, that repeats with no seam"]
+}

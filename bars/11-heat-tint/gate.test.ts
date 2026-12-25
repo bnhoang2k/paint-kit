@@ -199,12 +199,12 @@ async function lawBins(scheme: "light" | "dark", seed: number) {
 }
 
 describe("11-heat-tint", () => {
-  // Nine checks at three seeds in a software-WebGL browser: one test per seed and check group (bar 07's split), so each
+  // The checks at three seeds in a software-WebGL browser: one test per seed and check group (bar 07's split), so each
   // stays under the 120 s every page test must keep. Together they assert what one gate at that seed asserts.
   const GROUPS: [string, (n: string) => boolean][] = [
     ["relight", (n) => n === "relight"],
     ["detail", (n) => n === "detail"],
-    ["the other seven checks", (n) => n !== "relight" && n !== "detail"],
+    ["the other checks", (n) => n !== "relight" && n !== "detail"],
   ];
   for (const seed of [1, 2, 3])
     for (const [label, pick] of GROUPS)

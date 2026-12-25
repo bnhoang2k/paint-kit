@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/water-layer.html",
+  "switch": "layer-at-floor",
+  "why": "The engine fault makes the water field read its lifted layer where the eye meets the floor, at the floor's full depth, not at the layer's own depth (the floor less its rise). The layer's outline then ripples as much as the floor would ripple it, at any rise. Only the layer guard should fail on it (test/pages/water-layer.test.ts, \"a layer read at the floor's depth fails\")."
+}

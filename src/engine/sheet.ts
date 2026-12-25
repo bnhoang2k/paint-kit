@@ -28,20 +28,12 @@
 // written". `begin` starts param at 0. In a field's layer (`outDir`) alpha says "param written here": the engine clears
 // it to 0, so a field that draws only part of the sheet leaves the rest unwritten. `commit` overwrites where the
 // field wrote param and its coverage is above 0.5, as slot does.
-import { HEADER, VS_FULLSCREEN, bindTexture, locations, program, quad, target, type Target } from "./gl.ts";
+import { HEADER, VS_FULLSCREEN, bindTexture, locations, needs, program, quad, target, type Target } from "./gl.ts";
 import type { SheetChannel, SheetSample } from "./types.ts";
 
-/**
- * GLSL: `vec4 sheetEncode(vec4 v)` / `sheetDecode` for (height, coverage, ink, slot), and `dirEncode(vec2)` /
- * `dirDecode` for a unit direction. Fields write `sheetEncode(...)`; readers decode. `PK_SHEET8` selects RGBA8.
- */
-export const GLSL_SHEET = /* glsl */ `
+/** GLSL: the sheet's decoders and the direction, rest and param encoders, which read no fragment position. */
+export const GLSL_SHEET_CODEC = /* glsl */ `
 #ifdef PK_SHEET8
-// Height keeps +-0.0625 short-side units in 8 bits, dithered by half a level so slopes read as fine noise,
-// not as contour lines. Used in fragment shaders only (gl_FragCoord).
-float _sheetDither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; }
-// Slot -1 ("none", a cleared layer) to 3 is stored as (slot + 1) / 4.
-vec4 sheetEncode(vec4 v) { return vec4(v.x * 8.0 + 0.5 + _sheetDither() / 255.0, v.y, v.z, (v.w + 1.0) / 4.0); }
 vec4 sheetDecode(vec4 e) { return vec4((e.x - 0.5) * 0.125, e.y, e.z, floor(e.w * 4.0 + 0.5) - 1.0); }
 vec4 dirEncode(vec2 d) { return vec4(d * 0.5 + 0.5, 0.0, 1.0); }
 vec2 dirDecode(vec4 e) { return e.xy * 2.0 - 1.0; }
@@ -50,20 +42,44 @@ vec2 _restBytes(float v) { float n = clamp(floor(v * 8.0 + 0.5) + 32768.0, 0.0, 
 vec4 restEncode(vec2 off) { return vec4(_restBytes(off.x), _restBytes(off.y)); }
 vec2 restDecode(vec4 e) { vec4 b = floor(e * 255.0 + 0.5); return (vec2(b.x * 256.0 + b.y, b.z * 256.0 + b.w) - 32768.0) / 8.0; }
 #else
-vec4 sheetEncode(vec4 v) { return v; }
 vec4 sheetDecode(vec4 e) { return e; }
 vec4 dirEncode(vec2 d) { return vec4(d, 0.0, 1.0); }
 vec2 dirDecode(vec4 e) { return e.xy; }
 vec4 restEncode(vec2 off) { return vec4(off, 0.0, 1.0); }
 vec2 restDecode(vec4 e) { return e.xy; }
 #endif
-// The rest offset at this fragment's own texel of the rest image (a sheet-sized pass).
-vec2 restOffsetHere(sampler2D tex) { return restDecode(texelFetch(tex, ivec2(gl_FragCoord.xy), 0)); }
 // Param in the direction image: blue is the value, and alpha marks it written in a field's layer. A field that also
 // writes direction draws the two with colour masks, so neither pass overwrites the other's components.
 vec4 paramEncode(float p) { return vec4(0.0, 0.0, clamp(p, 0.0, 1.0), 1.0); }
 float paramDecode(vec4 e) { return e.z; }
 `;
+
+/**
+ * GLSL for passes that draw into a sheet-sized target of their own at viewport (0, 0) (a field's layer, the sheet's
+ * commit): `sheetEncode`, whose 8-bit form dithers by the fragment's position, and `restOffsetHere`, which fetches the
+ * fragment's own texel. Both read raw gl_FragCoord, which counts from that target's corner. The shade pass draws into
+ * the canvas or a host's rect and reads positions only through pkFrag() (shade.ts), so it takes GLSL_SHEET_CODEC alone.
+ */
+const GLSL_SHEET_PASS = /* glsl */ `
+#ifdef PK_SHEET8
+// Height keeps +-0.0625 short-side units in 8 bits, dithered by half a level so slopes read as fine noise,
+// not as contour lines. Used in fragment shaders only (gl_FragCoord).
+float _sheetDither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; }
+// Slot -1 ("none", a cleared layer) to 3 is stored as (slot + 1) / 4.
+vec4 sheetEncode(vec4 v) { return vec4(v.x * 8.0 + 0.5 + _sheetDither() / 255.0, v.y, v.z, (v.w + 1.0) / 4.0); }
+#else
+vec4 sheetEncode(vec4 v) { return v; }
+#endif
+// The rest offset at this fragment's own texel of the rest image (a sheet-sized pass).
+vec2 restOffsetHere(sampler2D tex) { return restDecode(texelFetch(tex, ivec2(gl_FragCoord.xy), 0)); }
+`;
+
+/**
+ * GLSL: `vec4 sheetEncode(vec4 v)` / `sheetDecode` for (height, coverage, ink, slot), and `dirEncode(vec2)` /
+ * `dirDecode` for a unit direction. Fields write `sheetEncode(...)`; readers decode. `PK_SHEET8` selects RGBA8.
+ * The whole set, for programs that draw into the sheet's own targets.
+ */
+export const GLSL_SHEET = GLSL_SHEET_CODEC + GLSL_SHEET_PASS;
 
 export const sheetDefines = (float: boolean) => (float ? "" : "#define PK_SHEET8\n");
 
@@ -92,6 +108,25 @@ void main() {
   if (uMask.w > 0.5 && cov > 0.5 && f.w > -0.5) a.w = f.w;
   o = sheetEncode(a);
 #endif
+}
+`;
+
+// The warp share (Phase 4 Task 28 part D1; derive.ts runs it under a perspective camera only, after the fields commit):
+// the committed direction image again, with the share of warp written into its alpha at level 0, where the committed
+// image holds 1 that no reader reads (the shade pass and readDirImage read red, green and blue; the commit reads its
+// previous texel's red, green and blue, and its field layer's alpha, which is the layer's own "param written" mark). The
+// share is denim's own mapping of the direction's length, smoothstep(0.7, 0.9, len) (materials/denim.ts, the ortho path):
+// the twill writes length 1 on warp floats and 0.6 on weft, so it is exactly 1 or 0 here, and a mip of it averages a
+// coverage. Without a written direction (uHasDir 0) the shade pass reads +x, length 1: share 1.
+const SHARE = /* glsl */ `
+uniform sampler2D uDir;
+uniform float uHasDir;
+out vec4 o;
+void main() {
+  vec4 e = texelFetch(uDir, ivec2(gl_FragCoord.xy), 0);
+  vec2 d = uHasDir > 0.5 ? dirDecode(e) : vec2(1.0, 0.0);
+  e.a = smoothstep(0.7, 0.9, min(length(d), 1.0));
+  o = e;
 }
 `;
 
@@ -131,6 +166,13 @@ export type SheetStore = Sheet & {
   clearOut(): void;
   /** Blends `out` into `a` by the blend rule for the channels in `writes`. */
   commit(writes: SheetChannel[]): void;
+  /**
+   * Writes the warp share into the direction image's alpha (the SHARE pass above), through the spare, so `dir` is a new
+   * texture after it. Nothing without a direction image. Run by derive.ts under a perspective camera only.
+   */
+  deriveShare(): void;
+  /** Builds the program `deriveShare` uses, and runs nothing. */
+  buildShare(): void;
   /** Decoded channels on an n x n grid of sample points, rows top to bottom. */
   readGrid(n: number): SheetSample;
   /** Decoded channels of a region in sheet pixels (top-left origin), rows top to bottom. */
@@ -139,6 +181,20 @@ export type SheetStore = Sheet & {
 };
 
 type Programs = { commit: WebGLProgram; commitDir: WebGLProgram; probe: WebGLProgram };
+// The share pass's program, compiled on its first use (a perspective page's first derive), so an ortho page compiles
+// nothing it did not before.
+const shareCache = new WeakMap<WebGL2RenderingContext, Map<boolean, { prog: WebGLProgram; loc: (name: string) => WebGLUniformLocation | null }>>();
+function shareProgram(gl: WebGL2RenderingContext, float: boolean) {
+  let byFormat = shareCache.get(gl);
+  if (!byFormat) shareCache.set(gl, (byFormat = new Map()));
+  let p = byFormat.get(float);
+  if (!p) {
+    const prog = program(gl, VS_FULLSCREEN, HEADER + sheetDefines(float) + GLSL_SHEET + SHARE);
+    p = { prog, loc: locations(gl, prog) };
+    byFormat.set(float, p);
+  } else needs(gl, p.prog);
+  return p;
+}
 const cache = new WeakMap<WebGL2RenderingContext, Map<boolean, Programs>>();
 
 function programs(gl: WebGL2RenderingContext, float: boolean): Programs {
@@ -153,7 +209,7 @@ function programs(gl: WebGL2RenderingContext, float: boolean): Programs {
       probe: program(gl, VS_FULLSCREEN, HEADER + PROBE),
     };
     byFormat.set(float, p);
-  }
+  } else for (const prog of Object.values(p)) needs(gl, prog);
   return p;
 }
 
@@ -270,6 +326,17 @@ export function createSheet(gl: WebGL2RenderingContext, w: number, h: number, fl
       gl.uniform4f(l("uMask"), has("height"), has("coverage"), has("ink"), has("slot"));
       quad(gl);
       [store.a, spare] = [spare, store.a];
+    },
+    buildShare: () => void (store.dir && shareProgram(gl, float)),
+    deriveShare() {
+      if (!store.dir || !spareDir) return;
+      const sh = shareProgram(gl, float);
+      spareDir.bind();
+      gl.useProgram(sh.prog);
+      bindTexture(gl, sh.loc("uDir"), 0, store.dir.tex);
+      gl.uniform1f(sh.loc("uHasDir"), withDir ? 1 : 0);
+      quad(gl);
+      [store.dir, spareDir] = [spareDir, store.dir];
     },
     readGrid(n) {
       const probe = target(gl, n, n, float);

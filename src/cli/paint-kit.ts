@@ -1,10 +1,13 @@
 #!/usr/bin/env node
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { PLAYWRIGHT_MISSING, closeBrowsers, playwrightOrNull } from "../checks/harness.ts";
-import { UsageError, gate } from "../checks/gate.ts";
+import { PLAYWRIGHT_MISSING, PREVIEW_LINE, PREVIEW_VERDICT, closeBrowsers, glMode, parseGlMode, playwrightOrNull, setGlMode } from "../checks/harness.ts";
+import { UsageError, gate, type GateOpts } from "../checks/gate.ts";
 import { REPO_ROOT } from "../checks/root.ts";
+import { exportSwatch, seedOf as exportSeedOf, sizeOf } from "../checks/export-write.ts";
 import { makeSheet } from "../checks/sheet.ts";
+import type { Law } from "../engine/types.ts";
+import type { Scheme } from "../checks/types.ts";
 import { init, nextSteps } from "./init.ts";
 
 const USAGE = `paint-kit: paint web surfaces in WebGL2.
@@ -16,10 +19,29 @@ Commands:
                                   serves at /) and print the next steps
   gate <bar-folder | page.html>   run every check on one bar or page (outside the kit: under an init folder)
   gate --all                      run every bars/* and controls/*
-  sheet <bar-folder | page.html> --out <png>
-                                  one image: seeds 1-3 x light/dark x detail 0, 0.5, 1 x two key lights
+  gate ... --checks <name,name>   run only these checks: render, palette, banding-grain, still, hygiene,
+                                  relight, detail, text-contrast, flash, parts
+  gate ... --seeds <n,n>          run a bar at only these of its bar.json seeds (not with --all)
+  gate ... --views <name,name>    run the per-view checks (relight, text-contrast, banding-grain) in only these
+                                  bar.json views; "default" is the page's own query (not with --all)
+  gate ... --schemes <light,dark> run relight in only these colour schemes
+  gate ... --laws <law,law>       run relight on only these laws, in place of the page's declared ones
+                                  A part run says what it left out; the page passes when every part passes.
+  gate ... --gl metal             PREVIEW: draw on the machine's GPU (ANGLE Metal), not SwiftShader. Faster, but
+                                  the thresholds were measured on SwiftShader, so the verdict is "preview", never
+                                  "passed", and the exit code is 2. PK_GL=metal does the same for scripts.
+  sheet <bar-folder | page.html> --out <png> [--view <name>] [--gl metal]
+                                  one image: seeds 1-3 x light/dark x detail 0, 0.5, 1 x two key lights;
+                                  --view opens the page with that bar.json view's query;
+                                  --gl metal draws on the GPU (a preview: its pixels differ from SwiftShader's)
+  export <swatch-folder> --out <folder> [--size n] [--seed n]
+                                  write the swatch as an unlit tileable picture set: <name>_color.jpg
+                                  (or _color.png when swatch.json sets export.colorFormat "png"; JPEG quality 0.92, or swatch.json export.colorQuality),
+                                  <name>_normal.png, <name>_rough.png and <name>.json (metres per tile);
+                                  --size is the short side, 64 to 4096 (default 1024), the long side
+                                  follows the view's aspect; --seed defaults to the swatch's first
 
-Exit: 0 passed, 1 failed or partial, 2 usage.
+Exit: 0 passed, 1 failed or partial, 2 usage or a preview run (--gl metal).
 `;
 
 function usage(msg?: string): never {
@@ -42,14 +64,62 @@ if (cmd === "init") {
   process.exit(0);
 }
 
+/** `--name value` pairs and the other words of a command's arguments. A flag given twice or with no value is a usage error. */
+function flagsOf(args: string[], names: string[]): { flags: Record<string, string>; words: string[] } {
+  const flags: Record<string, string> = {};
+  const words: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i]!;
+    const name = a.startsWith("--") ? a.slice(2) : null;
+    if (name !== null && names.includes(name)) {
+      const v = args[i + 1];
+      if (v === undefined || v.startsWith("--")) usage(`--${name} needs a value`);
+      if (name in flags) usage(`--${name} is given twice`);
+      flags[name] = v;
+      i++;
+    } else words.push(a);
+  }
+  return { flags, words };
+}
+
+/** Applies `--gl` (else PK_GL) to the browsers this command launches. A bad name is a usage error. Returns the mode in force. */
+function applyGl(flag: string | undefined): ReturnType<typeof glMode> {
+  try {
+    setGlMode(parseGlMode(flag ?? process.env.PK_GL));
+  } catch (e) {
+    usage((e as Error).message);
+  }
+  return glMode();
+}
+
+const listOf = (v: string): string[] => v.split(",").map((x) => x.trim()).filter((x) => x !== "");
+
+/** `--seeds 1,2` as numbers; anything that is not a whole number is a usage error. */
+function seedsOf(v: string): number[] {
+  const seeds = listOf(v).map(Number);
+  if (seeds.length === 0 || seeds.some((n) => !Number.isInteger(n))) usage(`--seeds takes whole numbers, such as --seeds 1,2; got "${v}"`);
+  return seeds;
+}
+
 if (cmd === "gate") {
-  if (rest.length !== 1) usage("gate takes one target or --all");
+  const { flags, words } = flagsOf(rest, ["checks", "seeds", "views", "schemes", "laws", "gl"]);
+  if (words.length !== 1) usage("gate takes one target or --all, then --checks, --seeds, --views, --schemes or --laws if you want a part");
+  if (words[0] === "--all" && flags.seeds !== undefined) usage("--seeds picks among one bar's seeds, so it does not go with --all");
+  if (words[0] === "--all" && flags.views !== undefined) usage("--views picks among one bar's views, so it does not go with --all");
+  const opts: GateOpts = {
+    ...(flags.checks !== undefined ? { checks: listOf(flags.checks) } : {}),
+    ...(flags.seeds !== undefined ? { seeds: seedsOf(flags.seeds) } : {}),
+    ...(flags.views !== undefined ? { views: listOf(flags.views) } : {}),
+    ...(flags.schemes !== undefined ? { schemes: listOf(flags.schemes) as Scheme[] } : {}),
+    ...(flags.laws !== undefined ? { laws: listOf(flags.laws) as Law[] } : {}),
+  };
+  const preview = applyGl(flags.gl) !== "swiftshader";
   if ((await playwrightOrNull()) === null) {
     console.error(PLAYWRIGHT_MISSING);
     process.exit(2);
   }
   const targets: string[] = [];
-  if (rest[0] === "--all") {
+  if (words[0] === "--all") {
     for (const group of ["bars", "controls"]) {
       const dir = path.join(REPO_ROOT, group);
       if (!existsSync(dir)) continue;
@@ -59,15 +129,21 @@ if (cmd === "gate") {
       }
     }
     if (targets.length === 0) console.log("nothing to gate: no bars/* or controls/* with an index.html");
-  } else targets.push(rest[0]!);
+  } else targets.push(words[0]!);
 
   let code = 0;
   try {
     for (const t of targets) {
-      const r = await gate(t);
-      if (targets.length > 1 || rest[0] === "--all") console.log(`\n${path.relative(REPO_ROOT, t)}`);
+      const r = await gate(t, opts);
+      if (targets.length > 1 || words[0] === "--all") console.log(`\n${path.relative(REPO_ROOT, t)}`);
       for (const l of r.lines) console.log(l);
-      console.log(r.verdict);
+      // A preview run ends with the word "preview" and exits 2, whatever its checks read, so nothing takes it for a pass.
+      if (preview) {
+        console.log(r.subset === null ? PREVIEW_VERDICT : `${PREVIEW_VERDICT}, as a part: ${r.subset}`);
+        code = 2;
+        continue;
+      }
+      console.log(r.subset === null ? r.verdict : `${r.verdict}, as a part: ${r.subset}. The page passes when every check passes at every seed.`);
       if (r.verdict !== "passed") code = 1;
     }
   } catch (e) {
@@ -81,20 +157,50 @@ if (cmd === "gate") {
 }
 
 if (cmd === "sheet") {
-  const outAt = rest.indexOf("--out");
-  if (rest.length !== 3 || outAt !== 1 || rest[2] === undefined) usage("sheet takes <target> --out <png>");
+  const { flags, words } = flagsOf(rest, ["out", "view", "gl"]);
+  if (words.length !== 1 || flags.out === undefined) usage("sheet takes <target> --out <png>, --view <name> for a bar.json view, and --gl metal for a GPU preview");
+  if (applyGl(flags.gl) !== "swiftshader") console.log(PREVIEW_LINE);
   if ((await playwrightOrNull()) === null) {
     console.error(PLAYWRIGHT_MISSING);
     process.exit(2);
   }
   try {
-    const r = await makeSheet(rest[0]!, rest[2]);
-    console.log(`wrote ${rest[2]}: ${r.cells} cells, ${r.width}x${r.height}`);
+    const r = await makeSheet(words[0]!, flags.out!, flags.view === undefined ? {} : { view: flags.view });
+    console.log(`wrote ${flags.out}: ${r.cells} cells, ${r.width}x${r.height}`);
   } catch (e) {
     await closeBrowsers();
     if (e instanceof UsageError) usage(e.message);
     console.error(`paint-kit: ${(e as Error).message}`);
     process.exit(2);
+  }
+  await closeBrowsers();
+  process.exit(0);
+}
+
+if (cmd === "export") {
+  const { flags, words } = flagsOf(rest, ["out", "size", "seed"]);
+  if (words.length !== 1 || flags.out === undefined) usage("export takes <swatch-folder> --out <folder>, and --size n or --seed n if you want");
+  setGlMode("swiftshader"); // the shipped pictures are always SwiftShader's, whatever PK_GL says
+  let size: number | undefined;
+  let seed: number | undefined;
+  try {
+    if (flags.size !== undefined) size = sizeOf(flags.size);
+    if (flags.seed !== undefined) seed = exportSeedOf(flags.seed);
+  } catch (e) {
+    usage((e as Error).message);
+  }
+  if ((await playwrightOrNull()) === null) {
+    console.error(PLAYWRIGHT_MISSING);
+    process.exit(2);
+  }
+  try {
+    const r = await exportSwatch(words[0]!, flags.out!, { ...(size !== undefined ? { size } : {}), ...(seed !== undefined ? { seed } : {}) });
+    for (const f of r.files) console.log(`wrote ${f}`);
+  } catch (e) {
+    await closeBrowsers();
+    if (e instanceof UsageError) usage(e.message);
+    console.error(`paint-kit: ${(e as Error).message}`);
+    process.exit(1);
   }
   await closeBrowsers();
   process.exit(0);

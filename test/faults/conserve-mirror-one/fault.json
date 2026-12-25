@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/conserve",
+  "switch": "conserve-mirror-one",
+  "why": "The fault flag is set. Fresnel is set to 1, so the sea mirrors all of the sky; fails (a)'s Fresnel fit (the bound holds at equality)."
+}

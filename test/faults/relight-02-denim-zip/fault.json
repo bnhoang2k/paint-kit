@@ -1,0 +1,5 @@
+{
+  "page": "bars/02-denim-zip",
+  "switch": "spec-fixed-light",
+  "why": "The highlight keeps the light's declared place when the light moves. The relight check must fail."
+}

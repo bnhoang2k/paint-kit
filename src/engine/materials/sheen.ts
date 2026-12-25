@@ -17,9 +17,21 @@ export type SheenOptions = ToneOptions & {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 
+/**
+ * The surround's reflection on sheen (Phase 4 Task 32). `f0`: a metal takes its dim body's reflectance, read as the
+ * Rec. 709 luminance of the body colour the shader sets (m.albedo, linear, before ink): the plan's "metals take their
+ * dim body's reflectance", one number because MatOut.f0 is one channel, so a darker metal mirrors less and a token
+ * change reaches it; the reflection is not tinted by the body (a limit). `SHEEN_MIRROR`: 1, a metal's whole surface
+ * reflectance is specular (it has no body under it to scatter into); its width is the highlight's own lobe (the blur,
+ * lights/surround.ts). Builder.
+ */
+export const SHEEN_MIRROR = 1;
+
 export function sheen(opts: SheenOptions): Material {
   return {
     id: "sheen",
+    props: { ...opts },
+    with: (p) => sheen({ ...opts, ...p } as SheenOptions),
     laws: ["highlight"],
     uniforms: { rough: Math.max(0.03, clamp01(opts.roughness)), aniso: clamp01(opts.anisotropy) },
     resolve: resolveTone(tonePosition(opts)),
@@ -27,7 +39,12 @@ export function sheen(opts: SheenOptions): Material {
       TONE_GLSL +
       /* glsl */ `
 uniform float u_$_rough, u_$_aniso;
+#ifdef PK_CAMERA
+// Under a perspective camera the sheet has mips: its heights are read by the footprint (glsl/sample.ts).
+float $_h(vec2 uv) { return sheetDecode(pkSheetRead(uSheet, uv)).x; }
+#else
 float $_h(vec2 uv) { return sheetDecode(texture(uSheet, uv)).x; }
+#endif
 MatOut mat_$(Surf s) {
   MatOut m = matBase(s, u_$_tone);
   float side = min(uSheetSize.x, uSheetSize.y);
@@ -55,6 +72,12 @@ MatOut mat_$(Surf s) {
   m.spec = 0.9;
   m.rough = u_$_rough;
   m.aniso = u_$_aniso;
+#ifdef PK_SURROUND_BLUR
+  // The surround's reflection (SHEEN_MIRROR): a metal takes its dim body's reflectance, blurred by its own lobe.
+  m.f0 = dot(m.albedo, vec3(0.2126, 0.7152, 0.0722)); // not-colour: Rec. 709 luminance weights
+  m.mirror = ${SHEEN_MIRROR.toFixed(6)};
+  m.blur = 1.0;
+#endif
   return printInk(m, s, 0.0, s.dir);
 }
 `,

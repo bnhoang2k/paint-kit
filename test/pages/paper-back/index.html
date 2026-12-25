@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit paper back</title>
+<!-- The paper-back page (Phase 4 Task 9): a printed card of paper on the page's ground, lit from the front by a dim key
+     and from behind by a warm key (`behind: true`). The paper passes the light from behind in its own tone
+     (`materials.paper({ transmit })`); the printed heading and lines block it, and the ground round the card, which
+     is no surface, gains nothing. The text is real HTML marked `data-paint-ink`, drawn into the sheet's ink. Every
+     look value is the builder's (test/pages/paper-back/notes.md). -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.26 0.03 260);
+    --accent: oklch(0.7 0.12 60);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.32 0.02 70);
+      --ink: oklch(0.16 0.02 260);
+      --accent: oklch(0.74 0.11 60);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  main { position: absolute; left: 160px; top: 110px; width: 620px; }
+  h1 { margin: 0 0 22px; font: 700 64px/1.05 Georgia, "Times New Roman", serif; letter-spacing: -0.01em; }
+  p { margin: 0; font: 400 20px/1.5 Georgia, "Times New Roman", serif; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<main>
+  <h1 data-paint-ink>Held up to the window</h1>
+  <p data-paint-ink>Light from behind comes through the sheet in the paper's own tone. The printed words stand dark
+    against it, because ink stops the light the bare fibres pass.</p>
+</main>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const seed = Number(new URLSearchParams(location.search).get("seed") ?? 1);
+  // The card: a rectangle 1.24 x 0.8 short-side units, centred, with the page's ground round it (coverage 0).
+  const card = fields.shape({
+    glsl: `vec4 field(vec2 uv, vec2 q) {
+      vec2 d = abs(q) - vec2(0.62, 0.4); // not-colour: the card's half size, short-side units
+      float cov = 1.0 - smoothstep(-0.002, 0.002, max(d.x, d.y));
+      return vec4(0.0, cov, 0.0, -1.0);
+    }`,
+    writes: ["coverage"],
+  });
+  paint(document.querySelector("canvas"), {
+    seed,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.sheet({ warp: 0.35 }), fields.text(), card],
+    materials: [materials.paper({ transmit: 0.6 })],
+    lights: [
+      lights.key({ dir: [-0.45, 0.4, 0.8], level: 0.45, kelvin: 5600 }),
+      lights.key({ dir: [0.3, 0.25, -0.92], level: 1.1, kelvin: 2900, behind: true }),
+      lights.ambient(0.15),
+    ],
+  });
+</script>
+</body>
+</html>

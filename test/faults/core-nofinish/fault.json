@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/core.html",
+  "switch": "nofinish",
+  "why": "The finish pass is skipped, so no grain covers the banding. The banding-grain check must fail."
+}

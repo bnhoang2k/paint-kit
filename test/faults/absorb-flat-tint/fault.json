@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/pool-depth",
+  "switch": "absorb-flat-tint",
+  "why": "Every point gets one path through the water, the plain floor's down and back (fields/water.ts waterPathMetres under PK_FAULT_ABSORB_FLAT_TINT), so one tint at every depth. The absorb law's (a) should fail on it (test/pages/pool-depth/pool-depth.test.ts)."
+}

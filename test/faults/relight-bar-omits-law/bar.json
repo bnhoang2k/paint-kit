@@ -1,0 +1,27 @@
+{
+  "id": "relight-bar-omits-law",
+  "reference": {
+    "shelfKey": "planted-fault",
+    "title": "relight-bar-omits-law planted fault"
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "frozen by the gate; the cloth test page's own clock is not under test"
+  },
+  "beats": [
+    "planted fault"
+  ]
+}

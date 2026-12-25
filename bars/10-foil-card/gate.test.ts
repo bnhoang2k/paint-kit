@@ -6,6 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { CHECKS, gate } from "../../src/checks/gate.ts";
 import { closeBrowsers, openPage, type PageHandle } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
+import { partText, partsAt } from "../../test/verdict.ts";
 
 afterAll(async () => {
   await closeBrowsers();
@@ -52,13 +53,13 @@ function expectEased(r: { before: number; trace: number[] }, what: string) {
 }
 
 describe("10-foil-card", () => {
-  // Nine checks at three seeds in a software-WebGL browser: minutes, not seconds. One test per seed and check group
-  // (bar 07's split), so each stays under the 120 s every page test must keep. The checks do not read each other, so
-  // the three tests of a seed together assert what one gate at that seed asserts: every check that applies passes.
+  // The checks at three seeds in a software-WebGL browser: minutes, not seconds. One test per seed and check group
+  // (bar 07's split), and relight per scheme (with the reflect law one scheme reads in about 57 s), so each stays under
+  // the 120 s every page test must keep. The checks do not read each other, so the tests of a seed together assert what
+  // one gate at that seed asserts: every check that applies passes, but for the one PARTIAL below.
   const GROUPS: [string, (n: string) => boolean][] = [
-    ["relight", (n) => n === "relight"],
     ["detail", (n) => n === "detail"],
-    ["the other seven checks", (n) => n !== "relight" && n !== "detail"],
+    ["the other checks", (n) => n !== "relight" && n !== "detail"],
   ];
   for (const seed of [1, 2, 3])
     for (const [label, pick] of GROUPS)
@@ -66,6 +67,43 @@ describe("10-foil-card", () => {
         const r = await gate(path.resolve(import.meta.dirname), { seeds: [seed] }, CHECKS.filter((c) => pick(c.name)));
         console.log(r.lines.join("\n"));
         expect(r.verdict, r.lines.join("\n")).toBe("passed");
+      });
+
+  // relight: every law passes but reflect, which reads PARTIAL, the only PARTIAL allowed (bar 12's pattern; a partial law
+  // makes relight and the gate partial, src/checks/relight.ts checkScheme and src/checks/gate.ts). The reflect law's (a)
+  // is "not measurable here" (the owner's call of 2026-11-30, "Measure only if fits"; notes.md, "Studio readings"): the panel's image,
+  // grown by 2 sigma, does not fit either glossy slot along the move. The varnished face is a ring whose hole (the art
+  // window) lies on the image's path. The fit's shape is the read set (reflect.ts header), so the window's pixels that
+  // (a) leaves out (ink, or over the finish's shoulder) are holes on the image's path too; the image is also longer
+  // along the move than the 180 px window. Its (d) is partial by design (one glossy slot per material). (b) and (c)
+  // pass. A face that loses its mirror (varnish and ink) fails (a) before the fit's partial: a planted red, Task 33 fix 1.
+  // The varnished face's reflection (reflect.sum1, per column, at the first law tilt) must not fall to ink's alone. Gap
+  // rule (driver, 2026-11-30, after Task 33 fix round 1): the geometric mean of the weakest honest reading at seeds 1-3 and
+  // the strongest with the varnish's mirror planted at 0 (paper.ts `m.mirror = 0.0`). Light: honest 0.00146 to 0.00209,
+  // planted 0.0000722 to 0.0000789, floor 0.00034 (4.3x each side). Dark: honest 0.567 to 0.577, planted 0.0000463 to
+  // 0.0000979, floor 0.00745 (76x each side). The light card's varnish reflection is small (peak 2 codes) by its values.
+  const FACE_SUM_FLOOR = { light: 0.00034, dark: 0.00745 } as const;
+  for (const seed of [1, 2, 3])
+    for (const scheme of ["light", "dark"] as const)
+      it(`10-foil-card relight at seed ${seed} ${scheme}: every law passes, reflect's (a) and (d) read partial`, async () => {
+        const r = await gate(path.resolve(import.meta.dirname), { seeds: [seed], schemes: [scheme] }, CHECKS.filter((c) => c.name === "relight"));
+        const text = r.lines.join("\n");
+        console.log(text);
+        // The varnished face (slot 1) still mirrors the studio: (a) fails only a face that sums to 0, and ink's small mirror
+        // keeps a varnish-less face above 0, so its measured sum has a floor (FACE_SUM_FLOOR).
+        const face = r.results[0]!.measured[`reflect.sum1.${scheme}`];
+        expect(face, `reflect.sum1.${scheme}`).toBeGreaterThan(FACE_SUM_FLOOR[scheme]);
+        expect(r.verdict, text).toBe("partial");
+        const relight = r.results[0]!;
+        // The foil's shine is its grating's, which the iridescence law reads, so the highlight law skips.
+        const but: Record<string, string> = { reflect: "partial", highlight: "skip" };
+        for (const l of relight.laws!) expect(l.status, l.line).toBe(but[l.law] ?? "pass");
+        expect(partText(relight, "a", "partial", "reflect")).toMatch(/not measurable here: no glossy slot holds the panel's image along the move at both tilts/);
+        expect(text).toMatch(/paper \(slot 1\): at \[0,-?6\] a hole in the slot lies on the path of the image grown by 2 sigma/);
+        expect(text).toMatch(/foil \(slot 2, roughness 0\.300\): at \[0,-?6\] a hole in the slot lies on the path of the image grown by 2 sigma \(sigma [\d.]+ px\)/);
+        expect(text).toMatch(/\(b\) one second later/);
+        expect(partsAt(relight, "pass", "bc", "reflect"), text).toEqual(["b", "c"]);
+        expect(partText(relight, "d", "partial", "reflect")).toMatch(/no material has two or more glossy slots/);
       });
 
   // Review Focus 3 through the window paths a full-viewport canvas uses: the pointer cannot move off the canvas while
@@ -89,6 +127,38 @@ describe("10-foil-card", () => {
       },
       `globalThis.__PAINT_TEST_FAULT = "tilt-leave-snaps";`,
     );
+  });
+
+  // The studio keeps its program while the pointer moves (Task 33 ruling 2, as bar 01's halo row). The light job makes a
+  // fresh lightsOf(...) list, the studio included, on each frame the key eases toward the pointer; the studio's panels
+  // are uniforms (lights/studio.ts: one program for 0 to 4 panels), so no frame of a sweep compiles a program. The
+  // counter is the engine's own: `__paint.stats().compiles` counts the shade pass's compiles. stats() draws one frame to
+  // read the canvas, so the sweep's own frames are the frame count's change less that one. A plant that bakes a value
+  // that differs per call into the studio's GLSL text turns this row red (task-33-report.md).
+  it("the pointer sweeping for 10 frames or more rebuilds the lights, studio included, and compiles no new program", async () => {
+    await withPage("", async (h) => {
+      type Info = { frames: number; compiles: number };
+      const info = () => h.hook<Info>("(({ frames, compiles }) => ({ frames, compiles }))(__paint.stats())");
+      const keyDir = () => h.hook<number[]>("__paint.lights()[0].props.dir");
+      expect(await h.hook<string>("__paint.lights()[2].id"), "light 2 is the studio").toBe("studio");
+      await h.page.mouse.move(200, 300);
+      await h.page.waitForTimeout(500);
+      const before = await info();
+      const dirs = new Set<string>([JSON.stringify(await keyDir())]);
+      for (let i = 1; i <= 12; i++) {
+        await h.page.mouse.move(200 + 45 * i, 300);
+        await h.page.waitForTimeout(50);
+        dirs.add(JSON.stringify(await keyDir()));
+      }
+      await h.page.waitForTimeout(300);
+      const after = await info();
+      const frames = after.frames - before.frames - 1;
+      console.log(`10-foil-card sweep: ${frames} frames, ${dirs.size} key headings (lightsOf calls seen), compiles ${before.compiles} -> ${after.compiles}`);
+      expect(frames, "the sweep drew under 10 frames").toBeGreaterThanOrEqual(10);
+      expect(dirs.size, "the lights were rebuilt under 10 times").toBeGreaterThanOrEqual(10);
+      expect(after.compiles, "a frame of the sweep compiled a program").toBe(before.compiles);
+      expect(h.errors).toEqual([]);
+    });
   });
 
   // The paint call's job, both (the owner, look review): the pointer tips the card and turns the key toward it at once.

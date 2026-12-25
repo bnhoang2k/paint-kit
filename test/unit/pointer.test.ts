@@ -1,8 +1,11 @@
 // The engine-owned pointer (src/engine/pointer.ts): a lagged copy of the pointer stepped on the fixed 1/60 s ticks, so
 // a replay to t gives the same pointer every time, and live frames of any length reach the replay's value.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { STEP } from "../../src/engine/loop.ts";
-import { TILT_SENSE, checkTilt, createPointer, createTilt, easeOfTau, pathAt, tiltOfPointer, tiltTurn, type PointerStop } from "../../src/engine/pointer.ts";
+import { TILT_SENSE, checkTilt, createPointer, createTilt, easeOfTau, listenPointer, listenTilt, pathAt, tiltOfPointer, tiltTurn, viewportToCanvas, type Pointer, type PointerStop, type Tilt } from "../../src/engine/pointer.ts";
+import { POINTER_LIGHT_NEEDS_ELEMENT, TEXT_NEEDS_SURFACE, TILT_NEEDS_ELEMENT, checkFieldSurface, checkPointerSurface, hostSurface, type Surface } from "../../src/engine/surface.ts";
+import { key } from "../../src/engine/lights/basic.ts";
+import type { Field, PaintHost } from "../../src/engine/types.ts";
 
 const PATH: PointerStop[] = [
   { t: 0, x: 0.3, y: 0.3 },
@@ -28,6 +31,30 @@ describe("pointer", () => {
     p.replay(0.05);
     p.replay(0.4);
     expect(p.at()).toEqual(a);
+  });
+
+  it("stepTo (a host draw forward) walks a set path tick by tick: one step to t, or one per tick, lands on replay(t)", () => {
+    const at = (draws: number[]) => {
+      const p = createPointer({ ease: 0.25 });
+      p.setPath(PATH);
+      p.replay(draws[0]!);
+      for (const t of draws.slice(1)) p.stepTo(t);
+      return p.at();
+    };
+    const replay = createPointer({ ease: 0.25 });
+    replay.setPath(PATH);
+    replay.replay(0.5);
+    // Exact: the same steps toward the same path positions, in the same order.
+    expect(at([STEP, 0.5])).toEqual(replay.at());
+    expect(at(Array.from({ length: 30 }, (_, k) => (k + 1) * STEP))).toEqual(replay.at());
+    // With no path, stepTo is advance(t, STEP): toward the live input.
+    const live = createPointer({ ease: 0.25 });
+    const stepped = createPointer({ ease: 0.25 });
+    live.input(0.9, 0.1);
+    stepped.input(0.9, 0.1);
+    live.advance(0.5, STEP);
+    stepped.stepTo(0.5);
+    expect(stepped.at()).toEqual(live.at());
   });
 
   it("live frames of 1/30 s and of 1/120 s reach the replay's pointer at the same t", () => {
@@ -255,5 +282,99 @@ describe("tilt", () => {
     for (const any of [undefined, 0, -0.1, NaN, 1]) expect(checkTilt({ max: 20, drive: "none" }, any)).toEqual({ max: 20, drive: "none" });
     // drive "none": the pointer tips nothing, so no ease is needed.
     expect(checkTilt({ max: 20, drive: "none" })).toEqual({ max: 20, drive: "none" });
+  });
+});
+
+// The surface (Phase 4 Task 19, src/engine/surface.ts): the box and the pointer events the engine pointer, fields.text
+// and fields.halftone read. Node has no DOMRect, so boxes are plain objects of its shape.
+const box = (left: number, top: number, width: number, height: number) => ({ left, top, width, height, x: left, y: top, right: left + width, bottom: top + height }) as DOMRect;
+const hostWith = (extra: Partial<PaintHost>) => ({ gl: null, framebuffer: null, rect: { x: 0, y: 0, w: 10, h: 10 }, dpr: 1, float: false, ...extra }) as unknown as PaintHost;
+const elementAt = (b: DOMRect) => Object.assign(new EventTarget(), { getBoundingClientRect: () => b }) as unknown as HTMLElement;
+const move = (clientX: number, clientY: number) => Object.assign(new Event("pointermove"), { clientX, clientY });
+
+describe("surface", () => {
+  it("hostSurface: null with neither; the surface's box and the pointer element's events when given", () => {
+    expect(hostSurface(hostWith({}))).toBeNull();
+    const placed = box(40, 30, 200, 120);
+    const onlyBox = hostSurface(hostWith({ surface: () => placed }))!;
+    expect([onlyBox.rect(), onlyBox.cssWidth(), onlyBox.events]).toEqual([placed, 200, null]);
+    const el = elementAt(box(5, 6, 70, 80));
+    const onlyEl = hostSurface(hostWith({ pointerElement: el }))!;
+    expect([onlyEl.rect(), onlyEl.cssWidth(), onlyEl.events]).toEqual([box(5, 6, 70, 80), 70, el]);
+    const both = hostSurface(hostWith({ surface: () => placed, pointerElement: el }))!;
+    expect([both.rect(), both.cssWidth(), both.events]).toEqual([placed, 200, el]);
+  });
+
+  it("listenPointer: a pointermove on the surface's events gives fractions of its box; unsubscribed or with no events, nothing", () => {
+    const got: [number, number][] = [];
+    const p = { input: (x: number, y: number) => got.push([x, y]) } as unknown as Pointer;
+    const events = new EventTarget();
+    const surface: Surface = { rect: () => box(40, 30, 200, 120), cssWidth: () => 200, events };
+    const off = listenPointer(surface, p);
+    events.dispatchEvent(move(90, 60));
+    off();
+    events.dispatchEvent(move(140, 90));
+    listenPointer({ ...surface, events: null }, p)();
+    expect(got).toEqual([[0.25, 0.25]]);
+  });
+
+  it("listenTilt: on a host's pointer element, a pointerleave there is the tilt's leave (not the root element's); unsubscribed, nothing", () => {
+    // Node has no window or document: the window's events and its root element stand in, so the leave's two branches
+    // differ only by which target the host gives.
+    const win = new EventTarget();
+    const root = new EventTarget();
+    vi.stubGlobal("window", win);
+    vi.stubGlobal("document", { documentElement: root });
+    vi.stubGlobal("addEventListener", win.addEventListener.bind(win));
+    vi.stubGlobal("removeEventListener", win.removeEventListener.bind(win));
+    try {
+      const got: string[] = [];
+      const tilt = { input: (x: number, y: number) => got.push(`input ${x} ${y}`), leave: () => got.push("leave") } as unknown as Tilt;
+      const el = new EventTarget();
+      const off = listenTilt({ rect: () => box(40, 30, 200, 120), cssWidth: () => 200, events: el }, tilt);
+      root.dispatchEvent(new Event("pointerleave"));
+      el.dispatchEvent(move(90, 60));
+      el.dispatchEvent(new Event("pointerleave"));
+      off();
+      el.dispatchEvent(new Event("pointerleave"));
+      expect(got).toEqual(["input 0.25 0.25", "leave"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("viewportToCanvas: a path in viewport fractions as fractions of the surface's box", () => {
+    vi.stubGlobal("innerWidth", 400);
+    vi.stubGlobal("innerHeight", 300);
+    try {
+      const surface: Surface = { rect: () => box(40, 30, 200, 120), cssWidth: () => 200, events: null };
+      expect(viewportToCanvas([{ t: 1, x: 0.35, y: 0.3 }], surface)).toEqual([{ t: 1, x: 0.5, y: 0.5 }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("checkPointerSurface: host mode with no pointer events stops a following light and a pointer tilt, each by name", () => {
+    const follows = key({ dir: [-0.7, 0.6, 0.6], level: 0.85, follow: 0.8 });
+    const still = key({ dir: [-0.7, 0.6, 0.6], level: 0.85 });
+    const tilt = { max: 12, drive: "pointer" as const };
+    const noEvents: Surface = { rect: () => box(0, 0, 1, 1), cssWidth: () => 1, events: null };
+    expect(() => checkPointerSurface(true, null, [follows], null)).toThrow(POINTER_LIGHT_NEEDS_ELEMENT);
+    expect(() => checkPointerSurface(true, noEvents, [follows], null)).toThrow(POINTER_LIGHT_NEEDS_ELEMENT);
+    expect(() => checkPointerSurface(true, null, [still], tilt)).toThrow(TILT_NEEDS_ELEMENT);
+    expect(() => checkPointerSurface(true, null, [still], { max: 12, drive: "none" })).not.toThrow();
+    // Standalone, or a host with a pointer element: no error.
+    expect(() => checkPointerSurface(false, null, [follows], tilt)).not.toThrow();
+    expect(() => checkPointerSurface(true, { ...noEvents, events: new EventTarget() }, [follows], tilt)).not.toThrow();
+  });
+
+  it("checkFieldSurface: host mode with no surface stops fields.text (kind ink) by name; another field, a surface or standalone passes", () => {
+    const ink = { kind: "ink" } as unknown as Field;
+    const shape = { kind: "shape" } as unknown as Field;
+    const surface: Surface = { rect: () => box(0, 0, 1, 1), cssWidth: () => 1, events: null };
+    expect(() => checkFieldSurface(true, null, [shape, ink])).toThrow(TEXT_NEEDS_SURFACE);
+    expect(() => checkFieldSurface(true, null, [shape])).not.toThrow();
+    expect(() => checkFieldSurface(true, surface, [ink])).not.toThrow();
+    expect(() => checkFieldSurface(false, null, [ink])).not.toThrow();
   });
 });

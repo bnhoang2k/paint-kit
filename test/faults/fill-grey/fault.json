@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/rig",
+  "switch": "fill-grey",
+  "why": "The sky's two colours take the key's hue at their own luminance (engine fault 'fill-grey', a TypeScript branch on the resolved uniforms), so the fill is the key's light made dimmer: a fill in the key's hue. Only the fill law's (a) should fail on it (test/pages/rig/rig.test.ts). The rig (Phase 4 Task 6): a raised paper card on a paper desk, under a warm key that casts a shadow and the sky's fill. The fill law reads it (test/pages/rig/rig.test.ts): where the key gives least, in the card's shadow and on the desk's slopes turned from the key, the paper takes the sky light's colour."
+}

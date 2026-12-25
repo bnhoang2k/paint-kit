@@ -1,0 +1,5 @@
+{
+  "page": "bars/10-foil-card",
+  "switch": "spec-fixed-light",
+  "why": "The key light's specular direction, which the foil's grating reads, is held at its test position 0, so the grating's colour no longer follows the key while the key's diffuse light still moves. Engine fault 'spec-fixed-light'; the iridescence law's condition (a), the key move. It must fail the relight check on a kept bar as well as on its test page (Phase 2 Task 25). The rest of the page, its settings and its query options are the bar's."
+}

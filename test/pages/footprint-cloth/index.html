@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit footprint-cloth</title>
+<!-- Baked sheet detail under a camera (Phase 4 Task 28 part C, the driver's ruling 8): paper on the left half of a
+     warped sheet and denim on a twill on its right half (lab/footprint-baked's cloth scene, EXP-001's), under a low sun
+     straight ahead of the camera, an even ambient light and the sky, seen by test/pages/sky's low perspective camera.
+     The twill's relief, the paper's fibres and the denim's colour are baked into the sheet; far away they are read
+     through the sheet's mips by the pixel's footprint. test/pages/footprint/footprint.test.ts reads it (the footprint
+     law); notes.md has every value's reason. Query option, off by default:
+     - `camera=ortho`: the page declares the ortho camera instead, where the footprint law reads partial. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage, GLSL_TWILL } from "paint-kit";
+
+  // test/pages/sky's low camera (its notes have the derivation).
+  const CAMERA = { kind: "perspective", eye: [0, -0.72596, 0.13211], target: [0, 0, 0], up: [0, 0, 1], fovY: 40 };
+  // The twill (lab/footprint-baked's cloth scene): 48 wales per short side at 63 degrees.
+  const TWILL = { wales: 48, angle: (63 * Math.PI) / 180 };
+  // The sun (notes.md): straight ahead, 10.3486 degrees up, so its mirror point lies on the sheet's far third's middle
+  // row; test/pages/sun's level and kelvin.
+  const SUN = { dir: [0, 0.98373, 0.17964], level: 0.85, kelvin: 3500 };
+
+  const cloth = fields.shape({
+    writes: ["height", "direction", "slot"],
+    uniforms: { uWales: TWILL.wales, uAngle: TWILL.angle },
+    glsl: /* glsl */ `
+uniform float uWales, uAngle;
+${GLSL_TWILL}
+vec4 field(vec2 uv, vec2 q) {
+  if (q.x < 0.0) return vec4(0.0, 1.0, 0.0, -1.0);
+  vec2 r = twillRelief(q, uWales, uAngle, min(uRes.x, uRes.y), uDetail);
+  return vec4(r.x + r.y, 1.0, 0.0, 1.0);
+}
+vec2 fieldDir(vec2 uv, vec2 q) { return q.x < 0.0 ? vec2(0.0) : twillDir(q, uWales, uAngle); }
+`,
+  });
+
+  const q = new URLSearchParams(location.search);
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    camera: q.get("camera") === "ortho" ? { kind: "ortho" } : CAMERA,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.sheet({ warp: 0.35 }), cloth],
+    materials: [materials.paper(), materials.denim({ wear: 0.5 })],
+    lights: [lights.sun(SUN), lights.ambient(0.15), lights.sky({ level: 0.95, zenith: 1, horizon: 0.5 })],
+  });
+</script>
+</body>
+</html>

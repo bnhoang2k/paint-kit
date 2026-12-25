@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/water.html",
+  "switch": "picture-on-active-unit",
+  "why": "The engine fault uploads the material's `under` picture on the active texture unit (the sheet's) instead of its own, so the first shade draw after the material is made reads the picture as the sheet (the card unrefracted and grey) and every later draw is right. Under reduced motion the engine draws once and rests on that wrong frame. The still check must fail on it (test/pages/water.test.ts, \"a wrong first draw fails still\"): the rested frame is not a redraw at the settle time."
+}

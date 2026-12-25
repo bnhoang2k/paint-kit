@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/timeline.html",
+  "switch": "stateless-settle-ignored",
+  "why": "The engine reads settle times from stateful fields only, so this page's stateless timeline gets none and reduced motion rests on its first live frame. The reduced-motion settle test in test/pages/timeline.test.ts fails on it, and so does the still check: its bar.json declares the page's 1 s."
+}

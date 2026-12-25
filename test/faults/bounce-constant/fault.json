@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/bounce",
+  "switch": "bounce-constant",
+  "why": "The bounce's term has no key colour in it, so no key level (shade.ts pkBounce), and a warm ground-coloured light stays with the key off. The bounce law's (a) should fail on it (test/pages/bounce/bounce.test.ts). <!-- The bounce (Phase 4 Task 7): a ribbed plaster wall standing on a lit floor. The world's up is +y (the wall stands upright), so the wall's faces look across the room, and a key from above lights the floor below the frame, which returns the key's light in the floor's colour (the ground token) onto the faces turned down toward it. The strip along the bottom is the floor seen beyond the wall's foot: the bare ground, in the ground token."
+}

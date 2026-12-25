@@ -5,7 +5,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CHECKS, gate, resolveTarget } from "../../src/checks/gate.ts";
 import { closeBrowsers, openPage } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
-import { threshold } from "../../src/checks/threshold.ts";
+import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
+import { lawLine, lawStatus } from "../verdict.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 let server: { url: string; close(): Promise<void> };
@@ -22,8 +23,9 @@ afterAll(async () => {
 const run = (rel: string) => gate(path.join(ROOT, rel), { baseUrl: server.url });
 type Run = Awaited<ReturnType<typeof run>>;
 const statusOf = (r: Run) => Object.fromEntries(r.results.map((c) => [c.name, c.status]));
-const relightOf = (r: Run) => r.results.find((c) => c.name === "relight")!.measured;
-const th = (n: string) => threshold(n, null);
+const relightResult = (r: Run) => r.results.find((c) => c.name === "relight")!;
+const relightOf = (r: Run) => relightResult(r).measured;
+const th = (n: ThresholdName) => threshold(n, null);
 const log = (name: string, r: Run) => console.log(`${name}\n${r.lines.join("\n")}\n${JSON.stringify(relightOf(r))}`);
 
 /** Exactly these checks fail (relight by default); every other check passes. */
@@ -99,7 +101,8 @@ describe("relight check", () => {
     log("lights-overhead", r);
     expect(statusOf(r).relight).toBe("pass");
     const m = relightOf(r);
-    expect(r.lines.find((l) => l.includes("relight:"))).toMatch(/falloff pass \(.*with the cone opened from 20 to/);
+    expect(lawStatus(relightResult(r), "falloff")).toBe("pass");
+    expect(lawLine(relightResult(r), "falloff")).toMatch(/with the cone opened from 20 to/);
     expect(m["falloff.declaredSpan.light"]).toBeLessThan(th("relight.falloffSpan") * m["falloff.rms.light"]!);
     expect(m["falloff.cone.light"]).toBeGreaterThan(20);
     // Per page (Phase 2 Task 3): the span is at least relight.falloffSpan x the page's own fit rms.
@@ -134,11 +137,13 @@ describe("relight check", () => {
     expect(m["falloff.outsideDiff.light"]).toBeLessThanOrEqual(th("relight.ambientBand"));
     expect(m["falloff.movedGain.light"]).toBeGreaterThan(th("relight.ambientBand"));
     expect(Math.abs(m["falloff.exponent.light"]! - 2)).toBeGreaterThan(th("relight.falloffSlack"));
-    expect(r.lines.find((l) => l.includes("relight:"))).toMatch(/falloff FAIL \(the lamp's light falls with distance\^/);
+    expect(lawStatus(relightResult(r), "falloff")).toBe("fail");
+    expect(lawLine(relightResult(r), "falloff")).toMatch(/the lamp's light falls with distance\^/);
   });
 
   it("core page passes relief", async () => {
-    const r = await run("test/pages/core.html");
+    // Only relight's status, line and values are read, so only relight runs (core's full gate is in checks-basic.test.ts).
+    const r = await runChecks("test/pages/core.html", only("relight"));
     log("core", r);
     expect(statusOf(r).relight).toBe("pass");
     expect(relightOf(r)["relief.heightRange.light"]).toBeGreaterThan(th("relight.minRelief"));
@@ -181,7 +186,7 @@ describe("relight check", () => {
     // The painted cone does not answer setLight: turning the lamp off changes nothing at its aim.
     expect(relightOf(r)["falloff.aimGain.light"]).toBeLessThanOrEqual(th("relight.ambientBand"));
     expect(relightOf(r)["falloff.movedGain.light"]).toBeLessThanOrEqual(th("relight.ambientBand"));
-    expect(r.lines.find((l) => l.includes("relight:"))).toMatch(/falloff FAIL/);
+    expect(lawStatus(relightResult(r), "falloff")).toBe("fail");
   });
 
   it("lamp without falloff fails", async () => {
@@ -202,10 +207,9 @@ describe("relight check", () => {
     // The ground between the discs (coverage 0) is unlit and brighter than any lit disc, so the whole frame's
     // brightest 1% is a tie of ground pixels that cannot move. The law reads fully covered pixels only
     // (relight.fullCoverage), whose brightest 1% follows the key (review-bar-06, Critical 1).
-    const r = await run("test/pages/islands.html");
+    const r = await runChecks("test/pages/islands.html", only("relight"));
     log("islands", r);
-    const line = r.lines.find((l) => l.includes("relight:"))!;
-    expect(line).toMatch(/highlight pass/);
+    expect(lawStatus(relightResult(r), "highlight")).toBe("pass");
     const m = relightOf(r);
     expect(m["highlight.shift.light"]).toBeGreaterThanOrEqual(th("relight.highlightShift"));
     expect(m["highlight.brightShift.light"]).toBeGreaterThanOrEqual(th("relight.brightShift"));
@@ -221,8 +225,9 @@ describe("relight check", () => {
     // The moving lamp pool changes the frame plenty, so only the floor can catch the flat sheet.
     expect(m["relief.diff.light"]).toBeGreaterThan(th("relight.reliefDiff"));
     expect(m["relief.heightRange.light"]).toBeLessThanOrEqual(th("relight.minRelief"));
-    const line = r.lines.find((l) => l.includes("relight:"))!;
-    expect(line).toMatch(/relief FAIL \(the sheet is flat/);
+    expect(lawStatus(relightResult(r), "relief")).toBe("fail");
+    const line = lawLine(relightResult(r), "relief");
+    expect(line).toMatch(/the sheet is flat/);
     expect(line).not.toMatch(/moving the light changes the frame by [0-9.]+, at or under/);
   });
 
@@ -237,10 +242,11 @@ describe("relight check", () => {
       const r = await relight.run(t, { seed });
       console.log(`paper-mud seed ${seed}: ${r.status} | ${r.line.slice(0, 400)}`);
       expect(r.status).toBe("fail");
-      for (const scheme of ["light", "dark"]) {
+      for (const scheme of ["light", "dark"] as const) {
         expect(r.measured[`relief.diff.${scheme}`], `${scheme} seed ${seed}`).toBeLessThanOrEqual(th("relight.reliefDiff"));
         expect(r.measured[`relief.heightRange.${scheme}`], `${scheme} seed ${seed}`).toBeGreaterThan(th("relight.minRelief"));
-        expect(r.line, `${scheme} seed ${seed}`).toMatch(new RegExp(`${scheme}: relief FAIL \\(moving the light changes the frame by`));
+        expect(lawStatus(r, "relief", { scheme }), `${scheme} seed ${seed}`).toBe("fail");
+        expect(lawLine(r, "relief", { scheme }), `${scheme} seed ${seed}`).toMatch(/moving the light changes the frame by/);
       }
     }
   }, 120_000);
@@ -257,7 +263,8 @@ describe("relight check", () => {
       expect(r.measured["relief.diff.dark"]).toBeGreaterThan(th("relight.reliefDiff"));
       expect(r.measured["relief.heightRange.dark"]).toBeGreaterThan(th("relight.minRelief"));
       expect(r.measured["relief.rawDiff.dark"]).toBeLessThanOrEqual(th("relight.reliefRawFloor"));
-      expect(r.line).toMatch(new RegExp(`dark: relief FAIL \\(raw change [0-9.]+, at or under the floor ${th("relight.reliefRawFloor")}`));
+      expect(lawStatus(r, "relief", { scheme: "dark" })).toBe("fail");
+      expect(lawLine(r, "relief", { scheme: "dark" })).toMatch(new RegExp(`raw change [0-9.]+, at or under the floor ${th("relight.reliefRawFloor")}`));
     }
   }, 120_000);
 });

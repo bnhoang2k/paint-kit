@@ -1,0 +1,10 @@
+{
+  "id": "halo-test",
+  "reference": { "shelfKey": "none", "title": "A lamp's pool on gently warped matte paper with a strip of bare ground down its right side, in air, seen by the ortho camera: the lamp shows a halo round its bulb, over the paper and the bare ground alike (the halo law; test/pages/camera-lamp's lamp)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["falloff"],
+  "alive": { "rests": "a lamp on paper holds still" },
+  "beats": ["Opens on a warm lamp's pool on pale paper, a soft glow in the air round the bulb near the top of the page, over the paper and the bare strip alike"]
+}

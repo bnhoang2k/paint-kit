@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="paint-kit-swatch" content="plaster">
+<title>Plaster swatch</title>
+<!-- PLANTED FAULT (flat sheet: plaster with its height zeroed; the relight check's relief law must fail it at every seed): a copy of swatches/plaster with a page-written copy of the kit's plaster field (plasterGlsl() in src/engine/fields/plaster.ts, copied as generated, then edited as the comment on the edited line says). -->
+<style>
+  :root {
+    --ground: oklch(0.86 0.025 85);
+    --ink: oklch(0.78 0.035 78);
+    --accent: oklch(0.6 0.05 60);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.45 0.02 85);
+      --ink: oklch(0.40 0.025 82);
+      --accent: oklch(0.55 0.05 60);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  // Builder (notes.md): the swatch's real size, the field's counts, the key.
+  const TILE = { metres: 1.5, repeat: true };
+  const PLASTER = { lumps: 4, trowel: 36 };
+  const KEY = { dir: [0.55, 0.3, 0.78], level: 0.9 };
+
+  // PLANTED FAULT: the plaster field as the kit generates it, with its height zeroed.
+  const PLANT = fields.shape({
+    writes: ["height", "coverage", "ink"],
+    tiles: true,
+    uniforms: { uPlaster: [PLASTER.lumps, PLASTER.trowel, 0, 0] },
+    glsl: /* glsl */ `
+uniform vec4 uPlaster; // not-colour: lump cells per tile, stroke cells per tile, unused, unused
+vec4 field(vec2 uv, vec2 q) {
+  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0)); // not-colour: noise seed offsets
+  vec2 lc = vec2(uPlaster.x); // not-colour: lump lattice cells
+  vec2 tc = vec2(6.0); // not-colour: flat-patch lattice cells
+  vec2 sc = vec2(uPlaster.y); // not-colour: stroke lattice cells
+  float lump = pkTileFbm(uv * lc, lc, 3, seed + 3.1);
+  float tf = pkTileFbm(uv * tc, tc, 2, seed + 9.7);
+  float pm = smoothstep(-0.05, 0.1, tf);
+  vec2 gc = vec2(1500.0); // not-colour: grain lattice cells
+  float fw = max(fwidth(uv.x), fwidth(uv.y)) * 1500.0; // grain cycles per pixel
+  float grain = pkTileNoise(uv * gc, gc, seed + 13.3) * (1.0 - smoothstep(0.35, 0.5, fw));
+  // The strokes: each cell's stroke has a ridge at its leading end; the 3 x 3 neighbours overlap, the highest ridge wins.
+  vec2 sp = uv * sc;
+  vec2 c0 = floor(sp);
+  float ridge = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 cell = c0 + vec2(float(i), float(j)); // not-colour: stroke cell
+      vec2 w = floor(mod(cell + 0.5, sc)); // not-colour: wrapped cell id
+      vec2 r1 = hash22(w + seed * 157.0 + 11.0); // not-colour: seeded stroke place
+      vec2 r2 = hash22(w + seed * 157.0 + 37.0); // not-colour: seeded stroke direction and strength
+      vec2 centre = cell + 0.5 + (r1 - 0.5) * 2.0 * 0.5; // not-colour: stroke centre in cells
+      float ang = 3.14159265 * r2.x;
+      vec2 d = vec2(cos(ang), sin(ang)); // not-colour: stroke direction
+      vec2 p = sp - centre;
+      float a = dot(p, d);
+      float b = dot(p, vec2(-d.y, d.x));
+      float e = (a - 0.8) / 0.12;
+      float side = 1.0 - smoothstep(0.5 - 0.15, 0.5, abs(b));
+      float k = exp(-e * e) * side * (0.4 + (1.0 - 0.4) * r2.y);
+      ridge = max(ridge, k);
+    }
+  }
+  float h = 0.00055 * ridge + 0.0033 * lump * (1.0 - 0.75 * pm) + 0.0002 * pm + uDetail * 0.0002 * grain;
+  // Lime-wash mottle: three tiling noises, broad to fine, each 0..1.
+  float mot = 0.0;
+  for (int m = 0; m < 3; m++) {
+    vec2 mc = vec2(m == 0 ? 3.0 : (m == 1 ? 9.0 : 27.0)); // not-colour: mottle lattice cells
+    float share = m == 0 ? 0.5 : (m == 1 ? 0.3 : 0.2);
+    mot += share * (pkTileNoise(uv * mc, mc, seed + 17.9 + float(m) * 5.3) * 0.5 + 0.5);
+  }
+  float ink = 0.55 * mot;
+  return vec4(0.0, 1.0, clamp(ink, 0.0, 1.0), 0.0);
+}
+`,
+  });
+
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    detail: 0.6,
+    exportRepeat: TILE.repeat,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [PLANT],
+    materials: [materials.matte({ tone: 0 })],
+    lights: [lights.key({ dir: [...KEY.dir], level: KEY.level })],
+  });
+</script>
+</body>
+</html>

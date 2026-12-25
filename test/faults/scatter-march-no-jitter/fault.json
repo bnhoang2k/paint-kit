@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/halo",
+  "switch": "scatter-march-no-jitter",
+  "why": "The halo is gathered by an eight-step march at fixed midpoints in place of the closed form (src/engine/lights/lamp.ts halo_$ under PK_FAULT_SCATTER_MARCH_NO_JITTER). The halo law's (d) should fail on it (test/pages/halo/halo.test.ts)."
+}

@@ -1,0 +1,10 @@
+{
+  "id": "headroom-test",
+  "reference": { "shelfKey": "none", "title": "A pale matte sheet under a key at level 4 (headroom law, test page)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1, 2, 3],
+  "laws": ["headroom"],
+  "alive": { "rests": "a sheet under a hard light holds still" },
+  "beats": ["Opens on a pale sheet lit four times past white, its folds rolling into the display's shoulder"]
+}

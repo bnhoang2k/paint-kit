@@ -1,0 +1,5 @@
+{
+  "page": "bars/10-foil-card",
+  "switch": "tilt-surface-fixed",
+  "why": "The shade pass's surface is held unturned while tilt() still reports the tilt, so the grating's colour no longer follows the tilt. Engine fault 'tilt-surface-fixed'; the iridescence law's condition (a), the tilt. It must fail the relight check on a kept bar as well as on its test page (Phase 2 Task 25). The rest of the page, its settings and its query options are the bar's."
+}

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit custom material</title>
+<!-- A material the page writes itself, through the public Material contract, on the islands page's domed discs
+     (test/pages/islands.html): the relight check must find it (`__paint.parts()` reports it as custom) and apply its
+     laws to it (test/pages/custom-material.test.ts). `?mat=` picks it:
+     - gloss (default): a glossy metal, its highlight from the sheet's own normal, so the highlight moves with the key.
+       It declares relief only; its specular lobe implies the highlight law, which it obeys.
+     - matte: a plain diffuse, declares relief, no specular lobe.
+     Its planted faults are test/faults/relight-custom-glitter (highlight painted on, as the blind sea page did) and
+     test/faults/relight-custom-nolaws (no laws declared). Lights: a key from the upper left (light 0) and ambient. -->
+<style>
+  :root {
+    --ground: oklch(0.95 0.015 85);
+    --ink: oklch(0.22 0.03 260);
+    --accent: oklch(0.45 0.03 240);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.2 0.02 255);
+      --ink: oklch(0.93 0.02 85);
+      --accent: oklch(0.55 0.04 240);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, lights, fromPage } from "paint-kit";
+
+  const mat = new URLSearchParams(location.search).get("mat") ?? "gloss";
+
+  // The islands page's discs: a 5 x 3 grid, 0.2 short-side units apart, radius 0.07, each a spherical cap 0.03 high.
+  const discs = fields.shape({
+    writes: ["height", "coverage", "slot"],
+    uniforms: { uPitch: 0.2, uRadius: 0.07, uDome: 0.03 },
+    glsl: /* glsl */ `
+uniform float uPitch, uRadius, uDome;
+vec4 field(vec2 uv, vec2 q) {
+  vec2 grid = vec2(5.0, 3.0);
+  vec2 p = q + 0.5 * grid * uPitch;
+  vec2 id = floor(p / uPitch);
+  if (any(lessThan(id, vec2(0.0))) || any(greaterThanEqual(id, grid))) return vec4(0.0, 0.0, 0.0, -1.0);
+  vec2 local = p - (id + 0.5) * uPitch;
+  float r = length(local) / uRadius;
+  float aa = 1.0 / min(uRes.x, uRes.y);
+  float cov = 1.0 - smoothstep(-aa, aa, length(local) - uRadius);
+  if (cov <= 0.0) return vec4(0.0, 0.0, 0.0, -1.0);
+  return vec4(uDome * (1.0 - min(r * r, 1.0)), cov, 0.0, 0.0);
+}
+`,
+  });
+
+  // The page's own material: the ground's colour, dimmed for a metal, its highlight from the sheet's normal.
+  const own = {
+    id: mat === "matte" ? "plaster" : "pewter",
+    laws: ["relief"],
+    uniforms: { spec: mat === "matte" ? 0 : 0.9 },
+    glsl: /* glsl */ `
+uniform float u_$_spec;
+MatOut mat_$(Surf s) {
+  MatOut m = matBase(s);
+  m.albedo *= u_$_spec > 0.0 ? 0.6 : 1.0;
+  m.spec = u_$_spec;
+  m.rough = 0.3;
+  return printInk(m, s, 0.0, s.dir);
+}
+`,
+  };
+
+  paint(document.querySelector("canvas"), {
+    seed: 1,
+    detail: 0.6,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [discs],
+    materials: [own],
+    lights: [lights.key({ dir: [-0.45, 0.55, 0.7], level: 0.6 }), lights.ambient(0.3)],
+  });
+</script>
+</body>
+</html>

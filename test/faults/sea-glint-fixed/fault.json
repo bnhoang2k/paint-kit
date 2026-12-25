@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/ocean-analytic.html",
+  "switch": "sea-glint-fixed",
+  "why": "The fault flag is set (glsl/ocean.ts, PK_FAULT_SEA_GLINT_FIXED): the sea's glint lobe reads the sun's declared direction, baked, so the glint stays when the sun moves and the sky law's part (c) highlight verdict fails."
+}

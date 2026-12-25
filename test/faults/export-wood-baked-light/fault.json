@@ -1,0 +1,5 @@
+{
+  "page": "swatches/wood",
+  "switch": "export-baked-light",
+  "why": "Swatches/wood: one tile of a flat-sawn oak desk top glued from boards (grain up the tile), built to be exported as a tileable material. One wood field (rings from each board's log geometry, pores along the grain) under a colour-led materials.matte and one lights.key, seen by the default ortho camera, which frames one tile. Every look number is the builder's, with its row in notes.md."
+}

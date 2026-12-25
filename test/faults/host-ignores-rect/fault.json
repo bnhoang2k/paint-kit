@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/host",
+  "switch": "host-ignores-rect",
+  "why": "Engine fault 'host-ignores-rect'. test/pages/host/host.test.ts's row must fail on it."
+}

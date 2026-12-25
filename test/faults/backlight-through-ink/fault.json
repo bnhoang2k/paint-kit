@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/paper-back",
+  "switch": "backlight-through-ink",
+  "why": "The paper passes light from behind through its ink as bare paper does (materials/paper.ts TRANSMIT_TAIL under PK_FAULT_BACKLIGHT_THROUGH_INK: no 1 - ink term). The transmit law's paper branch (b) should fail on it (test/pages/paper-back/paper-back.test.ts)."
+}

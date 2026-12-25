@@ -15,6 +15,7 @@ import {
   type EmberReading,
 } from "../../src/checks/relight.ts";
 import type { Rgba } from "../../src/checks/harness.ts";
+import { partText, partsAt } from "../verdict.ts";
 
 /** A w x h frame where pixel (x, y) has the RGB `rgb(x, y)`. */
 const frame = (w: number, h: number, rgb: (x: number, y: number) => [number, number, number]): Rgba => {
@@ -123,30 +124,30 @@ describe("burn law helpers (Phase 2 Task 21)", () => {
     expect(burnVerdict(OK, LIM).status).toBe("pass");
     const a = burnVerdict({ ...OK, shares: [0, 0.2, 0.1, 0.3, 0.4] }, LIM);
     expect(a.status).toBe("fail");
-    expect(a.line).toMatch(/\(a\) FAIL/);
+    expect(partsAt(a, "fail", "a")).toEqual(["a"]);
     expect(a.measured["burn.jitter"]).toBeCloseTo(0.1, 10);
     const still = burnVerdict({ ...OK, shares: [0.3, 0.3, 0.3, 0.3, 0.3] }, LIM);
     expect(still.status).toBe("partial");
-    expect(still.line).toMatch(/\(a\) PARTIAL/);
+    expect(partsAt(still, "partial", "a")).toEqual(["a"]);
     const b = burnVerdict({ ...OK, scorch: { drop: 0.005, n: 5000 } }, LIM);
     expect(b.status).toBe("fail");
-    expect(b.line).toMatch(/\(b\) FAIL/);
-    expect(burnVerdict({ ...OK, scorch: { drop: 0.05, n: BURN_MIN_PX - 1 } }, LIM).line).toMatch(/\(b\) PARTIAL/);
+    expect(partsAt(b, "fail", "b")).toEqual(["b"]);
+    expect(partsAt(burnVerdict({ ...OK, scorch: { drop: 0.05, n: BURN_MIN_PX - 1 } }, LIM), "partial", "b")).toEqual(["b"]);
     const cold = burnVerdict({ ...OK, ember: { ...EMBER_OK, warmth: 0 } }, LIM);
     expect(cold.status).toBe("fail");
-    expect(cold.line).toMatch(/\(c\) FAIL.*warm/);
+    expect(partText(cold, "c", "fail")).toMatch(/.*warm/);
     const wide = burnVerdict({ ...OK, ember: { ...EMBER_OK, diff: 0.05 } }, LIM);
     expect(wide.status).toBe("fail");
-    expect(wide.line).toMatch(/\(c\) FAIL.*beyond/);
+    expect(partText(wide, "c", "fail")).toMatch(/.*beyond/);
     const stepped = burnVerdict({ ...OK, ember: { ...EMBER_OK, fade: 0.9 } }, LIM);
-    expect(stepped.line).toMatch(/\(c\) FAIL: the light the ember adds does not fade/);
+    expect(partText(stepped, "c", "fail")).toMatch(/^the light the ember adds does not fade/);
     expect(stepped.measured["burn.ember.fade"]).toBe(0.9);
-    expect(burnVerdict({ ...OK, ember: { ...EMBER_OK, inner: 0, fade: null } }, LIM).line).toMatch(/\(c\) FAIL.*adds no light near the front/);
-    expect(burnVerdict({ ...OK, ember: { ...EMBER_OK, outerN: BURN_MIN_PX - 1 } }, LIM).line).toMatch(/\(c\) PARTIAL/);
+    expect(partText(burnVerdict({ ...OK, ember: { ...EMBER_OK, inner: 0, fade: null } }, LIM), "c", "fail")).toMatch(/.*adds no light near the front/);
+    expect(partsAt(burnVerdict({ ...OK, ember: { ...EMBER_OK, outerN: BURN_MIN_PX - 1 } }, LIM), "partial", "c")).toEqual(["c"]);
     const empty = burnVerdict({ ...OK, ember: { ...EMBER_OK, beyond: 0 } }, LIM);
     expect(empty.status).toBe("partial");
-    expect(empty.line).toMatch(/\(c\) PARTIAL/);
-    expect(burnVerdict({ ...OK, ember: { why: "no ember light on the page" } }, LIM).line).toMatch(/\(c\) PARTIAL: no ember light/);
+    expect(partsAt(empty, "partial", "c")).toEqual(["c"]);
+    expect(partText(burnVerdict({ ...OK, ember: { why: "no ember light on the page" } }, LIM), "c", "partial")).toMatch(/^no ember light/);
     // A fail outranks a partial.
     expect(burnVerdict({ ...OK, scorch: { drop: 0, n: 5000 }, ember: { ...EMBER_OK, beyond: 0 } }, LIM).status).toBe("fail");
   });

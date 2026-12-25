@@ -1,0 +1,10 @@
+{
+  "id": "bounce-card-test",
+  "reference": { "shelfKey": "none", "title": "A ribbed card held tipped back over a lit desk, up at +z, under a key with a bounce (the bounce law's second page; copies test/pages/bounce's ribs, key and tokens)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["bounce"],
+  "alive": { "rests": "a card held still" },
+  "beats": ["Opens on a ribbed card held tipped back over a sand desk, lit from above by a warm key, the ribs' undersides warmed by the light the desk returns"]
+}

@@ -30,7 +30,7 @@ import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } fr
 import { checkScheme, E_NOT_READ } from "../../src/checks/relight.ts";
 import { meanAbsDiff, meanOklab, oklabDistance, srgbToOklab } from "../../src/checks/image.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
-import { threshold } from "../../src/checks/threshold.ts";
+import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 import { linearToOklab, type Ramp } from "../../src/engine/palette.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -170,7 +170,7 @@ describe("foil", () => {
 
 const SCHEMES = ["light", "dark"] as const;
 const CASES = SCHEMES.flatMap((scheme) => [1, 2, 3].map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
-const th = (n: string) => threshold(n, null);
+const th = (n: ThresholdName) => threshold(n, null);
 
 /** The iridescence law alone on a page in one scheme at one seed: its line, status and measured keys. */
 async function iridescenceLaw(rel: string, scheme: "light" | "dark", seed: number) {

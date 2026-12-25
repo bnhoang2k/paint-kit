@@ -12,14 +12,14 @@ afterAll(async () => {
 });
 
 describe("07-light-stamp", () => {
-  // Nine checks at three seeds in a software-WebGL browser: minutes, not seconds. One test per seed and check group
+  // The checks at three seeds in a software-WebGL browser: minutes, not seconds. One test per seed and check group
   // (bars 03 and 06's split), so each stays under the 120 s every page test must keep. The checks do not read each
   // other, so the three tests of a seed together assert what one gate at that seed asserts: every check that applies
   // passes.
   const GROUPS: [string, (n: string) => boolean][] = [
     ["relight", (n) => n === "relight"],
     ["detail", (n) => n === "detail"],
-    ["the other seven checks", (n) => n !== "relight" && n !== "detail"],
+    ["the other checks", (n) => n !== "relight" && n !== "detail"],
   ];
   for (const seed of [1, 2, 3])
     for (const [label, pick] of GROUPS)

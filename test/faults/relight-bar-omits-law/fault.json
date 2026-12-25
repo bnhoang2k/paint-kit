@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/cloth.html",
+  "switch": "spec-fixed-light",
+  "why": "The cloth-spec-frozen page (engine fault 'spec-fixed-light': the key's highlight does not follow the key) with a bar.json that lists only relief. Its denim and sheen declare highlight, so the relight check must test highlight and fail it, whatever bar.json leaves out (test/pages/custom-material.test.ts). Before the owner's ruling of 2026-11-25 (\"Test everyone\") the check tested bar.json's laws only and passed this page."
+}

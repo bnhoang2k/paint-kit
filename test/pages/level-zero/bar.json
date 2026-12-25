@@ -1,0 +1,11 @@
+{
+  "id": "level-zero-test",
+  "reference": { "shelfKey": "none", "title": "A paper sheet with a key at level 0 and a lit lamp (level-zero test; copies the views page's lamp)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1],
+  "laws": ["relief", "falloff"],
+  "alive": { "rests": "a printed sheet holds still" },
+  "beats": ["Opens with a key at level 0 and a lamp under the page; ?key=0.5 turns the key on"],
+  "views": [{ "name": "lit", "query": "key=0.5", "laws": ["relief"] }]
+}

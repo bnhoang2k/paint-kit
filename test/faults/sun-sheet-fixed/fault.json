@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/sun",
+  "switch": "sun-sheet-fixed",
+  "why": "The sun's light on the sheet (its diffuse, highlight, shadow march and bounce) reads a baked direction, the declared one (lights/sun.ts sunHead under PK_FAULT_SUN_SHEET_FIXED), while the disc and glow still move with the light. The relief law, which reads only the sheet's pixels under a perspective camera, should fail on it (test/pages/sun/sun.test.ts)."
+}

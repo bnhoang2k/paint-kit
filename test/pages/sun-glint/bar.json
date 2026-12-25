@@ -1,0 +1,10 @@
+{
+  "id": "sun-glint-test",
+  "reference": { "shelfKey": "none", "title": "A grid of domed, glossy sheen discs on a bare page under a sun and an ambient light, through the ortho camera: test/pages/islands.html with its key as a sun (the highlight law on lights.sun, Task 25 row (e)). This page tests the engine and its laws, not a look. Relief fails here by design (notes.md)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1],
+  "laws": ["highlight"],
+  "alive": { "rests": "still discs under a still sun hold still" },
+  "beats": ["Opens on a grid of fifteen small glossy discs on a pale bare page, each lit from the upper left with a glint on its upper-left shoulder"]
+}

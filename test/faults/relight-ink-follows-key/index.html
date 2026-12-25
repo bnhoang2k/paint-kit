@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit fault: ink follows the key</title>
+<!-- PLANTED FAULT (relight-ink-follows-key). The highlight law leaves printed ink out (the owner's ruling,
+     2026-11-25); this page proves ink that moves with the key cannot carry a painted-on highlight past it.
+     One wide dome (slot 0) in a lacquer the page writes itself: real gloss that moves with the key (spec GLOSS, rough 0.5), and a
+     spot painted into its colour at a fixed place (the accent, mixed in by SPOT at its centre, its normal flat), the dome's brightest
+     part apart from ink, which never moves. A disc of printed ink sits on the dome and the page moves it with the
+     key: a shape field writes the ink, its centre read from the key's direction at every draw, and the page redraws
+     the sheet after each setLight or moveLight. In the dark scheme the ink token is the lightest colour, so the disc
+     is the dome's brightest part and moves with the light. Relight must fail by the brightest-1% shift
+     (test/pages/custom-material.test.ts); with ink counted, the disc moves the brightest 1% and the spot passes.
+     Lights: a key from the upper left (light 0) and ambient. -->
+<style>
+  :root {
+    --ground: oklch(0.95 0.015 85);
+    --ink: oklch(0.22 0.03 260);
+    --accent: oklch(0.45 0.03 240);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.2 0.02 255);
+      --ink: oklch(0.93 0.02 85);
+      --accent: oklch(0.55 0.04 240);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, lights, fromPage } from "paint-kit";
+
+  const KEY = [-0.45, 0.55, 0.7];
+  // The painted spot's mix toward the accent at its centre, and its place and radius in q (short-side units, y up).
+  const SPOT = Number(new URLSearchParams(location.search).get("spot") ?? 1);
+  const SPOT_AT = [0.25, -0.15];
+  // The lacquer's real gloss: dim and wide, so the painted spot outshines its peak.
+  const GLOSS = Number(new URLSearchParams(location.search).get("gloss") ?? 0.05);
+
+  // The dome: a spherical cap over most of the frame, radius 0.48, 0.04 high.
+  const dome = fields.shape({
+    writes: ["height", "coverage", "slot"],
+    glsl: /* glsl */ `
+vec4 field(vec2 uv, vec2 q) {
+  float r = length(q) / 0.48;
+  float aa = 1.0 / min(uRes.x, uRes.y);
+  float cov = 1.0 - smoothstep(-aa, aa, length(q) - 0.48);
+  if (cov <= 0.0) return vec4(0.0, 0.0, 0.0, -1.0);
+  return vec4(0.04 * (1.0 - min(r * r, 1.0)), cov, 0.0, 0.0);
+}
+`,
+  });
+
+  // The ink disc: radius 0.06, its centre 0.25 short-side units from the dome's middle along the key's screen
+  // direction (x right, y up). The getter reads the key as drawn now, so the disc follows every move.
+  const keyDir = () => window.__paint?.lights()[0]?.props.dir ?? KEY;
+  const inkShape = fields.shape({
+    writes: ["ink"],
+    uniforms: {
+      get uInkAt() {
+        const d = keyDir();
+        const l = Math.hypot(d[0], d[1]) || 1;
+        return [(0.25 * d[0]) / l, (0.25 * d[1]) / l];
+      },
+    },
+    glsl: /* glsl */ `
+uniform vec2 uInkAt; // not-colour: the disc's centre in q
+vec4 field(vec2 uv, vec2 q) {
+  return vec4(0.0, 1.0, 1.0 - smoothstep(0.058, 0.062, length(q - uInkAt)), -1.0);
+}
+`,
+  });
+  let invalidate = null;
+  const inkField = { ...inkShape, init(gl, ctx) { invalidate = ctx.invalidate; return inkShape.init(gl, ctx); } };
+
+  const lacquer = {
+    id: "lacquer",
+    laws: ["highlight"],
+    uniforms: { spot: SPOT, spotAt: SPOT_AT, gloss: GLOSS },
+    glsl: /* glsl */ `
+uniform float u_$_spot, u_$_gloss;
+uniform vec2 u_$_spotAt; // not-colour: the painted spot's centre in q
+MatOut mat_$(Surf s) {
+  MatOut m = matBase(s);
+  float k = u_$_spot * (1.0 - smoothstep(0.05, 0.08, length(s.q - u_$_spotAt)));
+  m.albedo = mixOklab(m.albedo, ramp(0.5), clamp(k, 0.0, 1.0));
+  // The spot is painted flat: it ignores the dome's slope, so no part of it catches more light as the key moves.
+  m.n = normalize(mix(s.n, vec3(0.0, 0.0, 1.0), clamp(k, 0.0, 1.0))); // not-colour: a normal vector
+  m.spec = u_$_gloss;
+  m.rough = 0.5;
+  return printInk(m, s, 0.0, s.dir);
+}
+`,
+  };
+
+  paint(document.querySelector("canvas"), {
+    seed: 1,
+    detail: 0.6,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [dome, inkField],
+    materials: [lacquer],
+    lights: [lights.key({ dir: KEY, level: 0.6 }), lights.ambient(0.3)],
+  });
+  // Redraw the sheet after the checks move a light, so the disc is drawn where the key now is.
+  for (const name of ["setLight", "moveLight"]) {
+    const f = window.__paint[name];
+    window.__paint[name] = (...a) => { f(...a); invalidate?.(); };
+  }
+</script>
+</body>
+</html>

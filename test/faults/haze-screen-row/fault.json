@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/haze",
+  "switch": "haze-screen-row",
+  "why": "The haze reads the share kept from the pixel's screen row, not its distance (glsl/air.ts pkHazeKeep under PK_FAULT_HAZE_SCREEN_ROW), so it stays with the screen when the camera tips and its fit against the row holds. The haze law's (c) must fail on its row half; (a) fails too (test/pages/haze/haze.test.ts)."
+}

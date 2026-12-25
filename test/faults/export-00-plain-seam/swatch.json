@@ -1,0 +1,38 @@
+{
+  "id": "export-00-plain-seam",
+  "name": "plain",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (seam): a copy of swatches/00-plain whose field uses the kit's plain fbm in place of pkTileFbm and keeps tiles: true, so the pictures do not repeat and exportMaps does not refuse; the export check's seam measure must fail it at every seed."
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 640,
+    "height": 640
+  },
+  "tile": {
+    "metres": 0.5,
+    "repeat": true
+  },
+  "beats": [
+    "A square of plain matte surface with soft bumpy relief, lit from one side, that repeats with no seam"
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/halo",
+  "switch": "halo-fixed",
+  "why": "The halo is drawn round the declared bulb (src/engine/lights/lamp.ts halo_$ under PK_FAULT_HALO_FIXED), so it stays behind when the lamp moves. The halo law's (a) should fail on it (test/pages/halo/halo.test.ts)."
+}

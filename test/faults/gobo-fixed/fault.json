@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/gobo",
+  "switch": "gobo-fixed",
+  "why": "The pattern is read at the sheet point itself (glsl/gobo.ts pkGobo under PK_FAULT_GOBO_FIXED), so it stays where the declared direction puts it and does not slide when the key moves. The gobo law's (a) should fail on it (test/pages/gobo/gobo.test.ts)."
+}

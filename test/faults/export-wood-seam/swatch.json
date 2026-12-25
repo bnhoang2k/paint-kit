@@ -1,0 +1,39 @@
+{
+  "id": "export-wood-seam",
+  "name": "wood",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (seam): a copy of swatches/wood where the blotch and the streak use the kit's plain fbm and snoise in place of pkTileFbm and pkTileNoise and the field keeps tiles: true, so the colour picture does not repeat and exportMaps does not refuse; the export check must fail it at every seed."
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 640,
+    "height": 640
+  },
+  "tile": {
+    "metres": 0.6,
+    "repeat": true,
+    "detailScaleMm": 0.29
+  },
+  "beats": [
+    "A square of oak desk top, two flat-sawn boards whose rings rise in cathedral arches with pore dashes in the earlywood, lit from one side, that repeats with no seam"
+  ]
+}

@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit live image</title>
+<!-- A field's live GPU image (Phase 4 Task 35, Field.shade.live). The field is a formula field (fields.shape): a grid
+     of low domes over the whole sheet, all slot 0. Its init also makes a 4 x 4 RGBA8 texture it owns, and its shade
+     chunk hands that texture to the shade pass as `uLive` through `live()` on every draw. The page's own material
+     reads the live image on the left half of the sheet and its own `textures` picture (`pic`, every texel's red
+     channel 255, or 0 under `?pic=0`; `?live=v` starts the live image at v, default 0) on the right half: each red value is a ramp position, mix(uGround, uInk, red), so no colour is
+     written here. `window.setLive(v)` makes a new texture (the field frees the old one after the next draw), writes
+     every texel's red as round(v * 255) with texSubImage2D, and hands it out under the same key: no recompile.
+     test/pages/live-image/live-image.test.ts reads it. Lights: a key and ambient; the test compares one pixel with itself, so the domes' shading cancels. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.35 0.08 250);
+    --accent: oklch(0.7 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.85 0.06 250);
+      --accent: oklch(0.6 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, lights, fromPage } from "paint-kit";
+  const q = new URLSearchParams(location.search);
+
+  // 4 x 4 texels, red = round(v * 255); green, blue and alpha unused (alpha 255).
+  const SIZE = 4;
+  const texels = (v) => {
+    const d = new Uint8Array(SIZE * SIZE * 4);
+    for (let i = 0; i < SIZE * SIZE; i++) { d[4 * i] = Math.round(v * 255); d[4 * i + 3] = 255; }
+    return d;
+  };
+
+  const domes = fields.shape({
+    writes: ["height", "coverage", "slot"],
+    uniforms: { uPitch: 0.2, uDome: 0.01 },
+    glsl: /* glsl */ `
+uniform float uPitch, uDome;
+vec4 field(vec2 uv, vec2 q) {
+  vec2 local = mod(q, uPitch) - 0.5 * uPitch;
+  float r = length(local) / (0.5 * uPitch);
+  return vec4(uDome * (1.0 - min(r * r, 1.0)), 1.0, 0.0, 0.0);
+}
+`,
+  });
+
+  let gl = null;
+  let tex = null;
+  const old = [];
+  const make = (v) => {
+    const t = gl.createTexture();
+    const prev = gl.getParameter(gl.TEXTURE_BINDING_2D);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, SIZE, SIZE);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, SIZE, SIZE, gl.RGBA, gl.UNSIGNED_BYTE, texels(v));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.bindTexture(gl.TEXTURE_2D, prev);
+    return t;
+  };
+  const liveField = {
+    ...domes,
+    init(g, ctx) {
+      gl = g;
+      tex = make(Number(q.get("live") ?? 0));
+      return domes.init(g, ctx);
+    },
+    shade: {
+      glsl: "uniform sampler2D uLive;\n",
+      uniforms: {},
+      live: () => {
+        // The field frees textures it replaced once a draw has bound the new one.
+        while (old.length) gl.deleteTexture(old.pop());
+        return { uLive: { tex } };
+      },
+    },
+  };
+  window.setLive = (v) => {
+    old.push(tex);
+    tex = make(v);
+  };
+
+  const pic = new ImageData(new Uint8ClampedArray(texels(Number(q.get("pic") ?? 1))), SIZE, SIZE);
+  const split = {
+    id: "split",
+    laws: ["relief"],
+    uniforms: {},
+    textures: { pic },
+    glsl: /* glsl */ `
+uniform sampler2D u_$_pic;
+MatOut mat_$(Surf s) {
+  MatOut m = matBase(s);
+  float t = s.uv.x < 0.5 ? texture(uLive, s.uv).r : texture(u_$_pic, s.uv).r;
+  m.albedo = mix(uGround, uInk, t);
+  m.spec = 0.0;
+  return m;
+}
+`,
+  };
+
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    detail: 0.5,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [liveField],
+    materials: [split],
+    lights: [lights.key({ dir: [-0.45, 0.55, 0.7], level: 0.5 }), lights.ambient(0.5)],
+  });
+</script>
+</body>
+</html>

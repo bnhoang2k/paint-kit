@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/gobo",
+  "switch": "fill-gobo-shadowed",
+  "why": "The key's gobo multiplies the sky's fill too (the share the gobo passes, set when the key sums its light, scales the sky's diffuse), so the window's bars and the wall round it are lit by nothing. The fill law's (a) should fail on it (test/pages/gobo/gobo.test.ts)."
+}

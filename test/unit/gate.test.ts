@@ -1,10 +1,11 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { combineSeeds, gate, resolveTarget, runAll, runEntry } from "../../src/checks/gate.ts";
-import type { BarConfig } from "../../src/bar.ts";
+import { CHECKS, UsageError, combineSeeds, gate, pickChecks, resolveTarget, runAll, runEntry } from "../../src/checks/gate.ts";
+import { loadBar, type BarConfig } from "../../src/bar.ts";
 import type { CheckEntry, CheckOpts, CheckResult, Target } from "../../src/checks/types.ts";
 import { REPO_ROOT } from "../../src/checks/root.ts";
+import { makeCheck } from "../../src/checks/relight.ts";
 import { checkInkSource } from "../../src/engine/hook.ts";
 
 const dir = path.join(REPO_ROOT, "out", "unit-gate-bar");
@@ -92,12 +93,14 @@ describe("the gate at every bar seed (check-fix (g))", () => {
     expect(one).toEqual([4]);
   });
 
-  it("is partial when a seed throws or is partial and none fails; a fail outranks it", async () => {
+  it("is crashed when a seed throws and none fails; a crash outranks a partial and a fail outranks both", async () => {
     let n = 0;
     const throws: CheckEntry = { name: "law", run: async () => (++n === 2 ? Promise.reject(new Error("boom\nstack")) : res("pass", n)), control: { skip: "x" } };
     const r = await runEntry(throws, target([1, 2, 3]), {});
-    expect(r.status).toBe("partial");
-    expect(r.line).toBe("law: partial at seed 2 of 1, 2, 3; at seed 2: could not run: boom");
+    expect(r.status).toBe("crashed");
+    expect(combineSeeds("law", [{ seed: 1, result: res("partial", 1) }, { seed: 2, result: res("crashed", 2) }]).status).toBe("crashed");
+    expect(combineSeeds("law", [{ seed: 1, result: res("crashed", 1) }, { seed: 2, result: res("fail", 2) }]).status).toBe("fail");
+    expect(r.line).toBe("law: crashed at seed 2 of 1, 2, 3; at seed 2: could not run: boom");
     const mixed = combineSeeds("law", [{ seed: 1, result: res("partial", 1) }, { seed: 2, result: res("fail", 2) }]);
     expect(mixed.status).toBe("fail");
     expect(mixed.line).toBe("law: fails at seed 2 of 1, 2; at seed 2: fail 2");
@@ -126,7 +129,7 @@ describe("gate() runs each entry per seed through runEntry (check-fix (g), m3)",
     };
     // baseUrl given, so gate() starts no server; the fake opens nothing. Calling c.run(t, opts) in place of
     // runEntry would run once with no seed, and this test would fail.
-    const r = await gate(seedDir, { baseUrl: "http://unused" }, [fake]);
+    const r = await gate(seedDir, { baseUrl: "http://unused" }, [fake], async () => "parts: fake");
     expect(seen).toEqual([1, 2, 3]);
     expect(r.results[0]!.line).toBe("law: fails at seed 3 of 1, 2, 3; at seed 3: 3");
     expect(r.verdict).toBe("failed: 1");
@@ -168,9 +171,9 @@ describe("applicability from the registry (check-fix (f))", () => {
     expect(ran).toEqual(["control"]);
   });
 
-  it("is partial, never a silent skip, when applies throws", async () => {
+  it("is crashed, never a silent skip, when applies throws", async () => {
     const r = await runEntry(entry(async () => Promise.reject(new Error("page died\nstack"))), t(), {});
-    expect(r.status).toBe("partial");
+    expect(r.status).toBe("crashed");
     expect(r.line).toBe("tc: could not tell whether it applies: page died");
   });
 });
@@ -180,5 +183,164 @@ describe("setInk's ink source (check-fix (f) fix round 2)", () => {
     expect(checkInkSource("text")).toBe("text");
     expect(checkInkSource("picture")).toBe("picture");
     for (const bad of ["Text", "pictures", "", null, 1]) expect(() => checkInkSource(bad), String(bad)).toThrow(/unknown ink source/);
+  });
+});
+
+// A 3-seed gate run took about 160 s, over the 150 s an agent's shell allows, so a blind page wrote its own wrapper
+// to run a part. The gate takes the part itself (`--checks`, `--seeds`) and says what a part left out.
+describe("gate() runs a part: only the picked checks and seeds", () => {
+  const partDir = path.join(REPO_ROOT, "out", "unit-gate-part");
+  afterAll(() => rmSync(partDir, { recursive: true, force: true }));
+  const fake = (name: string, ran: string[]): CheckEntry => ({
+    name,
+    run: async (_t, o) => (ran.push(`${name}@${o.seed}`), { name, status: "pass", line: `${name}: ok`, measured: {} }),
+    control: { skip: "x" },
+  });
+
+  it("picks checks by name in the registry's order, and refuses a name that is not a check", () => {
+    expect(pickChecks(["relight", "render"]).map((c) => c.name)).toEqual(["render", "relight"]);
+    expect(() => pickChecks(["relight", "glow"])).toThrow(UsageError);
+    expect(() => pickChecks(["relight", "glow"])).toThrow(/glow is not a check; the checks are render, palette/);
+    expect(() => pickChecks([])).toThrow(/names no check/);
+    expect(pickChecks(CHECKS.map((c) => c.name))).toHaveLength(CHECKS.length);
+  });
+
+  it("runs only the picked checks at the picked seeds and names the part; a whole run names none", async () => {
+    mkdirSync(partDir, { recursive: true });
+    writeFileSync(path.join(partDir, "index.html"), "<!doctype html>");
+    writeFileSync(
+      path.join(partDir, "bar.json"),
+      JSON.stringify({ id: "unit", reference: { shelfKey: "k", title: "t" }, palette: { ground: "--ground", ink: "--ink", accents: [] }, detail: 0.5, seeds: [1, 2, 3], laws: ["relief"], alive: { rests: "still" }, beats: [] }),
+    );
+    const ran: string[] = [];
+    const checks = [fake("a", ran), fake("b", ran), fake("c", ran)];
+    const part = await gate(partDir, { baseUrl: "http://unused", checks: ["c", "a"], seeds: [2] }, checks, async () => "parts: fake");
+    expect(ran).toEqual(["a@2", "c@2"]);
+    expect(part.results.map((r) => r.name)).toEqual(["a", "c"]);
+    expect(part.verdict).toBe("passed");
+    expect(part.subset).toBe("a, c (2 of 3 checks) at seed 2 of seeds 1, 2, 3");
+    expect((await gate(partDir, { baseUrl: "http://unused", seeds: [1, 3] }, checks, async () => "parts: fake")).subset).toBe("at seeds 1, 3 of seeds 1, 2, 3");
+    ran.length = 0;
+    const whole = await gate(partDir, { baseUrl: "http://unused" }, checks, async () => "parts: fake");
+    expect(ran).toHaveLength(9);
+    expect(whole.subset).toBeNull();
+    await expect(gate(partDir, { baseUrl: "http://unused", checks: ["d"] }, checks, async () => "parts: fake")).rejects.toThrow(/d is not a check; the checks are a, b, c/);
+  });
+});
+
+// Views (Phase 4 Task 3): a view is a named page query with its own laws. A per-view check runs once per view per seed.
+describe("views: per-view checks run once per view", () => {
+  const viewsDir = path.join(REPO_ROOT, "out", "unit-gate-views");
+  afterAll(() => rmSync(viewsDir, { recursive: true, force: true }));
+  const views = [{ name: "day", query: "mode=day", laws: ["relief" as const] }];
+  const bar = { id: "unit", seeds: [1, 2], laws: ["falloff"], views } as unknown as BarConfig;
+  const target = (): Target => ({ url: "http://x/p.html?m=n", bar, control: false });
+  const seen: string[] = [];
+  const entry = (name: string, perView: boolean, failIn: string[] = []): CheckEntry => ({
+    name,
+    ...(perView ? { perView: true as const } : {}),
+    run: async (t, o) => {
+      const v = t.view?.name ?? "default";
+      seen.push(`${name}:${v}@${o.seed}:${t.url}:${(t.view?.laws ?? t.bar?.laws)?.join("+")}`);
+      return { name, status: failIn.includes(v) ? "fail" : "pass", line: `${name}: ${v} ${failIn.includes(v) ? "bad" : "ok"}`, measured: { m: v === "day" ? 2 : 1 } };
+    },
+    control: { skip: "x" },
+  });
+
+  it("runs a per-view check views.length + 1 times per seed, with each view's url and laws, and another check once", async () => {
+    seen.length = 0;
+    await runEntry(entry("relight", true), target(), {});
+    expect(seen).toEqual([
+      "relight:default@1:http://x/p.html?m=n:falloff",
+      "relight:day@1:http://x/p.html?mode=day:relief",
+      "relight:default@2:http://x/p.html?m=n:falloff",
+      "relight:day@2:http://x/p.html?mode=day:relief",
+    ]);
+    seen.length = 0;
+    await runEntry(entry("render", false), target(), {});
+    expect(seen).toEqual(["render:default@1:http://x/p.html?m=n:falloff", "render:default@2:http://x/p.html?m=n:falloff"]);
+  });
+
+  it("fails the check when the day view fails, names the view first in the line, and suffixes its measured keys", async () => {
+    const r = await runEntry(entry("relight", true, ["day"]), target(), {});
+    expect(r.status).toBe("fail");
+    expect(r.line.startsWith("relight[day]: ")).toBe(true);
+    expect(r.measured).toMatchObject({ m: 1, "m@1": 1, "m@2": 1, "m@1@day": 2, "m@2@day": 2 });
+  });
+
+  it("a view run alone is named and keyed, the non-per-view checks do not run, and an unknown view is a UsageError", async () => {
+    seen.length = 0;
+    const r = await runEntry(entry("relight", true), target(), { views: ["day"] });
+    expect(seen.map((s) => s.split(":")[1])).toEqual(["day@1", "day@2"]);
+    expect(r.line.startsWith("relight[day]: ")).toBe(true);
+    seen.length = 0;
+    const other = await runEntry(entry("render", false), target(), { views: ["day"] });
+    expect(seen).toEqual([]);
+    expect(other.status).toBe("skip");
+    await expect(runEntry(entry("relight", true), target(), { views: ["night"] })).rejects.toThrow(UsageError);
+  });
+
+  it("gate() names a narrowed run in subset and refuses an unknown view, scheme or law", async () => {
+    mkdirSync(viewsDir, { recursive: true });
+    writeFileSync(path.join(viewsDir, "index.html"), "<!doctype html>");
+    writeFileSync(
+      path.join(viewsDir, "bar.json"),
+      JSON.stringify({ id: "unit", reference: { shelfKey: "k", title: "t" }, palette: { ground: "--ground", ink: "--ink", accents: [] }, detail: 0.5, seeds: [1], laws: ["falloff"], alive: { rests: "still" }, beats: [], views }),
+    );
+    const run = (o: object) => gate(viewsDir, { baseUrl: "http://unused", ...o }, [entry("relight", true)], async () => "parts: fake");
+    expect((await run({ views: ["day"] })).subset).toBe("view day of default, day");
+    expect((await run({ laws: ["relief"] })).subset).toBe("laws relief of the page's declared laws");
+    expect((await run({ schemes: ["light"] })).subset).toBe("scheme light of light, dark");
+    expect((await run({})).subset).toBeNull();
+    await expect(run({ views: ["night"] })).rejects.toThrow(UsageError);
+    await expect(run({ views: ["night"] })).rejects.toThrow(/night is not a view; the views are default, day/);
+    await expect(run({ schemes: ["sepia"] })).rejects.toThrow(UsageError);
+    await expect(run({ laws: ["glow"] })).rejects.toThrow(UsageError);
+  });
+
+  it("hands relight's scheme runner the narrowed laws as `only` and only the narrowed schemes", async () => {
+    const calls: { scheme: string; only: readonly string[] | undefined }[] = [];
+    const fake = makeCheck(async (_t, _o, scheme, only) => (calls.push({ scheme, only }), { scheme, status: "pass", line: "ok", measured: {} }));
+    await fake(target(), { laws: ["relief"], schemes: ["light"] });
+    expect(calls).toEqual([{ scheme: "light", only: ["relief"] }]);
+    calls.length = 0;
+    await fake(target(), {});
+    expect(calls).toEqual([{ scheme: "light", only: undefined }, { scheme: "dark", only: undefined }]);
+  });
+});
+
+// Task 40 (spec 39): `kitOnly` in bar.json, and the tenth check, `parts`, which only a kit-only bar runs.
+describe("kitOnly and the parts check", () => {
+  const kitDir = path.join(REPO_ROOT, "out", "unit-gate-kit-only");
+  afterAll(() => rmSync(kitDir, { recursive: true, force: true }));
+  const bar = { id: "unit", reference: { shelfKey: "k", title: "t" }, palette: { ground: "--ground", ink: "--ink", accents: [] }, detail: 0.5, seeds: [1], laws: ["relief"], alive: { rests: "still" }, beats: [] };
+  const write = (extra: Record<string, unknown>) => {
+    mkdirSync(kitDir, { recursive: true });
+    writeFileSync(path.join(kitDir, "bar.json"), JSON.stringify({ ...bar, ...extra }));
+    return kitDir;
+  };
+
+  it("loadBar takes kitOnly true or false, and rejects anything else with the field's name", () => {
+    expect(loadBar(write({ kitOnly: true })).kitOnly).toBe(true);
+    expect(loadBar(write({ kitOnly: false })).kitOnly).toBe(false);
+    expect(loadBar(write({})).kitOnly).toBeUndefined();
+    expect(() => loadBar(write({ kitOnly: "yes" }))).toThrow(/bar\.json: kitOnly must be true or false/);
+    expect(() => loadBar(write({ kitOnly: 1 }))).toThrow(/kitOnly/);
+  });
+
+  it("CHECKS has eleven entries, export last (Phase 5 Task 6)", () => {
+    expect(CHECKS.map((c) => c.name)).toEqual(["render", "palette", "banding-grain", "still", "hygiene", "relight", "detail", "text-contrast", "flash", "parts", "export"]);
+  });
+
+  it("parts skips a bar without kitOnly, a bar with it false, and a bare page; a control skips too", async () => {
+    const parts = CHECKS.find((c) => c.name === "parts")!;
+    const t = (b: Partial<BarConfig> | null, control = false): Target => ({ url: "http://x/p.html", bar: b === null ? null : ({ ...bar, ...b } as unknown as BarConfig), control });
+    for (const target of [t({}), t({ kitOnly: false }), t(null)]) {
+      expect(await parts.applies!(target, {})).toEqual({ skip: "the bar does not set kitOnly" });
+    }
+    expect(await parts.applies!(t({ kitOnly: true }), {})).toBe(true);
+    expect(parts.control).toEqual({ skip: expect.any(String) });
+    const r = await runEntry(parts, t({}), {});
+    expect(r).toEqual({ name: "parts", status: "skip", line: "parts: the bar does not set kitOnly", measured: {} });
   });
 });

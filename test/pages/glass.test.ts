@@ -8,8 +8,9 @@ import { CHECKS, resolveTarget, runEntry } from "../../src/checks/gate.ts";
 import { closeBrowsers } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { TILE_WHITE } from "../../src/checks/relight.ts";
-import { threshold } from "../../src/checks/threshold.ts";
+import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 import { expectMudFault } from "./mud-fault.ts";
+import { lawLine, lawStatus } from "../verdict.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 let server: { url: string; close(): Promise<void> };
@@ -26,7 +27,7 @@ afterAll(async () => {
 // Task 2e: each test below reads one seed (`resolveTarget(..., { seeds: [n] })`) or one group of checks, so it runs
 // alone in under 120 s. With one seed the measured keys carry no `@<seed>` suffix.
 const SEEDS = [1, 2, 3];
-const th = (n: string) => threshold(n, null);
+const th = (n: ThresholdName) => threshold(n, null);
 
 // Task 2e: one gate on glass.html or a glass fault runs every check (detail alone about 80 s under load), over the page
 // suite's 120 s, so each page is read in three groups of checks, each its own test: relight, detail, and the rest.
@@ -51,7 +52,7 @@ function onlyTransmitFails(title: string, rel: string, relight: (r: Awaited<Retu
   it(`${title} (relight)`, async () => {
     const r = pickOf(await groupAt(rel, "relight"), "relight");
     expect(r.status).toBe("fail");
-    expect(r.line).toMatch(/transmit FAIL/);
+    expect(lawStatus(r, "transmit"), r.line).toBe("fail");
     relight(r);
   });
   it(`${title} (detail)`, async () => {
@@ -72,7 +73,7 @@ describe("backlit glass", () => {
   it("glass page passes every check: lit mainly from behind, the glow moves with the light, the ground stays unlit (relight)", async () => {
     const [r] = await groupAt("test/pages/glass.html", "relight");
     expect(r!.status).toBe("pass");
-    expect(r!.line).toMatch(/transmit pass/);
+    expect(lawStatus(r!, "transmit"), r!.line).toBe("pass");
     const m = r!.measured;
     expect(m["transmit.share.light"]).toBeGreaterThanOrEqual(th("relight.transmitShare"));
     expect(m["transmit.overlap.light"]).toBeLessThan(th("relight.transmitOverlap"));
@@ -97,17 +98,20 @@ describe("backlit glass", () => {
   });
 
   onlyTransmitFails("glass lit from the front only fails transmit: the light behind gives none of its light", "test/faults/glass-front-lit/index.html", (r) => {
-    expect(r.line).toMatch(/transmit FAIL \([^)]*the light behind gives/);
+    expect(lawStatus(r, "transmit"), r.line).toBe("fail");
+    expect(lawLine(r, "transmit")).toMatch(/[^)]*the light behind gives/);
     expect(r.measured["transmit.share.light"]).toBeLessThan(th("relight.transmitShare"));
   });
 
   onlyTransmitFails("a backlight that ignores where it is put fails transmit: the glowing pixels stay put", "test/faults/glass-glow-static/index.html", (r) => {
-    expect(r.line).toMatch(/transmit FAIL \([^)]*the same glass pixels glow/);
+    expect(lawStatus(r, "transmit"), r.line).toBe("fail");
+    expect(lawLine(r, "transmit")).toMatch(/[^)]*the same glass pixels glow/);
     expect(r.measured["transmit.overlap.light"]).toBeGreaterThanOrEqual(th("relight.transmitOverlap"));
   });
 
   onlyTransmitFails("a backlight that spills past the glass fails transmit: the ground between the tiles lights up", "test/faults/glass-spill/index.html", (r) => {
-    expect(r.line).toMatch(/transmit FAIL \([^)]*outside the glass/);
+    expect(lawStatus(r, "transmit"), r.line).toBe("fail");
+    expect(lawLine(r, "transmit")).toMatch(/[^)]*outside the glass/);
     expect(r.measured["transmit.outside.light"]).toBeGreaterThan(th("relight.ambientBand"));
   });
 
@@ -116,18 +120,21 @@ describe("backlit glass", () => {
   // 9f8cf99). glass-spill-small (checks fix round 1) is the reverse: the faulty light is first and small, the honest
   // one second and frame-wide; 2fac119's union of the circles passed it (outside 0.00475).
   onlyTransmitFails("a second light behind that stays put fails transmit, named", "test/faults/glass-glow-static-second/index.html", (r) => {
-    expect(r.line).toMatch(/transmit FAIL \([^)]*the same glass pixels glow with the light behind 1 at both test positions/);
+    expect(lawStatus(r, "transmit"), r.line).toBe("fail");
+    expect(lawLine(r, "transmit")).toMatch(/[^)]*the same glass pixels glow with the light behind 1 at both test positions/);
     expect(r.measured["transmit.overlap.1.light"]).toBeGreaterThanOrEqual(th("relight.transmitOverlap"));
     expect(r.measured["transmit.overlap.0.light"]).toBeLessThan(th("relight.transmitOverlap"));
   });
 
   onlyTransmitFails("a second light behind that spills past the glass fails transmit", "test/faults/glass-spill-second/index.html", (r) => {
-    expect(r.line).toMatch(/transmit FAIL \([^)]*the lights behind change pixels outside the glass/);
+    expect(lawStatus(r, "transmit"), r.line).toBe("fail");
+    expect(lawLine(r, "transmit")).toMatch(/[^)]*the lights behind change pixels outside the glass/);
     expect(r.measured["transmit.outside.light"]).toBeGreaterThan(th("relight.ambientBand"));
   });
 
   onlyTransmitFails("a small first light behind that spills under a frame-wide honest one fails transmit, on its own radius", "test/faults/glass-spill-small/index.html", (r) => {
-    expect(r.line).toMatch(/transmit FAIL \([^)]*the lights behind change pixels outside the glass by [0-9.]+ within light 0's radius/);
+    expect(lawStatus(r, "transmit"), r.line).toBe("fail");
+    expect(lawLine(r, "transmit")).toMatch(/[^)]*the lights behind change pixels outside the glass by [0-9.]+ within light 0's radius/);
     expect(r.measured["transmit.outside.0.light"]).toBeGreaterThan(th("relight.ambientBand"));
     expect(r.measured["transmit.outside.1.light"]).toBeLessThanOrEqual(th("relight.ambientBand"));
   });
@@ -214,6 +221,12 @@ describe("backlit glass, the tiles vary", () => {
   // original row asserted that exactly relight and detail are non-pass; here the plumbing test asserts every other
   // check passes, and the relight and detail tests assert those two fail, with the same reasons.
   const OTHERS = (n: string) => n !== "relight" && n !== "detail";
+  // The two skips these copies may show, each by its exact line: bar 06's copies set no kitOnly, so `parts` skips with
+  // its own reason, and they are not swatches (no swatch.json), so `export` skips with its own. Any other skip
+  // (text-contrast, say), or either of these with another reason, still counts as not passing.
+  const ALLOWED_SKIPS = new Set(["parts: the bar does not set kitOnly", "export: the page is not a swatch (no swatch.json)"]);
+  const notPassing = (rs: { name: string; status: string; line: string }[]) =>
+    rs.filter((c) => c.status !== "pass" && !(c.status === "skip" && ALLOWED_SKIPS.has(c.line) && c.line.startsWith(`${c.name}: `))).map((c) => c.name);
   const checksAt = async (rel: string, seed: number, pick: (name: string) => boolean) => {
     const t = target(rel, seed);
     const results = [];
@@ -237,7 +250,7 @@ describe("backlit glass, the tiles vary", () => {
     const rel = "test/faults/glimmer-flat-bright-drift";
     it(`a flat bright wash that drifts fails relight and detail at seed ${seed}: every other check passes`, async () => {
       const rs = await checksAt(rel, seed, OTHERS);
-      expect(rs.filter((c) => c.status !== "pass").map((c) => c.name)).toEqual([]);
+      expect(notPassing(rs)).toEqual([]);
     });
     it(`a flat bright wash that drifts fails relight at seed ${seed}, by the tiles' variation`, async () => {
       const [r] = await checksAt(rel, seed, (n) => n === "relight");
@@ -302,7 +315,7 @@ describe("backlit glass, the tiles vary", () => {
     const rel = "test/faults/glimmer-no-swell-drift";
     it(`bar 06 with no swell and a drifting wash fails relight and detail at seed ${seed}: every other check passes`, async () => {
       const rs = await checksAt(rel, seed, OTHERS);
-      expect(rs.filter((c) => c.status !== "pass").map((c) => c.name)).toEqual([]);
+      expect(notPassing(rs)).toEqual([]);
     });
     it(`bar 06 with no swell and a drifting wash fails relight at seed ${seed}, by (d1): no tile is blown to white`, async () => {
       const [r] = await checksAt(rel, seed, (n) => n === "relight");

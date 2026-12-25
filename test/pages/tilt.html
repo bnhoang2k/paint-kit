@@ -8,8 +8,9 @@
      leave it inside the viewport. The card is one sheen dome under a fixed key light (no follow), so only the tilt
      can move its highlight. The pointer tips the card by up to 20 degrees (builder: a test value, about a held card's
      turn), eased with bar 01's lamp lag (tau 0.1 s). `?matte`: the same card flat and matte (tone 0.3), so only the
-     tilt's turn of the normal can change its diffuse light (Task 16). tilt.test.ts reads these numbers; change both
-     together. -->
+     tilt's turn of the normal can change its diffuse light (Task 16). `?tilt=none`: the same tilt with `drive: "none"`
+     (only setTilt turns it); `?tilt=off`: no tilt option at all (Phase 4 Task 11: the two draw the same pixels until a
+     setTilt call, the spec's "Identity tilt"). tilt.test.ts reads these numbers; change both together. -->
 <style>
   :root {
     --ground: oklch(0.93 0.02 85);
@@ -36,6 +37,7 @@
   const query = new URLSearchParams(location.search);
   const seed = Number(query.get("seed") ?? 1) || 1;
   const matte = query.has("matte");
+  const drive = query.get("tilt");
   paint(document.querySelector("canvas"), {
     seed,
     palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
@@ -50,7 +52,7 @@
     materials: [matte ? materials.matte({ tone: 0.3 }) : materials.sheen({ roughness: 0.3, anisotropy: 0, tone: 0.3 })],
     lights: [lights.key({ dir: [0.15, 0.2, 1], level: 0.9 }), lights.ambient(0.2)],
     pointer: { ease: easeOfTau(0.1) },
-    tilt: { max: 20, drive: "pointer" },
+    ...(drive === "off" ? {} : { tilt: { max: 20, drive: drive === "none" ? "none" : "pointer" } }),
   });
 </script>
 </body>

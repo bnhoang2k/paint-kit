@@ -2,7 +2,7 @@
 // positions. Each cell is labelled in the image. Cells are screenshots; a small 2D canvas in a blank page composes them.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { resolveTarget, servedRootFor } from "./gate.ts";
+import { pickViews, resolveTarget, servedRootFor, viewTarget } from "./gate.ts";
 import { hasHook, scaledView, viewOf } from "./frames.ts";
 import { openPage } from "./harness.ts";
 import { serveRoot } from "./serve.ts";
@@ -22,13 +22,15 @@ export function cellFor(view: { width: number; height: number }): { w: number; h
   return { w: v.width, h: v.height };
 }
 
-export type SheetOpts = { baseUrl?: string };
+/** `view`: the name of a bar.json view to draw (`sheet --view day`); unset, the default view. */
+export type SheetOpts = { baseUrl?: string; view?: string };
 
 /** Writes the sheet PNG to `out` and returns how many cells it holds. */
 export async function makeSheet(targetArg: string, out: string, opts: SheetOpts = {}): Promise<{ cells: number; width: number; height: number }> {
   const server = opts.baseUrl === undefined ? await serveRoot(servedRootFor(targetArg)) : undefined;
   try {
-    const target = resolveTarget(targetArg, { control: false }, opts.baseUrl ?? server!.url);
+    const base = resolveTarget(targetArg, { control: false }, opts.baseUrl ?? server!.url);
+    const target = opts.view === undefined ? base : viewTarget(base, pickViews(base, [opts.view])[0]!);
     const CELL = { ...cellFor(viewOf(target)), label: LABEL_H };
     const t = target.bar?.alive && "t0" in target.bar.alive ? target.bar.alive.t0 : 1;
     const cells: { label: string; png: string }[] = [];

@@ -1,0 +1,6 @@
+{
+  "page": "test/pages/film.html",
+  "switch": "film-no-angle",
+  "query": "base=metal",
+  "why": "No angle reaches the film (cos(theta_i) is 1, so cos(theta_t) is 1): the colour is painted from param alone. It must fail: (e) (task-18-law-design.md, \"Planted faults\")."
+}

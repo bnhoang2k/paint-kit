@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/core.html",
+  "switch": "ignores-reduced",
+  "why": "Motion goes on under prefers-reduced-motion. The still check must fail."
+}

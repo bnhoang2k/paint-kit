@@ -9,6 +9,8 @@
 //   `tilt-leave-snaps` (a snap to rest) fails that test, and `tilt-surface-fixed` (the surface stays flat) the first.
 // - under reduced motion the page is one still frame, and the still check passes on it.
 // - a page with no `tilt` option reports [0, 0] and refuses `setTilt`.
+// - identity tilt (Phase 4 Task 11; the spec's "Identity tilt" proof): `?tilt=none` (`drive: "none"`) with no setTilt
+//   call draws the same pixels as `?tilt=off` (no tilt option), in light and dark. The mirror law's test page relies on it.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CHECKS, resolveTarget, runEntry } from "../../src/checks/gate.ts";
@@ -255,6 +257,27 @@ describe("tilt", () => {
       expect(await tiltNow(h)).toEqual([0, 0]);
       await expect(h.hook("__paint.setTilt([10, 0])")).rejects.toThrow(/no tilt option/);
     });
+  });
+
+  it.each([false, true])("a drive: none tilt with no setTilt call is pixel-identical to no tilt option (identity tilt): dark %s", async (dark) => {
+    const frame = async (q: string) => {
+      let f: Rgba | null = null;
+      let tilt: Tilt = [NaN, NaN];
+      await withPage(url("tilt", q), { t: 0, dark }, async (h) => {
+        tilt = await tiltNow(h);
+        f = await h.shot();
+        expect(h.errors).toEqual([]);
+      });
+      return { f: f!, tilt };
+    };
+    const { f: none, tilt } = await frame("?tilt=none");
+    const { f: off } = await frame("?tilt=off");
+    let differ = 0;
+    for (let i = 0; i < none.data.length; i++) if (none.data[i] !== off.data[i]) differ++;
+    console.log(`identity tilt, dark ${dark}: ${differ} of ${none.data.length} channel values differ, mean abs diff ${meanAbsDiff(none, off)}`);
+    expect([none.w, none.h]).toEqual([off.w, off.h]);
+    expect(differ).toBe(0);
+    expect(tilt).toEqual([0, 0]);
   });
 
   it("the tilt page in light and dark (for the report's look)", async () => {

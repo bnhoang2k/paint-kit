@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/host",
+  "switch": "quality-flattens-relief",
+  "why": "Engine fault 'quality-flattens-relief'. test/pages/host/quality.test.ts's row (b) must fail on it."
+}

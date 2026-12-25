@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/conserve",
+  "switch": "conserve-clamp",
+  "why": "The fault flag is set. The sky below the horizon is read at the fixed elevation 0.004 at full radiance, not the mirrored sky times Fresnel (the experiment's clamp); fails (b)'s bound."
+}

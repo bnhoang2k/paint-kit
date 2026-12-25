@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/headroom-lamp",
+  "switch": "linear-encoded",
+  "why": "The linear output keeps the sRGB encode (finish.ts pkLinearOut, srgbEncode), so it is no longer linear light and its finish is not the display frame. The headroom law's (c) should fail on it (test/pages/headroom/headroom.test.ts)."
+}

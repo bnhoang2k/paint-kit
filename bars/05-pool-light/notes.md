@@ -17,7 +17,10 @@ Frame time: not measured (the look review measures it on real hardware).
 | Rise time | 3 s, smoothstep | the card is off the floor before its white panel shows (3 s x 0.089 = 0.27 short sides in view) | this file |
 | Settle, alive | 10 s; 10 to 11.6 s | the reference's close-up window (10 to 11.6 s at 10 fps); the card is part way up there, so reduced motion and the sheet show the card | study.md (Source: frames) |
 | Key direction | [-0.35, 0.45, 0.82] | the water page's | Task 15 report |
-| Light split | key 0.15, ambient 1.0 | look target and sweep below | this file, "Light split" |
+| Light split | key 0.15, fill 1.0 (the sky's since Phase 4; the ambient's before) | look target and sweep below | this file, "Light split" |
+| Sky | `lights.sky({ level: 3.001, zenith: 0.853, horizon: 0 })` | computed: the flat floor's fill stays the old ambient's in both schemes | this file, "Sky and depth" |
+| Metres per short side | 1.5 | builder: a residential pool's middle depth | this file, "Sky and depth" |
+| Absorb | pull 0.5 toward `"nearest"` | builder; red still falls first in both schemes at every pull | this file, "Sky and depth" |
 | Heading colour | `--title` white in light, the ink token in dark; the ink token without WebGL | the reference's heading is white serif | study.md (Source: frames) |
 
 ## Rise
@@ -78,7 +81,7 @@ ripple far over that; the largest reading here is the before row's 26.9 px, whic
 Frames (light, seed 1, heading hidden; out/ is not tracked): `out/bar05-r2/before-t{10,10.3,12,14}.png`,
 `out/bar05-r2/after-t{3.5,5,10,10.3,12,14}.png`, dark `before-dark-t{10,14}.png` and `after-dark-t{10,14}.png`, the
 sweep `rise{0.55,0.6,0.65,0.7}-t*.png`, strips `strip-t10.png`, `strip-t14.png` (before, 0.55, 0.6, 0.65, 0.7) and
-`zoom-055-060.png`. Script: the round's scratchpad `bar05-r2-frames.mjs`.
+`zoom-055-060.png`. Script: `bar05-r2-frames.mjs`, kept in a scratch folder.
 
 ### Fix round 1: the painted card (superseded)
 
@@ -148,6 +151,60 @@ lightness p50 0.603, p95 0.686, p99 0.709. The sweep keeps the water page's flat
 Picked 0.15 / 1.0: the nearest to the frames on all three percentiles. The net still reads as a net (out/bar05/
 sweep-split-s1.png). The reference's frames are downscaled video, which softens thin lines, so its p99 may understate
 the peaks; a look question for Task 19.
+
+## Sky and depth (Phase 4 Task 13, 2026-11-26)
+
+The ambient became the sky, and the water now absorbs with depth and mirrors the sky. Every value below was chosen
+or computed before any gate or sheet reading. `bar.json` gains no law: at the gate's frozen t = 2 the card has not
+entered and the floor is flat, so neither absorb nor mirror can be read here (spec, "Bar 05").
+
+**The sky's level and colours (computed).** The old fill was `lights.ambient(1.0)`: D65 tinted 30% toward the
+ground's hue, luminance 0.9997 in both schemes (`paletteLight`). A sky's fill on the flat floor (normal along up) is
+`level x (H + 2/3 (Z - H))` (sky.ts, `skyGather` at c = 1), with Z and H the ramp colours at the zenith's and
+horizon's positions. The ramp flips between schemes (the ground is pale in light and dark in dark), so no single
+token is pale in both, and one level can hold the old fill in both only if the gathered colour has the same luminance
+in both. So:
+
+- Horizon 0, the ground token: the pale end in the light scheme, where the reference's daylight frames were read.
+- Zenith: the ramp position where the flat gather's luminance is the same in light and dark, with the horizon at 0.
+  Solved by bisection on the closed form between 0.75 and 1 (light 0.3516 / dark 0.2174 at 0.75, 0.3175 / 0.5580 at
+  1): 0.853, between the accent's ink-side stop (stop 3) and the ink. In light it is a deep navy blue, so the sky
+  runs from a deep zenith to a pale horizon, as a clear day's does. A palette swap moves both.
+- Level: 0.9997 / 0.33316 (the light gather at 0.853) = 3.001 (to three places).
+
+Result, at level 3.001: flat-floor fill luminance 0.9998 in light, 0.9978 in dark (the old ambient 0.9997), so the
+key + fill sum stays 1.15 in both. The fill's colour is a little cooler than the ambient's: (0.905, 1.009, 1.186) in
+light, (0.772, 1.026, 1.386) in dark, against (0.999, 1.000, 0.999). The floor tone (the accent) times the fill:
+luminance 0.191 in light and 0.087 in dark, against 0.182 and 0.078 with the ambient, before absorption.
+
+Options weighed before this pick (all at a level set from the light scheme): zenith 1 / horizon 0 gives the dark
+floor 1.76 times the old fill; zenith 0 / horizon 1 gives it 0.46 times; zenith 0.5 (the accent) / horizon 0 gives
+0.13 times and a blue cast that pushes the light floor's blue past 1. The pick holds both schemes within 0.2%.
+
+**The mirror (no new value).** The water sets f0 from the field's ior (1.33: 0.0201) and a full mirror share. At the
+fixed eye the pool is seen near head-on, so it mirrors about 2% of the zenith: luminance 0.0021 in light (a deep
+zenith) and 0.0298 in dark (the zenith there sits near the pale ink). Faint, as the spec says.
+
+**Metres per short side: 1.5 (builder).** The floor is 1 short side down. A residential pool runs from about 1 m at the
+shallow end to about 2.5 m at the deep end (general knowledge, not checked against a source), so 1.5 m is a middle
+depth, and the caustic cells (a sixth of a short side) come out at 0.25 m across. The absorbed path is the view's
+path down plus the light's path down: about 3 m to the floor, and 1.2 m to the card at its full rise (0.6 short sides,
+so 0.4 short sides deep).
+
+**Absorb: pull 0.5 toward "nearest" (builder).** The spec pulls the absorbed colour toward the palette by a declared
+amount. "nearest" is the ramp stop nearest pure water's own colour: stop 1 in light, stop 3 in dark, a light sky
+blue in both. Half the pull keeps pure water's own red-first loss and leans its tint to the page's blue. Red falls
+first at this pull and at every pull up to 1, computed with `absorbCoefficients`: per metre (0.2285, 0.0854, 0.0192)
+in light and (0.2129, 0.0844, 0.0358) in dark at 0.5; (0.1905, 0.1143, 0.0283) and (0.1593, 0.1123, 0.0616) at 1;
+pure water (0.2665, 0.0565, 0.0101). Kept light: (0.504, 0.774, 0.944) over 3 m to the floor and (0.760, 0.903,
+0.977) over 1.2 m to the risen card in light. So the floor reads deeper and bluer, and the card warms as it rises.
+
+**Gate, in parts, after this change.** Every part passes at seeds 1, 2 and 3. The first run failed `relight` in
+dark at seed 3 (concentration 5.13 / 1.21, limit 2.565): the caustic law reads the key through water alone and leaves
+out every pixel whose caustic-off frame is under 0.01 linear luminance, and absorption dropped the dark floor under
+it (334816 water pixels read without absorb, 51935 with it). Absorption scales the on and off frames alike, so it
+cancels in the ratio; the law now reads with the water's `absorb` off, as relief reads with `gobo: null` (ruling,
+Task 13). Seed 3 dark now reads 4.39 / 4.42, the same as the frozen copy. The page's values did not change.
 
 ## Heading
 
@@ -237,7 +294,7 @@ fails in dark because its exposure rule halves the whole read, and the halved da
 readability floor. A paint change that passes would change the look to dodge the check, which AGENTS.md forbids. The
 decision goes back to the owner and the plan driver.
 
-**Cause, measured** (probe scripts in the task's scratchpad, the law's own `readCaustic`, `brightMask` and `overlap`
+**Cause, measured** (probe scripts kept in a scratch folder, the law's own `readCaustic`, `brightMask` and `overlap`
 from dist at 0093062):
 
 1. At t 2.5 the card's top edge is about 10 px into the page (it enters at 2.2 s). In dark the tokens invert the card,
@@ -301,3 +358,16 @@ Read live in the browser pane, dark then light, at a build of 1b7db11. No paint 
 
 - Dark: **keep**. The owner: "Keep (Recommended)".
 - Light: **keep**. The owner: "Keep (Recommended)".
+
+## Look review (Phase 4 Task 15, 2026-11-27)
+
+Read live in the browser pane, light scheme, at a build of 0be90ef (the sky fill and the water's absorption from Task 13).
+No paint change.
+
+- Water depth: **keep**. The deeper, more saturated cobalt reads as pool water. The owner: "Keep it".
+- The card's rise: **keep**. It warms as it nears the surface, and its pale parts read as card under water. The owner:
+  "Reads, keep it".
+- The sky on the water: **keep** the physical reflection, near invisible head-on; revisit when wave 3's camera looks
+  across the water. The owner: "Right for now".
+- The caustic's motion: **keep**. The owner: "i don't notice any light lines tbh, it just looks like regular water. but
+  it looks fine." The caustic reads as part of the water, not as separate lines; the caustic law still measures them.

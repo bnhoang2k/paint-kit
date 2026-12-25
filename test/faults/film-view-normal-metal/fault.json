@@ -1,0 +1,6 @@
+{
+  "page": "test/pages/film.html",
+  "switch": "film-view-normal",
+  "query": "base=metal",
+  "why": "The film reads n.v in place of v.h, which guards the design note's ruling. It must fail: (b); (e) to measure (task-18-law-design.md, \"Planted faults\")."
+}

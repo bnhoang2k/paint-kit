@@ -1,0 +1,13 @@
+{
+  "id": "swatch-00-plain",
+  "name": "plain",
+  "reference": { "shelfKey": "none", "title": "Builder's test patch: no reference" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1, 2, 3],
+  "laws": ["relief"],
+  "alive": { "rests": "a swatch is a still material; nothing on it moves" },
+  "view": { "width": 640, "height": 640 },
+  "tile": { "metres": 0.5, "repeat": true, "detailScaleMm": 10.4 },
+  "beats": ["A square of plain matte surface with soft bumpy relief, lit from one side, that repeats with no seam"]
+}

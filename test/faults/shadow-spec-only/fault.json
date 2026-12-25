@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/shadow.html",
+  "switch": "shadow-spec-only",
+  "why": "The shadow attenuates only the light's highlight, not its diffuse light (the wrong term), so on these matte and paper surfaces it darkens almost nothing. Only relight should fail on it, by the shadow law's depth (relight.shadowDark) (test/pages/shadow.test.ts). Shadows (Phase 2 Task 7): a card raised off a desk, under one light that casts a shadow from the sheet's height. The desk is matte at tone 0 (the ground token) on a gently warped sheet; the card is paper at tone 0.5 (the ramp's middle stop), a slab raised 0.03 short-side units with a bevelled rim, in the upper left of the middle so its shadow falls on the desk on every side the light can send it."
+}

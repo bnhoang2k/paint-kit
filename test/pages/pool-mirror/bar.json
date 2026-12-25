@@ -1,0 +1,11 @@
+{
+  "id": "pool-mirror-test",
+  "reference": { "shelfKey": "none", "title": "A still pool of one floor tone under the sky, mirroring it more as the view turns toward grazing (mirror law test; copies test/pages/pool-depth's pool and test/pages/rig's sky)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["mirror"],
+  "views": [{ "name": "ior15", "query": "ior=1.5", "laws": ["mirror"] }],
+  "alive": { "rests": "a still pool holds still, and the tilt moves only through setTilt" },
+  "beats": ["Opens on a still pool whose pale floor the blue sky's light cools, the surface faintly mirroring the sky head-on and mirroring it more as the surface is turned toward grazing"]
+}

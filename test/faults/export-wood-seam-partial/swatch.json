@@ -1,0 +1,39 @@
+{
+  "id": "export-wood-seam-partial",
+  "name": "wood",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (seam-partial): a copy of swatches/wood where each board climbs a whole number of rings plus a quarter per tile along the grain (the kit rounds it to a whole number), so every board is a quarter ring out of step at the wrap along the grain; tiles: true is kept; the export check must fail it at every seed."
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 640,
+    "height": 640
+  },
+  "tile": {
+    "metres": 0.6,
+    "repeat": true,
+    "detailScaleMm": 0.29
+  },
+  "beats": [
+    "A square of oak desk top, two flat-sawn boards whose rings rise in cathedral arches with pore dashes in the earlywood, lit from one side, that repeats with no seam"
+  ]
+}

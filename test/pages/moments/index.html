@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit opt-in slope moments</title>
+<!-- Opt-in slope moments (Phase 4 Task 28 part D2): a test-only material that opts in (`moments: true`) on a sheet of
+     straight ripples of known slope, under the sky page's low camera and a key low ahead of the eye, so its highlight
+     lies where the footprint spans several ripples. test/pages/moments/moments.test.ts reads the moments' mip levels
+     (`__paint.slopeMoments`), the prep counts and the linear light; notes.md has every value's source.
+     Query options: `moments=0` declares the same material without the opt-in; `spec=0` turns the key's highlight off
+     (`specular: 0`); `camera=top` looks straight down from close by, where a pixel's footprint is under a texel
+     (level 0), with the key overhead; the engine's own `nofloat=1` forces the 8-bit sheet. -->
+<style>
+  :root {
+    --ground: oklch(0.55 0.02 250);
+    --ink: oklch(0.3 0.03 250);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.35 0.02 250);
+      --ink: oklch(0.8 0.02 250);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, lights, fromPage } from "paint-kit";
+  const q = new URLSearchParams(location.search);
+  const top = q.get("camera") === "top";
+
+  // Ripples along the sheet's x: h = A sin(2 pi x / P), x in sheet texels (uv.x * uRes.x), constant along y.
+  // A = 0.001 short-side units (builder: the twill's weave depth, about 0.0011, EXP-001 report section 5); P = 16 texels
+  // (builder: a power of two, so mip level 4 and up holds whole periods per texel on a sheet 960 texels wide).
+  const ripples = fields.shape({
+    writes: ["height"],
+    uniforms: { uAmp: 0.001, uPeriod: 16 },
+    glsl: /* glsl */ `
+uniform float uAmp, uPeriod;
+vec4 field(vec2 uv, vec2 q) { return vec4(uAmp * sin(6.283185307 * uv.x * uRes.x / uPeriod), 1.0, 0.0, -1.0); }
+`,
+  });
+  // The test-only material: the ground's colour with a tight round highlight (rough 0.1: specLobe's exponent 116;
+  // spec 0.5; builder, a lobe narrow enough that a slope variance near 0.026 widens it visibly).
+  const bump = (moments) => ({
+    id: "bump",
+    laws: [],
+    uniforms: {},
+    glsl: /* glsl */ `
+MatOut mat_$(Surf s) {
+  MatOut m = matBase(s);
+  m.spec = 0.5;
+  m.rough = 0.1;
+  return m;
+}
+`,
+    ...(moments ? { moments: true } : {}),
+  });
+  // The sky page's low camera (test/pages/sky); `top`: 0.3 short-side units over the sheet's centre, looking down.
+  const LOW = { kind: "perspective", eye: [0, -0.72596, 0.13211], target: [0, 0, 0], up: [0, 0, 1], fovY: 40 };
+  const TOP = { kind: "perspective", eye: [0, -0.001, 0.3], target: [0, 0, 0], up: [0, 1, 0], fovY: 40 };
+  // The key 5 degrees up, ahead of the eye ([0, cos 5, sin 5]), so the plane mirrors it about 1.5 short-side units out;
+  // `top`: from straight above, a little to the side, so the ripples' slopes catch it.
+  const keyDir = top ? [0.2, 0, 0.98] : [0, 0.99619, 0.08716];
+  const lightsOf = (specular) => [lights.key({ dir: keyDir, level: 0.5, kelvin: 4500, specular }), lights.ambient(0.15)];
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    detail: 1,
+    camera: top ? TOP : LOW,
+    palette: fromPage({ ground: "--ground", ink: "--ink" }),
+    fields: [ripples],
+    materials: [bump(q.get("moments") !== "0")],
+    lights: lightsOf(q.get("spec") === "0" ? 0 : 1),
+  });
+  // For the test's swaps on one page (Painter.set).
+  window.bump = bump;
+  window.lightsOf = lightsOf;
+</script>
+</body>
+</html>

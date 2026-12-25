@@ -1,0 +1,5 @@
+{
+  "page": "bars/15-golden-sea",
+  "switch": "sea-mask-pixel",
+  "why": "The fault flag is set (glsl/ocean.ts, PK_FAULT_SEA_MASK_PIXEL): the glint's Smith masks read the pixel's own slope and spread, as before Task 6b, so they change with the pixel's size and footprint law (b) fails. Its bar.json is bar 15's."
+}

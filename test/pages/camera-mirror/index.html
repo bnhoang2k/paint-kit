@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit camera-mirror</title>
+<!-- test/pages/pool-mirror's still pool and sky under the steep camera, with no tilt option (Task 23 row (d)): the mirror law reads the view angle from the camera along the frame's columns. Values: notes.md. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+  import { STEEP } from "/test/pages/camera/scene.js";
+
+  // A still pool (wave height 0, rate 0): its normal is the sheet's, so only the view turns against it (the camera, along the frame's columns).
+  const POOL = { waves: 6, speed: 0, depth: 0, floor: 1.0 };
+  // The floor's one tone: the ground token, ramp position 0, as a red code.
+  const TONE = 0;
+  // Up, 80 degrees from the sheet's normal toward +y: sin 80 = 0.98481, cos 80 = 0.17365.
+  const UP = [0, 0.98481, 0.17365];
+
+  const tone = document.createElement("canvas");
+  tone.width = tone.height = 1;
+  const t1 = new ImageData(1, 1);
+  t1.data[0] = TONE;
+  t1.data[3] = 255;
+  tone.getContext("2d").putImageData(t1, 0, 0);
+
+  const q = new URLSearchParams(location.search);
+  const seed = Number(q.get("seed") ?? 1);
+  // ?camera=ortho draws the same call through the ortho camera (a control for the rows).
+  const camera = q.get("camera") === "ortho" ? { kind: "ortho" } : STEEP;
+  const ior = q.has("ior") ? { ior: Number(q.get("ior")) } : {};
+  window.painter = paint(document.querySelector("canvas"), {
+    seed,
+    camera,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    up: UP,
+    fields: [fields.water({ ...POOL, ...ior })],
+    materials: [materials.water({ under: tone })],
+    lights: [lights.sky({ level: 0.95, zenith: 1, horizon: 0.5 }), lights.ambient(0.5)],
+  });
+</script>
+</body>
+</html>

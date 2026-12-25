@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/paper-back",
+  "switch": "backlight-painted",
+  "why": "The paper's share of the light behind is added to its colour and nothing passes from behind (materials/paper.ts TRANSMIT_TAIL under PK_FAULT_BACKLIGHT_PAINTED), so the gain follows the front lights, not the light behind. The transmit law's paper branch (c) should fail on it, and (a) too (test/pages/paper-back/paper-back.test.ts)."
+}

@@ -1,0 +1,6 @@
+{
+  "page": "test/pages/film.html",
+  "switch": "film-place-hue",
+  "query": "base=metal",
+  "why": "The OPD gains an offset that ramps with the pixel's x. Size, set from the page's geometry and phase rule before any reading: 20 nm of first-order bright wavelength between one bin's half-centres, the two panels, 288 px apart at 960 x 600. This page's base phase phi at 549 nm is 26.03 degrees (index 1.3, base metal), so that is 20 x (1 - phi / 2 pi) = 18.554 nm of OPD, a slope of 18.554 / (288 / 960) = 61.846 nm of OPD per canvas width. It must fail: (b) (task-18-law-design.md, \"Planted faults\")."
+}

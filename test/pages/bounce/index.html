@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit bounce wall</title>
+<!-- The bounce (Phase 4 Task 7): a ribbed plaster wall standing on a lit floor. The world's up is +y (the wall stands
+     upright), so the wall's faces look across the room, and a key from above lights the floor below the frame, which
+     returns the key's light in the floor's colour (the ground token) onto the faces turned down toward it. The strip
+     along the bottom is the floor seen beyond the wall's foot: the bare ground, in the ground token. The bounce law
+     reads it (test/pages/bounce/bounce.test.ts). Every look value is the builder's, in notes.md. Query options, each
+     off by default:
+     - `flat=1`: a flat page with up at +z (no ribs, no floor strip, the default up): every face looks along up, so the
+       bounce has nothing to light and the law reads partial.
+     - `shadow=1`: a card raised off the wall (test/pages/rig's card) and a key that casts (the rig's `soft: 0.8`), so
+       the key's shadow falls on the ribs beside the card. The bounce comes from the floor, not along the key, so the
+       shadow must leave it as it is (test/pages/bounce/bounce.test.ts, "the key's shadow leaves its bounce"). -->
+<style>
+  :root {
+    --ground: oklch(0.86 0.07 70);
+    --ink: oklch(0.35 0.03 250);
+    --accent: oklch(0.82 0.03 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.55 0.07 60);
+      --ink: oklch(0.9 0.02 80);
+      --accent: oklch(0.62 0.03 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  const seed = Number(q.get("seed") ?? 1);
+  const flat = q.get("flat") === "1";
+  // The wall's ribs: horizontal, a raised cosine 0.02 short-side units deep every 0.1 (faces turn up to 32 degrees up
+  // and down); the floor strip is the bare ground below q.y = -0.36.
+  const WALL = { depth: 0.02, pitch: 0.1, foot: -0.36 };
+  const ribs = fields.shape({
+    writes: ["height", "coverage"],
+    uniforms: { uDepth: WALL.depth, uPitch: WALL.pitch, uFoot: WALL.foot },
+    glsl: /* glsl */ `
+uniform float uDepth, uPitch, uFoot;
+vec4 field(vec2 uv, vec2 q) {
+  if (q.y < uFoot) return vec4(0.0, 0.0, 0.0, -1.0);
+  return vec4(uDepth * (0.5 + 0.5 * cos(6.28318531 * q.y / uPitch)), 1.0, 0.0, -1.0);
+}
+`,
+  });
+  const cast = q.get("shadow") === "1";
+  // `shadow=1`: test/pages/rig's card (0.5 x 0.3 short-side units, 0.03 corners, centred 0.12 left of and 0.06 above
+  // the middle, raised 0.03 with a rim over its outer 0.01), on the wall's ribs.
+  const CARD = { centre: [-0.12, 0.06], half: [0.25, 0.15], corner: 0.03, lift: 0.03, bevel: 0.01 };
+  const card = fields.shape({
+    writes: ["height"],
+    uniforms: { uCentre: CARD.centre, uHalf: CARD.half, uCorner: CARD.corner, uLift: CARD.lift, uBevel: CARD.bevel },
+    glsl: /* glsl */ `
+uniform vec2 uCentre, uHalf;
+uniform float uCorner, uLift, uBevel;
+float boxSd(vec2 p, vec2 b, float r) { vec2 d = abs(p) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
+vec4 field(vec2 uv, vec2 q) {
+  float d = boxSd(q - uCentre, uHalf, uCorner);
+  if (d > 0.0) return vec4(0.0, 1.0, 0.0, -1.0);
+  float rim = smoothstep(-uBevel, 0.0, d);
+  return vec4(uLift * (1.0 - rim * rim), 1.0, 0.0, -1.0);
+}
+`,
+  });
+  paint(document.querySelector("canvas"), {
+    seed,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    ...(flat ? {} : { up: [0, 1, 0] }),
+    fields: flat ? [fields.sheet({ warp: 0.4 })] : [fields.sheet({ warp: 0.4 }), ribs, ...(cast ? [card] : [])],
+    materials: [materials.matte({ tone: 0.5 })],
+    lights: [lights.key({ dir: [-0.35, 0.55, 0.75], level: 0.8, kelvin: 4500, bounce: { level: 1 }, ...(cast ? { shadow: { soft: 0.8 } } : {}) })],
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+{
+  "page": "bars/07-light-stamp",
+  "switch": "shadow-reads-ink",
+  "why": "The shadow march reads the sheet's ink channel as height, so printed text casts a shadow. Fails the shadow law's floor. It must fail the relight check on a kept bar as well as on its test page (Phase 2 Task 25). The rest of the page, its settings and its query options are the bar's."
+}

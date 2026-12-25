@@ -1,0 +1,106 @@
+{
+ "why": "Task 23 row (e): the falloff, tint and shadow laws read on their ortho pages at seed 1, light and dark, on dist built at 68a468a (the task base, before the camera mapping), through checkScheme with only that law. Read twice there, byte-identical.",
+ "base": "68a468a",
+ "readings": {
+  "test/pages/lights.html falloff light": {
+   "status": "pass",
+   "measured": {
+    "falloff.rms": 0.02051962347302682,
+    "falloff.exponent": 1.833907360974304,
+    "falloff.span": 0.16496016691463528,
+    "falloff.samples": 9,
+    "falloff.inked": 0,
+    "falloff.otherSlot": 0,
+    "falloff.poolSlot": 0,
+    "falloff.outsideAzimuth": 90,
+    "falloff.outsideRing": 1.5,
+    "falloff.dim": 0.5,
+    "falloff.cone": 20,
+    "falloff.declaredSpan": 0.16496016691463528,
+    "falloff.declaredRms": 0.015403990738652673,
+    "falloff.fitRms": 0.015403990738652673,
+    "falloff.minSpan": 0.08207849389210728,
+    "falloff.cosMax": 0.9864831138321347,
+    "falloff.cosMin": 0.8364661397708689,
+    "falloff.aimGain": 0.44636831372549,
+    "falloff.movedGain": 0.4410065045751628,
+    "falloff.outsideDiff": 0
+   }
+  },
+  "test/pages/lights.html falloff dark": {
+   "status": "pass",
+   "measured": {
+    "falloff.rms": 0.020489158205244398,
+    "falloff.exponent": 1.8623148341280586,
+    "falloff.span": 0.16496016691463528,
+    "falloff.samples": 9,
+    "falloff.inked": 0,
+    "falloff.otherSlot": 0,
+    "falloff.poolSlot": 0,
+    "falloff.outsideAzimuth": 90,
+    "falloff.outsideRing": 1.5,
+    "falloff.dim": 1,
+    "falloff.cone": 20,
+    "falloff.declaredSpan": 0.16496016691463528,
+    "falloff.declaredRms": 0.014261362701929015,
+    "falloff.fitRms": 0.014261362701929015,
+    "falloff.minSpan": 0.08195663282097759,
+    "falloff.cosMax": 0.9864831138321347,
+    "falloff.cosMin": 0.8364661397708689,
+    "falloff.aimGain": 0.11759055337690652,
+    "falloff.movedGain": 0.11647545446623106,
+    "falloff.outsideDiff": 0
+   }
+  },
+  "test/pages/lights.html tint light": {
+   "status": "pass",
+   "measured": {
+    "tint.hueGain": 52.27363898575534,
+    "tint.chromaGain": 0.07754337441036055,
+    "tint.beyondDiff": 0
+   }
+  },
+  "test/pages/lights.html tint dark": {
+   "status": "pass",
+   "measured": {
+    "tint.hueGain": 100.18771955482168,
+    "tint.chromaGain": 0.012542195199029207,
+    "tint.beyondDiff": 0
+   }
+  },
+  "test/pages/shadow.html shadow light": {
+   "status": "pass",
+   "measured": {
+    "shadow.heightRange": 0.05059051513671875,
+    "shadow.share": 0.00822048611111111,
+    "shadow.depth": 0.8249242269124296,
+    "shadow.share.0": 0.00822048611111111,
+    "shadow.depth.0": 0.83206744211443,
+    "shadow.predicted.0": 0.011303819444444444,
+    "shadow.share.1": 0.008088541666666667,
+    "shadow.depth.1": 0.8249242269124296,
+    "shadow.predicted.1": 0.009612847222222222,
+    "shadow.side.0": 90.1615889834685,
+    "shadow.side.1": 109.47167281410671,
+    "shadow.shift": 103.8853836987461
+   }
+  },
+  "test/pages/shadow.html shadow dark": {
+   "status": "pass",
+   "measured": {
+    "shadow.heightRange": 0.05059051513671875,
+    "shadow.share": 0.008352430555555556,
+    "shadow.depth": 0.8532375380940329,
+    "shadow.share.0": 0.008352430555555556,
+    "shadow.depth.0": 0.8608424407268888,
+    "shadow.predicted.0": 0.011303819444444444,
+    "shadow.share.1": 0.008164930555555555,
+    "shadow.depth.1": 0.8532375380940329,
+    "shadow.predicted.1": 0.009612847222222222,
+    "shadow.side.0": 90.30423956164594,
+    "shadow.side.1": 109.4566310037001,
+    "shadow.shift": 104.22725033738953
+   }
+  }
+ }
+}

@@ -1,0 +1,5 @@
+{
+  "page": "bars/01-lamp-on-paper",
+  "switch": "runs-hidden",
+  "why": "The painter keeps drawing while the tab is hidden. The still check must fail."
+}

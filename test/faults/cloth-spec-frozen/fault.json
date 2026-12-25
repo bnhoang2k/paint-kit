@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/cloth.html",
+  "switch": "spec-fixed-light",
+  "why": "The engine fault makes the key's specular lobe use the key's declared direction, not its moved one. Its highlight is real (the specular term is on, on every material) but it does not move when the key moves; diffuse shading still follows the key. Only relight should fail on it, by its highlight law's specular shift (test/pages/cloth.test.ts). The cloth test page: denim (material slot 0) over the whole page from the twill field, and a metal zipper chain (material slot 1, sheen) drawn by a shape field in a horizontal band. Lights: a key from the upper left (light 0) and ambient (light 1)."
+}

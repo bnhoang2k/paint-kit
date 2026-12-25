@@ -1,6 +1,6 @@
 // `shape` fields: a formula drawn by a fragment shader into the sheet. `fields.sheet` is the plain paper sheet.
 import { HEADER, VS_FULLSCREEN, bindTexture, locations, program, quad, setUniform } from "../gl.ts";
-import { GLSL_FBM, GLSL_HASH, GLSL_NOISE } from "../glsl/noise.ts";
+import { GLSL_FBM, GLSL_HASH, GLSL_NOISE, GLSL_TILE_NOISE } from "../glsl/noise.ts";
 import { GLSL_SHEET, sheetDefines, type Sheet } from "../sheet.ts";
 import type { Field, SheetChannel, Uniforms } from "../types.ts";
 
@@ -24,6 +24,7 @@ import type { Field, SheetChannel, Uniforms } from "../types.ts";
 const PRELUDE = /* glsl */ `
 uniform float uTime, uDt, uDetail, uSeed;
 uniform vec2 uRes;
+uniform vec2 uTileShift; // not-colour: the export check's domain shift, in tiles
 #ifdef PK_CARRIED
 uniform sampler2D uRest;
 #endif
@@ -34,9 +35,9 @@ out vec4 o;
 const MAIN = /* glsl */ `
 void main() {
 #ifdef PK_CARRIED
-  vec2 uv = vUv + restOffsetHere(uRest) / uRes;
+  vec2 uv = vUv + restOffsetHere(uRest) / uRes + uTileShift;
 #else
-  vec2 uv = vUv;
+  vec2 uv = vUv + uTileShift;
 #endif
   vec2 q = (uv - 0.5) * uRes / min(uRes.x, uRes.y);
 #ifdef DIR_PASS
@@ -61,6 +62,8 @@ void main() {
 export type ShapeOptions = {
   glsl: string;
   uniforms?: Uniforms;
+  /** Uniforms read at each draw's time, set over `uniforms`. */
+  frame?(t: number): Uniforms;
   writes: SheetChannel[];
   /**
    * Drawn at the rest position that rest writers left (see `PRELUDE`'s note), so the shape's relief is the flat
@@ -68,6 +71,8 @@ export type ShapeOptions = {
    * card) unless it says it is the sheet. Ignored by a shape that writes "rest" itself.
    */
   carried?: boolean;
+  /** True when the shape's GLSL repeats exactly across a whole tile (it builds on `pkTileNoise` or `pkTileFbm`). Copied to the field's `tiles`. */
+  tiles?: boolean;
 };
 
 type Pass = "main" | "dir" | "param" | "rest";
@@ -81,13 +86,16 @@ export function shape(opts: ShapeOptions): Field {
   return {
     kind: "shape",
     writes: opts.writes,
+    ...(opts.tiles ? { tiles: true } : {}),
+    props: { ...opts },
+    with: (p) => shape({ ...opts, ...p } as ShapeOptions),
     init(gl, ctx) {
       // Compiled on first draw, for the sheet's format and whether it is carried by a rest image.
       type Built = { float: boolean; carried: boolean; progs: { pass: Pass; prog: WebGLProgram; loc: ReturnType<typeof locations> }[] };
       let built: Built | undefined;
       const build = (float: boolean, carried: boolean) => {
         const src = (pass: Pass) =>
-          HEADER + define[pass] + (carried ? "#define PK_CARRIED\n" : "") + sheetDefines(float) + GLSL_HASH + GLSL_NOISE + GLSL_FBM + GLSL_SHEET + PRELUDE + opts.glsl + MAIN;
+          HEADER + define[pass] + (carried ? "#define PK_CARRIED\n" : "") + sheetDefines(float) + GLSL_HASH + GLSL_NOISE + GLSL_FBM + GLSL_TILE_NOISE + GLSL_SHEET + PRELUDE + opts.glsl + MAIN;
         const progs = passes.map((pass) => {
           const prog = program(gl, VS_FULLSCREEN, src(pass));
           return { pass, prog, loc: locations(gl, prog) };
@@ -97,9 +105,13 @@ export function shape(opts: ShapeOptions): Field {
         return built;
       };
       // `restPass`: the rest pass alone (drawRest), or every other pass (draw).
-      const run = (sheet: Sheet, t: number, dt: number, restPass: boolean) => {
+      const builtFor = (sheet: Sheet) => {
         const carried = !!opts.carried && !writesRest && !!sheet.rest && sheet.readsRest;
-        const b = built && built.float === sheet.float && built.carried === carried ? built : build(sheet.float, carried);
+        return built && built.float === sheet.float && built.carried === carried ? built : build(sheet.float, carried);
+      };
+      const run = (sheet: Sheet, t: number, dt: number, restPass: boolean) => {
+        const b = builtFor(sheet);
+        const carried = b.carried;
         for (const { pass, prog, loc } of b.progs) {
           if ((pass === "rest") !== restPass) continue;
           const out = pass === "main" ? sheet.out : pass === "dir" || pass === "param" ? sheet.outDir : sheet.rest;
@@ -114,14 +126,16 @@ export function shape(opts: ShapeOptions): Field {
           gl.uniform1f(loc("uDt"), dt);
           gl.uniform1f(loc("uDetail"), ctx.detail);
           gl.uniform1f(loc("uSeed"), ctx.seed);
+          gl.uniform2f(loc("uTileShift"), ctx.tileShift?.[0] ?? 0, ctx.tileShift?.[1] ?? 0);
           gl.uniform2f(loc("uRes"), sheet.w, sheet.h);
-          for (const [k, v] of Object.entries(opts.uniforms ?? {})) setUniform(gl, loc(k), v);
+          for (const [k, v] of Object.entries({ ...opts.uniforms, ...opts.frame?.(t) })) setUniform(gl, loc(k), v);
           quad(gl);
           if (shared) gl.colorMask(true, true, true, true);
         }
       };
       return {
         draw: (sheet, t, dt) => run(sheet, t, dt, false),
+        build: (sheet) => void builtFor(sheet),
         ...(writesRest ? { drawRest: (sheet: Sheet, t: number, dt: number) => run(sheet, t, dt, true) } : {}),
         resize() {},
         dispose() {
@@ -139,7 +153,8 @@ export function shape(opts: ShapeOptions): Field {
  * surface (write "rest"), the warp moves with it.
  */
 export function sheet(opts: { warp: number }): Field {
-  return shape({
+  // The shape it is drawn with, recorded and rebuilt as the sheet (its own options, not the shape's).
+  const field = shape({
     writes: ["height", "coverage"],
     carried: true,
     uniforms: { uWarp: Math.min(1, Math.max(0, opts.warp)) },
@@ -155,4 +170,5 @@ vec4 field(vec2 uv, vec2 q) {
 }
 `,
   });
+  return { ...field, props: { ...opts }, with: (p) => sheet({ ...opts, ...p } as { warp: number }) };
 }

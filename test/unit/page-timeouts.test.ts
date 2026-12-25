@@ -101,7 +101,11 @@ export function findOverrides(text: string, fileName = "x.test.ts"): Finding[] {
 }
 
 function files(): string[] {
-  const pages = readdirSync(join(root, "test/pages")).filter((f) => f.endsWith(".test.ts")).map((f) => `test/pages/${f}`);
+  // Recursive: a test in a subfolder (such as test/pages/baseline/copies.test.ts) counts too.
+  const pages = (readdirSync(join(root, "test/pages"), { recursive: true }) as string[])
+    .filter((f) => f.endsWith(".test.ts"))
+    .sort()
+    .map((f) => `test/pages/${f}`);
   const bars = readdirSync(join(root, "bars"), { withFileTypes: true })
     .filter((d) => d.isDirectory())
     .map((d) => `bars/${d.name}/gate.test.ts`)
@@ -112,6 +116,10 @@ function files(): string[] {
 }
 
 describe("page test timeouts", () => {
+  it("files() finds test/pages/baseline/copies.test.ts", () => {
+    expect(files()).toContain("test/pages/baseline/copies.test.ts");
+  });
+
   it("no page test sets a timeout over 120_000", () => {
     const bad = files().flatMap((f) => findOverrides(readFileSync(join(root, f), "utf8"), f).map((o) => `${f}:${o.line} ${o.message}`));
     expect(bad).toEqual([]);

@@ -7,6 +7,7 @@ import { specularCentroid } from "../../src/checks/relight.ts";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold } from "../../src/checks/threshold.ts";
+import { lawLine, lawStatus } from "../verdict.ts";
 
 type SheetSample = { height: number[]; coverage: number[]; ink: number[]; slot: number[]; dir?: [number, number][] };
 
@@ -326,9 +327,7 @@ describe("cloth page", () => {
     expect(p.customLights).toBe(0);
     expect(statusOf(r).relight).toBe("pass");
     expect(statusOf(r).detail).toBe("pass");
-    const rl = lineOf(r, "relight");
-    expect(rl).toMatch(/relief pass/);
-    expect(rl).toMatch(/highlight pass/);
+    for (const law of ["relief", "highlight"]) expect(lawStatus(r.results.find((x) => x.name === "relight")!, law), lineOf(r, "relight")).toBe("pass");
     expect(measuredOf(r, "relight")["highlight.shift.light"]).toBeGreaterThanOrEqual(threshold("relight.highlightShift", null));
     expect(measuredOf(r, "relight")["highlight.brightShift.light"]).toBeGreaterThanOrEqual(threshold("relight.brightShift", null));
     const d = measuredOf(r, "detail");
@@ -345,9 +344,10 @@ describe("cloth page", () => {
     relight: (rs) => {
       const r = pick(rs, "relight");
       expect(r.status).toBe("fail");
-      expect(r.line).toMatch(/relief pass/);
+      expect(lawStatus(r, "relief"), r.line).toBe("pass");
       // The denim's real gloss still moves on the frame; the sheen, which declares the law, has none of its own.
-      expect(r.line).toMatch(/highlight FAIL \(the key puts no specular highlight on sheen \(slot 1\)/);
+      expect(lawStatus(r, "highlight"), r.line).toBe("fail");
+      expect(lawLine(r, "highlight")).toMatch(/the key puts no specular highlight on sheen \(slot 1\)/);
     },
   });
 
@@ -363,8 +363,9 @@ describe("cloth page", () => {
     relight: (rs) => {
       const r = pick(rs, "relight");
       expect(r.status).toBe("fail");
-      expect(r.line).toMatch(/relief pass/);
-      expect(r.line).toMatch(/highlight FAIL \(the key puts no specular highlight on the frame at either test position/);
+      expect(lawStatus(r, "relief"), r.line).toBe("pass");
+      expect(lawStatus(r, "highlight"), r.line).toBe("fail");
+      expect(lawLine(r, "highlight")).toMatch(/the key puts no specular highlight on the frame at either test position/);
     },
     detail: (rs) => {
       const d = pick(rs, "detail");
@@ -382,9 +383,10 @@ describe("cloth page", () => {
     relight: (rs) => {
       const r = pick(rs, "relight");
       expect(r.status).toBe("fail");
-      expect(r.line).toMatch(/relief pass/);
+      expect(lawStatus(r, "relief"), r.line).toBe("pass");
       // Per material slot (Phase 2 Task 3): judged in the sheen, whose own gloss moves farthest; the streak leads there.
-      expect(r.line).toMatch(/highlight FAIL \(the brightest 1% of sheen \(slot 1\) moves -?[\d.]+ px along the light's motion, under \d+, while its own specular highlight moves [\d.]+ px: its brightest part stays put/);
+      expect(lawStatus(r, "highlight"), r.line).toBe("fail");
+      expect(lawLine(r, "highlight")).toMatch(/the brightest 1% of sheen \(slot 1\) moves -?[\d.]+ px along the light's motion, under \d+, while its own specular highlight moves [\d.]+ px: its brightest part stays put/);
       expect(r.line).not.toMatch(/specular highlight's centroid moves .* under|no specular highlight/);
       expect(r.measured["highlight.shift.light"]).toBeGreaterThanOrEqual(threshold("relight.highlightShift", null));
     },
@@ -405,7 +407,7 @@ describe("cloth page", () => {
       const th = threshold("relight.brightShift", null);
       if (seed === 3) {
         expect(r.status).toBe("fail");
-        expect(r.line).toMatch(/^relight: .*highlight FAIL \(the brightest 1% of sheen \(slot 1\) moves -?[\d.]+ px along the light's motion, under \d+/);
+        expect(lawLine(r, "highlight")).toMatch(/^highlight FAIL \(the brightest 1% of sheen \(slot 1\) moves -?[\d.]+ px along the light's motion, under \d+/);
         for (const scheme of ["light", "dark"]) expect(r.measured[`highlight.brightShift.${scheme}`]!).toBeLessThan(th);
       } else {
         expect(r.status).toBe("pass");
@@ -421,8 +423,9 @@ describe("cloth page", () => {
     relight: (rs) => {
       const r = pick(rs, "relight");
       expect(r.status).toBe("fail");
-      expect(r.line).toMatch(/relief pass/);
-      expect(r.line).toMatch(/highlight FAIL \(the specular highlight's centroid moves -?[\d.]+ px along the light's motion, under \d+/);
+      expect(lawStatus(r, "relief"), r.line).toBe("pass");
+      expect(lawStatus(r, "highlight"), r.line).toBe("fail");
+      expect(lawLine(r, "highlight")).toMatch(/the specular highlight's centroid moves -?[\d.]+ px along the light's motion, under \d+/);
       expect(r.line).not.toMatch(/no specular highlight/);
       expect(r.measured["highlight.shift.light"]).toBeLessThan(threshold("relight.highlightShift", null));
     },

@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pool light</title>
 <!-- Bar 05, pool light (from Pool's "importing screenshots"; study.md). One pool of water over the whole page
-     (fields.water, materials.water in slot 0, lights.throughWater). A screenshot card is the field's lifted layer:
+     (fields.water, materials.water in slot 0, lights.throughWater, lights.sky). The water takes red first with depth
+     (absorb), so the card warms as it rises toward the surface, and it mirrors the sky faintly. A screenshot card is the field's lifted layer:
      a picture of its own under the water, seen at its own depth (the floor less its rise), so its outline bends only
      as much as that depth bends it. It climbs the page: the layer's `shift` moves it, its `rise` lifts it off the
      floor, both as functions of t read per draw through uniforms. Nothing is redrawn or re-uploaded per frame. The
@@ -54,6 +55,16 @@
   // Task 15 picked them by a look target (a cellular net of thin lines about a floor tile apart); the reference's
   // net has 5 to 7 cells per short side (study.md), which 6 waves give. Short-side units.
   const WATER = { waves: 6, speed: 1, depth: 0.6, floor: 1.0 };
+  // One short side in metres (builder, notes.md "Sky and depth"): a residential pool's middle depth, 1.5 m, so the floor
+  // (1 short side down) lies 1.5 m under the surface. The water absorbs along that path, red first (pure water's
+  // coefficients), its tint pulled half way toward the ramp stop nearest pure water's own colour (the page's sky blue).
+  const METRES = 1.5;
+  const ABSORB = { pull: 0.5, pullTarget: "nearest" };
+  // The sky: a deep zenith and a pale horizon (ramp positions; the horizon is the ground token, the zenith sits between
+  // the accent's ink-side stop and the ink). Its level holds the old ambient's flat-floor light (luminance 1.0, so the
+  // key + fill sum stays 1.15) in both schemes; the zenith's place is the one where light and dark gather the same.
+  // Both are computed from the closed form (sky.ts, skyGather), notes.md "Sky and depth".
+  const SKY = { level: 3.001, zenith: 0.853, horizon: 0 };
   // The climb (Source: frames, study.md): the card's top reaches the bottom edge at 2.2 s and climbs at 0.089 short
   // sides per second, steadily. It lifts off the floor to RISE over the first RISE_TIME seconds of the climb
   // (notes.md: RISE by a look target and a sweep; RISE_TIME so the card is off the floor before its white panel
@@ -186,9 +197,9 @@
     const p = pictures(w, h, cap);
     window.poolAt = (t) => cardAt(p.layout, t);
     return {
-      fields: [fields.water({ waves: WATER.waves, speed: WATER.speed, depth: WATER.depth, floor: WATER.floor, settle: SETTLE,
+      fields: [fields.water({ waves: WATER.waves, speed: WATER.speed, depth: WATER.depth, floor: WATER.floor, settle: SETTLE, metres: METRES,
         layer: { picture: p.card, rise: (t) => cardAt(p.layout, t).rise, shift: (t) => [0, cardAt(p.layout, t).y] } })],
-      materials: [materials.water({ under: p.floor })],
+      materials: [materials.water({ under: p.floor, absorb: ABSORB })],
     };
   }
 
@@ -201,10 +212,11 @@
     detail: 0.5,
     palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
     ...pool(size[0], size[1], 0),
-    // The key from the upper left (the water page's direction), filtered by the water (the caustic), and an even
-    // ambient. The split 0.15 / 1.0 keeps the water page's flat-floor sum (1.15) and was picked by a look target
-    // from the frames (the water's lightness percentiles read off the frames; notes.md, "Light split").
-    lights: [lights.throughWater(lights.key({ dir: [-0.35, 0.45, 0.82], level: 0.15 })), lights.ambient(1.0)],
+    // The key from the upper left (the water page's direction), filtered by the water (the caustic), and the sky's
+    // fill, which the water also mirrors faintly (near head-on, about 2%). The split 0.15 / 1.0 keeps the water page's
+    // flat-floor sum (1.15) and was picked by a look target from the frames (notes.md, "Light split"); the sky's level
+    // gives the 1.0 (notes.md, "Sky and depth").
+    lights: [lights.throughWater(lights.key({ dir: [-0.35, 0.45, 0.82], level: 0.15 })), lights.sky(SKY)],
   });
   const cap = window.painter.maxTextureSize;
   window.painter.set(pool(size[0], size[1], cap));

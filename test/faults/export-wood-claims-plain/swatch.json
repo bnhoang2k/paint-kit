@@ -1,0 +1,39 @@
+{
+  "id": "export-wood-claims-plain",
+  "name": "wood",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (plain misuse): a copy of swatches/wood, whose normal picture has structure, claiming plain paint; the export check must fail it at every seed (claims plain but has structure)."
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 640,
+    "height": 640
+  },
+  "tile": {
+    "metres": 0.6,
+    "repeat": true,
+    "detailScaleMm": 0.29
+  },
+  "beats": [
+    "A square of oak desk top, two flat-sawn boards whose rings rise in cathedral arches with pore dashes in the earlywood, lit from one side, that repeats with no seam"
+  ]
+}

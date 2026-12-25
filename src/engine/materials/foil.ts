@@ -43,6 +43,49 @@ export const FOIL_ROUGHNESS = 0.3;
  */
 export const FOIL_GRAIN = { cycles: 1 / 3, slope: 0.025 } as const;
 
+/**
+ * The surround's reflection on foil (Phase 4 Task 32), as sheen's (sheen.ts `SHEEN_MIRROR`): `f0` the luminance of the
+ * dim metal body; the mirror share 1 (builder: a metal film scatters nothing into a body). On grooved texels the plain
+ * share (1 - diffract) and the zeroth order (diffract x FOIL_ZERO_ORDER, below) take it, and the grating share reads the
+ * surround's brightest direction (lights/surround.ts).
+ */
+export const FOIL_MIRROR = 1;
+
+/**
+ * The grating's zeroth order (Phase 4 Task 32 part C, ruling 5; the owner's call of 2026-11-30): a grooved texel still
+ * mirrors part of the surround, as a real grating does in its zeroth order. On foil the surround's mirror term is scaled
+ * by (1 - diffract) + diffract x FOIL_ZERO_ORDER (lights/surround.ts, the light function's PK_GRATING block); the grating
+ * share it takes from the surround is unchanged, and the key lights' grating mix is not touched (an open owner note).
+ * Builder: 0.1, reasoned from a derivation that needs no source, not from a measured foil. A thin sinusoidal phase
+ * grating of peak-to-peak phase excursion m multiplies the light by exp(i (m / 2) sin x). The Jacobi-Anger expansion is
+ * exp(i (m / 2) sin x) = sum over q of J_q(m / 2) e^(i q x), so order q carries J_q(m / 2)^2 of the light and the zeroth
+ * order's share is J_0(m / 2)^2. A foil embossed for the brightest first order sits at m / 2 = 1.841, where J_1^2 = 0.339
+ * is largest; its zeroth order there is J_0(1.841)^2 = 0.0999. The value 0.1 is labelled builder for that depth choice:
+ * no source gave the depth of a sold holographic foil's grooves, so the brightest-first-order foil stands in. Written
+ * before any reading.
+ */
+export const FOIL_ZERO_ORDER = 0.1;
+
+/**
+ * Foil's grooves, derived at level 0 for a perspective camera (Phase 4 Task 28 part F3, `Material.derive`). A groove
+ * heading is axial: the grating (glsl/grating.ts) reads it through dot(h, along) squared and abs(dot(across, w)), both
+ * even in the heading, so a heading and its reverse are the same grooves. A footprint of mixed headings must not average
+ * them as vectors: 0 and 90 degrees cancel to a short vector, which dimmed the grating by its length (part E: -11 to -13%
+ * far). So the grade (the direction's length, the grating's share of the highlight) is stored as a share, and the
+ * heading in its doubled-angle form, grade x (cos 2t, sin 2t), whose mean is the axial mean (encoded 0.5 + 0.5 v).
+ * Without a written direction the ortho path's +x at grade 1. Read by pkDerivedRead over foil's own texels.
+ */
+export const FOIL_DERIVE = /* glsl */ `
+vec4 derive_$(vec2 uv) {
+  vec2 d = uHasDir > 0.5 ? dirDecode(textureLod(uDirTex, uv, 0.0)) : vec2(1.0, 0.0);
+  float len = length(d);
+  float grade = min(len, 1.0);
+  vec2 h = len > 1e-6 ? d / len : vec2(1.0, 0.0);
+  vec2 dbl = grade * vec2(h.x * h.x - h.y * h.y, 2.0 * h.x * h.y);
+  return vec4(0.5 + 0.5 * dbl, grade, 1.0);
+}
+`;
+
 export type FoilOptions = ToneOptions & {
   /** Groove spacing in micrometres, 1.0 to 2.0 (the range holo film is sold at). */
   spacing: number;
@@ -72,6 +115,8 @@ export function foil(opts: FoilOptions): Material {
   if (!(Number.isFinite(rough) && rough >= 0 && rough <= 1)) bad("roughness is 0..1", rough);
   return {
     id: "foil",
+    props: { ...opts },
+    with: (p) => foil({ ...opts, ...p } as FoilOptions),
     laws: ["iridescence", "highlight"],
     grating: true,
     uniforms: {
@@ -83,12 +128,17 @@ export function foil(opts: FoilOptions): Material {
       rough: Math.max(0.03, rough),
     },
     resolve: resolveTone(tonePosition(opts)),
+    derive: FOIL_DERIVE,
     // The grating itself (and GLSL_SPECTRUM) is the shade pass's, compiled in because `grating` is set: the colour
     // depends on each light's direction, which a material does not see.
     glsl:
       TONE_GLSL +
       /* glsl */ `
 uniform float u_$_spacing, u_$_orders, u_$_pull, u_$_target, u_$_rough;
+#ifdef PK_CAMERA
+// The derived (doubled-angle heading x grade, grade) image (FOIL_DERIVE), mipped, read over foil's own texels.
+uniform sampler2D u_$_derived;
+#endif
 MatOut mat_$(Surf s) {
   MatOut m = matBase(s, u_$_tone);
   // The film's grain (FOIL_GRAIN), by detail, at the rest position (it moves with the surface). Off at detail 0: the
@@ -105,15 +155,34 @@ MatOut mat_$(Surf s) {
   m.spec = 0.9;
   m.rough = u_$_rough;
   m.aniso = 0.0;
+#ifdef PK_SURROUND_BLUR
+  // The surround's reflection (FOIL_MIRROR): the dim body's reflectance, blurred by the foil's own lobe.
+  m.f0 = dot(m.albedo, vec3(0.2126, 0.7152, 0.0722)); // not-colour: Rec. 709 luminance weights
+  m.mirror = ${FOIL_MIRROR.toFixed(6)};
+  m.blur = 1.0;
+#endif
   // The grooves run along the direction image; its length is the grating's share of the highlight (0: no grooves).
   m.tdir = s.dir;
+#ifdef PK_CAMERA
+  // Under a perspective camera (part F3) the grating's share is the footprint's mean grade (below), and the grooves run
+  // along the axial mean heading: half the angle of the mean doubled-angle vector. Where that mean cancels (headings
+  // spread evenly) no heading holds, and the mean vector's heading stands in.
+  vec3 fv = pkDerivedRead(u_$_derived, s.uv);
+  vec2 dbl = fv.xy * 2.0 - 1.0; // not-colour: a doubled-angle heading
+  float half_ = 0.5 * atan(dbl.y, dbl.x);
+  if (length(dbl) > 1e-3) m.tdir = vec2(cos(half_), sin(half_)); // not-colour: a groove direction
+#endif
 #ifdef PK_FAULT_IRIDESCENCE_NO_GROOVE
   // The planted fault iridescence-no-groove (paint.ts TEST_FAULTS): the grooves ignore the direction image and all
   // run up the sheet, so every groove region shows one colour.
   m.tdir = vec2(0.0, 1.0); // not-colour: a groove direction
 #endif
   m.grating = vec4(u_$_spacing, u_$_orders, u_$_pull, u_$_target); // not-colour: spacing nm, orders, pull, target
+#ifdef PK_CAMERA
+  m.diffract = fv.z;
+#else
   m.diffract = s.dirLen;
+#endif
   m = printInk(m, s, 0.0, s.dir);
   // Ink over foil: the ink covers the grating by its amount.
   m.diffract *= 1.0 - clamp(s.ink, 0.0, 1.0);

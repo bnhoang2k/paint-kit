@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/foil-drift.html",
+  "switch": "iridescence-place-hue",
+  "why": "Each grating band's centre wavelength gains an offset that ramps with the pixel's x across the canvas (glsl/grating.ts PLACE_HUE_SLOPE, 152.38 nm per canvas width), while the lobe, u, light and view stay. Span, set before any reading (Task 14 round 4 ruling): 20 nm between the two half-centres of one (b) group on test/pages/foil.html (half a 252 px groove region, 126 px of 960), the same visible-shift unit the law's (e) uses (U_SPAN 0.02 in u, 20 nm of first order at 1.0 um); the same slope here, the second page. It fails the relight check's iridescence law by its condition (b) (test/pages/foil.test.ts)."
+}

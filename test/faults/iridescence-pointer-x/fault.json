@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/foil.html",
+  "switch": "iridescence-pointer-x",
+  "why": "The grating's colour is a rainbow keyed to the engine pointer's x and the pixel's place across the canvas, with no light direction, view or groove in it. It fails the relight check's iridescence law by its light move (a) (test/pages/foil.test.ts). The foil test page (Phase 2 Task 13): a foil panel on a matte desk under one key light. The panel has two groove regions: the left half's grooves run straight up the page, the right half's 30 degrees off that (builder: two directions far enough apart to split the colour, both near enough to square with the key's sweep across the page that the key reaches both)."
+}

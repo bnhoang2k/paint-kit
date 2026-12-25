@@ -1,0 +1,5 @@
+{
+  "page": "bars/01-lamp-on-paper",
+  "switch": "scatter-march-no-jitter",
+  "why": "The engine fault flag below. Phase 4 Task 43: the same fault as test/faults/scatter-march-no-jitter on a kept bar: it must fail the relight check's halo law on bar 01's default (night) view."
+}

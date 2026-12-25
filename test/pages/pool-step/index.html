@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit pool step</title>
+<!-- The stepped pool (Phase 4 Task 10): a still pool over the whole page with a flat floor and a lifted slab in the
+     middle, the slab the floor's own tone, so one tone sits at two depths, under the ambient light alone. The slab is
+     the field's lifted layer (tone in red, coverage in green, a hard edge). The water absorbs with depth (pure water's
+     coefficients, no pull): the absorb law's second test page (test/pages/pool-depth/pool-depth.test.ts). Every look
+     value is cited or the builder's (notes.md). -->
+<style>
+  :root {
+    --ground: oklch(0.96 0.015 220);
+    --ink: oklch(0.3 0.05 240);
+    --accent: oklch(0.8 0.03 220);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.25 0.03 240);
+      --ink: oklch(0.92 0.02 210);
+      --accent: oklch(0.8 0.03 220);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  // A still pool (wave height 0, rate 0): the eye meets the floor straight down. The floor is 1 short side deep; the
+  // slab lies 0.6 off it, so it sits 0.4 deep. One short side is 3 m.
+  const POOL = { waves: 6, speed: 0, depth: 0, floor: 1.0, metres: 3 };
+  const RISE = 0.6;
+  // The one tone of the floor and the slab: the accent, ramp position 0.5, as a red code (128 / 255 = 0.502).
+  const TONE = 128;
+  // The slab covers the middle 0.7 of the page each way (about half the floor).
+  const SLAB = 0.7;
+
+  function slab(w, h) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const img = new ImageData(w, h);
+    const [x0, x1, y0, y1] = [w * (1 - SLAB) / 2, w * (1 + SLAB) / 2, h * (1 - SLAB) / 2, h * (1 + SLAB) / 2];
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4;
+        img.data[o] = TONE;
+        img.data[o + 1] = x + 0.5 >= x0 && x + 0.5 < x1 && y + 0.5 >= y0 && y + 0.5 < y1 ? 255 : 0;
+        img.data[o + 3] = 255;
+      }
+    c.getContext("2d").putImageData(img, 0, 0);
+    return c;
+  }
+  // The floor is one flat tone, so it is 1 x 1 (as bar 05's floor): sampled linear and clamped, one tone everywhere.
+  const tone = document.createElement("canvas");
+  tone.width = tone.height = 1;
+  const t1 = new ImageData(1, 1);
+  t1.data[0] = TONE;
+  t1.data[3] = 255;
+  tone.getContext("2d").putImageData(t1, 0, 0);
+
+  const q = new URLSearchParams(location.search);
+  const seed = Number(q.get("seed") ?? 1);
+  const w = Math.max(1, Math.round(innerWidth));
+  const h = Math.max(1, Math.round(innerHeight));
+  window.painter = paint(document.querySelector("canvas"), {
+    seed,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.water({ ...POOL, layer: { picture: slab(w, h), rise: RISE } })],
+    materials: [materials.water({ under: tone, absorb: { pull: 0, pullTarget: "ground" } })],
+    lights: [lights.ambient(1.0)],
+  });
+</script>
+</body>
+</html>

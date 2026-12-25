@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit ocean analytic</title>
+<!-- fields.ocean's test page (the analytic sea) (Phase 4 Task 4): the open sea to the horizon, read by materials.water({ body }),
+     under lights.sun and lights.artistSky. The sea, camera position, sun and sky's tokens, strengths and shape are bar 15's
+     (bars/15-golden-sea; the sky and sun as test/pages/artist-sky.html). test/pages/ocean-analytic.test.ts reads it: the probe
+     against the TypeScript twin (src/engine/ocean/analytic.ts), the report, the seed, and the ortho path. `relight --laws sky,highlight` reads the sky and
+     highlight laws on it (Task 6: the sea's glint, whose highlight law the sky law's part (c) judges under this camera).
+     THE LENS (builder, chosen from geometry before any reading): fovY 90 degrees, not bar 15's 24. The sun's second test position
+     is its declared direction swung 60 degrees about the sheet's z axis (lights/basic.ts `swing`). The declared sun is 3 degrees up
+     and 5 degrees right of the view, so the swung one lies 55 degrees to the left of the view axis (direction (-0.818, 0.573,
+     0.052), tan 55 = 1.43 off axis) and no 24 degree lens holds it (task-2b-report.md, Finding 1). At the law's 960 x 540 view the
+     horizontal half-extent is tan(fovY/2) x 16/9 = 1.78 at fovY 90, so the disc sits at 1.43 / 1.78 = 80% of the half-width: in frame
+     with a margin for its glow. A narrower lens in that view (fovY 80: 1.49 / 1.43) would leave it a hair from the edge.
+     Query options, off by default: `ortho=1` drops the camera and the air (the standalone path), `seed=<n>`, `detail=<0..1>`, `flat=1` (a still pool, no sea);
+     `glint=off`, `gscale=<n>` and `glitter=off` change the sea's glint (the glint rows of the test); `fault=<name>` plants an engine test fault by name (paint.ts TEST_FAULTS). -->
+<style>
+  :root {
+    --ground: oklch(0.95 0.025 80);
+    --ink: oklch(0.22 0.04 255);
+    --glow: oklch(0.8 0.12 65);
+    --dusk: oklch(0.62 0.09 30);
+    --sea: oklch(0.42 0.06 240);
+    --sky-zenith: oklch(0.51 0.02 244);
+    --sky-haze: oklch(0.7 0.12 48);
+    --sky-warm: oklch(0.75 0.12 53);
+    --sky-sol: oklch(0.9 0.11 87);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.17 0.03 255);
+      --ink: oklch(0.95 0.025 80);
+      --glow: oklch(0.56 0.13 45);
+      --dusk: oklch(0.42 0.08 25);
+      --sea: oklch(0.27 0.05 245);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script>{ const f = new URLSearchParams(location.search).get("fault"); if (f) globalThis.__PAINT_TEST_FAULT = f; }</script>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  const ORTHO = q.get("ortho") === "1";
+  // Bar 15's camera position and aim; the lens is this page's own (header).
+  const CAMERA = { kind: "perspective", eye: [0, -0.6554, 0.04], target: [0, 0.3446, -0.002511], up: [0, 0, 1], fovY: 90 };
+  const OCEAN = { wind: { speed: 10, heading: -Math.PI / 2 + 0.35 }, metres: 100 };
+  const SUN = { dir: [0.08704, 0.99483, 0.05234], level: 1, kelvin: 3000 };
+  const AIR = { density: 0.0001956, metres: 100 };
+  // The sea's sun glint: scale 0.125 is the owner's value by eye, density 0.3 and rate 14 a second the builder's glitter; under the ortho camera the material has none.
+  // Query options for the glint rows: `glint=off` (the kit's round lobe), `gscale=<n>`, `glitter=off`.
+  const GLINT = q.get("glint") === "off" ? null : { scale: Number(q.get("gscale") ?? 0.125), ...(q.get("glitter") === "off" ? {} : { glitter: { density: 0.3, rate: 14 } }) };
+  const SEA = matchMedia("(prefers-color-scheme: dark)").matches ? 0.25 : 0.75;
+
+  // `flat=1`: a still pool (fields.water at depth 0) in the sea's place, the flat page the ortho row's "not flat" limit is set against.
+  const FLAT = q.get("flat") === "1";
+  const tone = document.createElement("canvas");
+  tone.width = tone.height = 1;
+  const t1 = new ImageData(1, 1);
+  t1.data[3] = 255;
+  tone.getContext("2d").putImageData(t1, 0, 0);
+  const everywhere = fields.shape({
+    writes: ["slot"],
+    glsl: /* glsl */ `
+vec4 field(vec2 uv, vec2 q) { return vec4(0.0, 1.0, 0.0, 1.0); }
+`,
+  });
+
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    ...(q.get("detail") !== null ? { detail: Number(q.get("detail")) } : {}),
+    ...(ORTHO ? {} : { camera: CAMERA, air: AIR }),
+    palette: fromPage({
+      ground: "--ground",
+      ink: "--ink",
+      accents: ["--glow", "--dusk", "--sea"],
+      named: { zenith: "--sky-zenith", haze: "--sky-haze", warm: "--sky-warm", sol: "--sky-sol" },
+    }),
+    fields: FLAT ? [fields.water({ waves: 6, speed: 0, depth: 0, floor: 1.0 }), everywhere] : [fields.ocean(OCEAN)],
+    materials: FLAT ? [materials.water({ under: tone })] : [materials.water({ body: SEA, ...(ORTHO || GLINT === null ? {} : { glint: GLINT }) })],
+    lights: [
+      lights.sun(SUN),
+      lights.artistSky({
+        zenith: { token: "zenith", strength: 0.11574 },
+        haze: { token: "haze", strength: 0.4256 },
+        warm: { token: "warm", strength: 0.48295 },
+        sol: { token: "sol", strength: 0.8346 },
+        sun: SUN.dir,
+        shape: { uB: 0.03505, uW: 0.0782, q: 143, gc: (1.204 * Math.PI) / 180 },
+        below: "none",
+      }),
+    ],
+  });
+</script>
+</body>
+</html>

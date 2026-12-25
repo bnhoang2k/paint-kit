@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/studio",
+  "switch": "studio-panel-baked",
+  "why": "Each studio panel's colour is resolved once, against the first palette the paint read (paint.ts); the walls still follow. A token change leaves the panels, and their reflection, as they were: row (c) of test/pages/studio/studio.test.ts should fail on it."
+}

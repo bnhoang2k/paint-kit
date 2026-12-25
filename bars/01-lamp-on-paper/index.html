@@ -5,11 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Lamp on paper</title>
 <!-- Bar 01, lamp on paper (from Platen; study.md). A paper sheet with typed words drawn into its ink, a lamp on a
-     rail near the bottom aimed up the page, and the room light (ambient). Night is the room light turned down with
-     the lamp on; day is the room light up with the lamp out. The palette never changes between them: night is
-     light, not a theme. The lamp follows the pointer along the rail; a hold on its capsule switches day and night.
-     Light 0 is the lamp (relight's falloff and relief laws use it), light 1 the ambient. bar.json names the text:
-     #typed is lit (the lamp decides whether it reads), #hold-hint and #mode-label always read. -->
+     rail near the bottom aimed up the page, sun through a window (a key with a window gobo), the sky, and the room
+     light (ambient). Night is the lamp on a dim room; day is the window and the sky with the lamp out. The light list
+     is the same in both modes ([lamp, key, sky, ambient]) and a mode sets levels only, so a switch never recompiles.
+     The palette never changes between them: night is light, not a theme. The lamp follows the pointer along the rail;
+     a hold on its capsule switches day and night; `?mode=day` opens in day. A light at level 0 declares no law, so
+     at night relight reads the lamp (relief, falloff) and in day the key (relief, gobo); the
+     sky fills the gobo's shade, and bar.json does not list fill (notes.md, Day).
+     bar.json names the text: #typed is lit (the lamp decides whether it reads), #hold-hint and #mode-label always
+     read. -->
 <style>
   :root {
     --ground: oklch(0.93 0.012 85);
@@ -17,6 +21,10 @@
     --accent: oklch(0.76 0.13 70);
     /* Screen text over the paint at night: the paper's own light colour on the darkened sheet. */
     --night-text: var(--ground);
+    /* The rail sits near the paper's own tone so it reads passive; the housing at night is the scheme's dark tone,
+       so the lit slot carries the light. */
+    --rail: color-mix(in oklch, var(--ink) 70%, var(--ground));
+    --housing: var(--ink);
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -24,6 +32,8 @@
       --ink: oklch(0.91 0.02 85);
       --accent: oklch(0.8 0.12 70);
       --night-text: var(--ink);
+      --rail: color-mix(in oklch, var(--ink) 35%, var(--ground));
+      --housing: var(--ground);
     }
   }
   html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
@@ -54,31 +64,40 @@
   #typed p { margin: 0; }
 
   /* The rail and the lamp. Positions are fractions of the page, the same frame the lamp light uses. */
-  .rail { position: absolute; left: 8%; right: 8%; top: 80%; height: 6px; margin-top: -3px; border-radius: 3px;
-    background: var(--ink); }
-  .rail::before, .rail::after { content: ""; position: absolute; top: -4px; width: 10px; height: 14px; border-radius: 3px;
-    background: var(--ink); }
-  .rail::before { left: -4px; }
-  .rail::after { right: -4px; }
+  .rail { position: absolute; left: 8%; right: 8%; top: 80%; height: 4px; margin-top: -2px; border-radius: 2px;
+    background: var(--rail); }
+  .rail::before, .rail::after { content: ""; position: absolute; top: -3px; width: 6px; height: 10px; border-radius: 2px;
+    background: var(--rail); }
+  .rail::before { left: -2px; }
+  .rail::after { right: -2px; }
   .lamp { position: absolute; top: 0; bottom: 0; left: calc(var(--x, 0.5) * 100%); width: 0; }
-  /* The head sits a fixed 26 px above the capsule's centre (its post meets the capsule's top edge), so at any
-     viewport height the prop reads as a head on the rail, never hidden behind the capsule (review M3). */
-  .head { position: absolute; top: calc(80% - 26px); left: -10px; width: 20px; height: 4px; margin-top: -2px; border-radius: 2px;
-    background: var(--ink); }
-  .head::after { content: ""; position: absolute; left: 8px; top: 4px; width: 4px; height: 10px; background: var(--ink); }
+  /* The aperture: a recessed slot in the capsule's top edge, facing up the page, drawn above the capsule so it
+     reads as cut into the housing. The light's source sits at its centre (measure() reads this box). Its glow is
+     the lamp's own level (--glow, set from st.lamp each frame), so the slot and the pool brighten and dim together. */
+  .head { position: absolute; top: calc(80% - 9px); left: -17px; width: 34px; height: 5px; margin-top: -2.5px;
+    border-radius: 3px; z-index: 1; pointer-events: none;
+    background: color-mix(in oklch, var(--ink) 70%, var(--ground));
+    box-shadow: inset 0 1.5px 0 color-mix(in oklch, var(--ink) 85%, transparent); }
+  .head::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--night-text);
+    opacity: var(--glow, 0); }
   .capsule { position: absolute; top: 80%; left: -34px; width: 68px; height: 28px; margin-top: -14px; padding: 0;
     border-radius: 14px; border: 1.5px solid var(--ink); background: var(--ground); cursor: grab; touch-action: none;
+    background-image: linear-gradient(color-mix(in oklch, var(--ground) 12%, transparent), color-mix(in oklch, var(--ink) 14%, transparent));
+    box-shadow: 0 2px 4px -1px color-mix(in oklch, var(--ink) 35%, transparent);
     transition: background-color 0.4s; }
   .capsule:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-  :root[data-mode="night"] .capsule { background: var(--ink); border-color: var(--ground); }
-  .led { position: absolute; left: 14px; top: 50%; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%;
-    background: var(--accent); opacity: 0.25; transition: opacity 0.4s; }
-  :root[data-mode="night"] .led { opacity: 1; }
+  :root[data-mode="night"] .capsule { background-color: var(--housing); border-color: color-mix(in oklch, var(--night-text) 40%, var(--housing)); }
+  .led { position: absolute; right: 10px; top: 50%; width: 4px; height: 4px; margin-top: -2px; border-radius: 50%;
+    background: var(--accent); opacity: 0.2; transition: opacity 0.4s; }
+  :root[data-mode="night"] .led { opacity: 0.7; }
   /* The capsule's tooltip: shown on hover or keyboard focus, under the capsule. */
   .tip { position: absolute; top: calc(80% + 24px); left: 0; transform: translateX(-50%); visibility: hidden; white-space: nowrap;
     padding: 4px 8px; border-radius: 6px; background: var(--ink); color: var(--ground); font: 500 12px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
   .capsule:hover + .tip, .capsule:focus-visible + .tip { visibility: visible; }
 </style>
+<!-- `?mode=day` opens the page in day. Read before the body draws, so the screen text and the capsule start in their day
+     colours and no colour transition runs on load. -->
+<script>if (new URLSearchParams(location.search).get("mode") === "day") document.documentElement.dataset.mode = "day";</script>
 <script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
 </head>
 <body>
@@ -118,19 +137,37 @@
 
   // LAMP: every number that places the light or times a beat. notes.md gives each one's source and why.
   const LAMP = {
-    y: 0.76,          // the head's height on the page: replaced on load and resize by the .head box's centre
-    z: 0.2,           // bulb height over the paper, short-side units
+    y: 0.76,          // the slot's height on the page: replaced on load and resize by the .head box's centre
+    z: 0.35,          // bulb height over the paper, short-side units
     aimY: 0.3,        // aims up the page at a grazing angle
     cone: 62,         // half angle, degrees
     soft: 22,         // soft edge inside the cone, degrees
-    level: 0.1,       // light on a flat sheet at the aim point, on light paper
-    levelDark: 0.20,  // the same on dark paper (dark scheme): the owner's look call from the sweep in notes.md
+    level: 0.1428,    // light on a flat sheet at the aim point, on light paper: matched to the old lamp (notes.md)
+    levelDark: 0.2861, // the same on dark paper: matched to the owner's 0.20 call on the old lamp (notes.md)
     kelvin: 5000,     // warm white
+    scatter: 1,       // the share of the air's scatter the lamp shows as its halo: all of it (notes.md, "Night halo")
     railMin: 0.12,    // the capsule's travel along the rail, page fractions: replaced on load and resize by the
     railMax: 0.88,    // centres of the two word columns, so the pool always covers one of them (notes.md)
     restX: 0.5,
   };
-  const ROOM = { night: 0.06, day: 1 };   // ambient level
+  // AIR: how much the room's air scatters (notes.md, "Night halo"). Under the ortho camera it draws no haze; it feeds
+  // the lamp's halo alone, which is the lamp's colour times its level, so it is 0 in day.
+  const AIR = { density: 0.025, metres: 2 };
+  const ROOM = { night: 0.06, day: 0 };   // ambient level; in day the sky takes its job
+  // DAY: the window key and the sky. notes.md ("Day") gives each number's source and the level target.
+  const DAY = {
+    elev: 40,         // the sun's height, degrees
+    azimuth: 135,     // from the upper left, degrees counter-clockwise from screen right
+    level: 0.85,      // the key on a flat sheet: two thirds of the old day's light
+    kelvin: 4500,     // an afternoon sun
+    gobo: { pattern: "window", height: 0.3, scale: 0.4, soft: 0.065, panes: [2, 3], aspect: 1.6, tilt: 8, frame: 0.24 },
+    sky: 1.21,        // the sky alone gives a flat face a third of the old day's light (light paper)
+    skyDark: 0.65,    // the same on dark paper
+    zenith: 1,        // the ink
+    horizon: 0,       // the ground
+  };
+  const rad = Math.PI / 180;
+  const sunDir = [Math.cos(DAY.elev * rad) * Math.cos(DAY.azimuth * rad), Math.cos(DAY.elev * rad) * Math.sin(DAY.azimuth * rad), Math.sin(DAY.elev * rad)];
   const BEAT = {
     dimS: 0.4,        // day to night: the room light goes down (frames 0.1 to 0.5 s)
     growS: 0.5,       // then the cone grows (frames 0.5 to 1.0 s)
@@ -152,7 +189,12 @@
 
   // The light's state. Only a pointer, a key or a hold changes it; with none of those (the checks) the page never
   // calls set, so the hook's own light changes stand.
-  const st = { x: LAMP.restX, target: LAMP.restX, lamp: 1, room: ROOM.night, mode: "night", tween: null };
+  // `lamp` and `sun` are 0..1 shares of the lamp's and the day lights' (key and sky) levels; `room` is the ambient.
+  // The mode the page opens in was read from `?mode=` in the head (data-mode).
+  const LEVELS = { night: { lamp: 1, sun: 0, room: ROOM.night }, day: { lamp: 0, sun: 1, room: ROOM.day } };
+  const mode0 = root.dataset.mode === "day" ? "day" : "night";
+  const st = { x: LAMP.restX, target: LAMP.restX, ...LEVELS[mode0], mode: mode0, tween: null };
+  modeLabel.textContent = mode0 === "day" ? "Day mode" : "Night mode";
 
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   // Layout-derived light numbers (boxes only, no colour reads). The bulb is the head's centre. The travel stops at
@@ -179,13 +221,17 @@
       soft: LAMP.soft,
       level: (darkPaper.matches ? LAMP.levelDark : LAMP.level) * st.lamp,
       kelvin: LAMP.kelvin,
+      scatter: LAMP.scatter,
     }),
+    lights.key({ dir: sunDir, level: DAY.level * st.sun, kelvin: DAY.kelvin, gobo: DAY.gobo }),
+    lights.sky({ level: (darkPaper.matches ? DAY.skyDark : DAY.sky) * st.sun, zenith: DAY.zenith, horizon: DAY.horizon }),
     lights.ambient(st.room),
   ];
 
   const painter = paint(document.querySelector("canvas"), {
     seed: Number(new URLSearchParams(location.search).get("seed") ?? 1),
     detail: 0.6,
+    air: AIR,
     palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
     fields: [fields.sheet({ warp: 0.4 }), fields.text({ selector: "#typed" })],
     materials: [materials.paper()],
@@ -193,7 +239,10 @@
   });
 
   const ease = (u) => u * u * (3 - 2 * u);
-  const place = () => lampEl.style.setProperty("--x", String(st.x));
+  const place = () => {
+    lampEl.style.setProperty("--x", String(st.x));
+    lampEl.style.setProperty("--glow", String(st.lamp));
+  };
   place();
 
   // One frame loop for the page's own motion: the lamp easing to the pointer, and a day or night tween.
@@ -215,6 +264,7 @@
       const u = (t, from, len) => clamp((t - from) / len, 0, 1);
       st.room = tw.room0 + (tw.room1 - tw.room0) * ease(u(tw.t, tw.roomAt, tw.roomLen));
       st.lamp = tw.lamp0 + (tw.lamp1 - tw.lamp0) * ease(u(tw.t, tw.lampAt, tw.lampLen));
+      st.sun = tw.sun0 + (tw.sun1 - tw.sun0) * ease(u(tw.t, tw.roomAt, tw.roomLen));
       if (tw.t >= tw.end) st.tween = null;
       else busy = true;
     }
@@ -232,17 +282,19 @@
     st.mode = toDay ? "day" : "night";
     root.dataset.mode = st.mode;
     modeLabel.textContent = toDay ? "Day mode" : "Night mode";
-    const room1 = toDay ? ROOM.day : ROOM.night;
-    const lamp1 = toDay ? 0 : 1;
+    const { room: room1, lamp: lamp1, sun: sun1 } = LEVELS[st.mode];
     if (reduced.matches) {
       st.tween = null;
       st.room = room1;
       st.lamp = lamp1;
+      st.sun = sun1;
     } else {
-      // To day: the cone goes out as the room brightens. To night: the room dims, then the cone grows.
+      // To day: the cone goes out as the window and the sky come up. To night: the daylight dims to the room's,
+      // then the cone grows. The room light and the daylight share one ramp (`roomAt`, `roomLen`).
+      const from = { room0: st.room, room1, sun0: st.sun, sun1, lamp0: st.lamp, lamp1 };
       st.tween = toDay
-        ? { t: 0, room0: st.room, room1, roomAt: 0, roomLen: BEAT.outS, lamp0: st.lamp, lamp1, lampAt: 0, lampLen: BEAT.outS, end: BEAT.outS }
-        : { t: 0, room0: st.room, room1, roomAt: 0, roomLen: BEAT.dimS, lamp0: st.lamp, lamp1, lampAt: BEAT.dimS, lampLen: BEAT.growS, end: BEAT.dimS + BEAT.growS };
+        ? { t: 0, ...from, roomAt: 0, roomLen: BEAT.outS, lampAt: 0, lampLen: BEAT.outS, end: BEAT.outS }
+        : { t: 0, ...from, roomAt: 0, roomLen: BEAT.dimS, lampAt: BEAT.dimS, lampLen: BEAT.growS, end: BEAT.dimS + BEAT.growS };
     }
     request();
   }

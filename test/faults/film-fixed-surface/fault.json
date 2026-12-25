@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/film.html",
+  "switch": "tilt-surface-fixed",
+  "why": "The surface does not turn when the page tilts. It must fail: (a) tilt (task-18-law-design.md, \"Planted faults\"). The thin-film test page (Phase 2 Task 18): two film panels on a matte desk under one key light. The film's thickness runs along the sheet's param channel: the left panel runs param 0 to 1 bottom to top, the right panel 1 to 0, so each thickness sits at two far-apart places. The desk is flat and still, and no field reads the clock. Cited values: thickness 100 to 400 nm and index 1.3 are glTF KHR_materials_iridescence's defaults."
+}

@@ -1,0 +1,10 @@
+{
+  "id": "sky-test",
+  "reference": { "shelfKey": "none", "title": "Matte ground and a still pool under the sky, seen by a low perspective camera with the horizon in frame: the sky above the horizon, its fill on the matte and its reflection in the pool (the sky law). This page tests the sky law alone: the key's relief law fails on it by design, because of the page's build (notes.md, Relief fails here by design)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["sky"],
+  "alive": { "rests": "a still pool under a still sky holds still" },
+  "beats": ["Opens on a pale sky over a low horizon, a strip of bare ground below it, and the sheet: warm matte ground on the left and a still pool on the right that mirrors the sky"]
+}

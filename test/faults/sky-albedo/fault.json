@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/sky",
+  "switch": "sky-albedo",
+  "why": "Where a ray misses the plane, the sky is drawn as a surface colour lit by the ambient light alone (lights/sky.ts pkSkyAmbient, shade.ts main()'s PK_SKY_SEEN block under PK_FAULT_SKY_ALBEDO), the blind page's construction, so the visible sky follows the ambient's level. The sky law's (b) should fail on it (test/pages/sky/sky-law.test.ts)."
+}

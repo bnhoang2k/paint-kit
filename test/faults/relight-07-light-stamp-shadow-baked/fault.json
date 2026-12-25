@@ -1,0 +1,5 @@
+{
+  "page": "bars/07-light-stamp",
+  "switch": "shadow-baked",
+  "why": "The shadow is cast once from the light's declared place (test position 0) and held there, so it stays when the light moves while the light's own shading moves. Fails the shadow law's shift (b). It must fail the relight check on a kept bar as well as on its test page (Phase 2 Task 25). The rest of the page, its settings and its query options are the bar's."
+}

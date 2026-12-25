@@ -10,7 +10,9 @@
      pixels that cannot move with a light; the discs' own highlight does move. The relight highlight law must read
      the discs, not the ground (test/pages/relight.test.ts). Each disc's edge is anti-aliased over one texel either
      side, as bar 06's tiles are. Lights: a key from the upper left (light 0) and ambient (light 1). The tokens are
-     this page's palette, light and dark. -->
+     this page's palette, light and dark. `?screen=1` adds the finish's halftone screen after light (cell 8 CSS px,
+     angle 45, bed at ramp 0.5: builder, halftone-slots.html's values copied, not tuned), so the linear read's alpha
+     rule can be read on a screened page with coverage edges (test/pages/linear/linear.test.ts, row d4). -->
 <style>
   :root {
     --ground: oklch(0.95 0.015 85);
@@ -56,7 +58,9 @@ vec4 field(vec2 uv, vec2 q) {
 `,
   });
 
+  const screened = new URLSearchParams(location.search).get("screen") === "1";
   paint(document.querySelector("canvas"), {
+    ...(screened ? { finish: { halftone: { cell: 8, angle: 45, ground: 0.5 } } } : {}),
     seed: 1,
     detail: 0.6,
     palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),

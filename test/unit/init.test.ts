@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { init, nextSteps } from "../../src/cli/init.ts";
 import { UsageError, resolveTarget, servedRootFor } from "../../src/checks/gate.ts";
 import { REPO_ROOT } from "../../src/checks/root.ts";
+import { barFiles, staticFindings } from "../../src/checks/palette.ts";
 
 // Everything here lives outside the repo, as a project that uses the kit does.
 const tmp = mkdtempSync(path.join(tmpdir(), "paint-kit-init-"));
@@ -90,5 +91,24 @@ describe("the gate's served root for a page outside the kit", () => {
   it("keeps serving the kit repo for a page inside it", () => {
     expect(servedRootFor(path.join(REPO_ROOT, "bars/01-lamp-on-paper"))).toBe(REPO_ROOT);
     expect(resolveTarget(path.join(REPO_ROOT, "bars/01-lamp-on-paper"), {}, "http://x").url).toBe("http://x/bars/01-lamp-on-paper/index.html");
+  });
+});
+
+describe("the palette scan of a page that sits in its init folder", () => {
+  it("reads the page's own files, a dist/ file of its own included, and never the engine copy init wrote", () => {
+    // The kit's engine holds colour code (a blind page had to move out of its init folder to pass the scan).
+    const kit = fakeKit("kit-f");
+    writeFileSync(path.join(kit, "dist/src/engine/index.js"), "ctx.fillStyle = '#fa0';\n");
+    const site = path.join(tmp, "site-f");
+    init(site, kit);
+    writeFileSync(path.join(site, "index.html"), "<script>const x = 1;</script>\n");
+    writeFileSync(path.join(site, "sea.js"), "export const sea = 1;\n");
+    mkdirSync(path.join(site, "dist/page"), { recursive: true });
+    writeFileSync(path.join(site, "dist/page/own.js"), "el.style.color = 'red';\n");
+    const files = barFiles(site).map((f) => path.relative(site, f).split(path.sep).join("/"));
+    expect(files.sort()).toEqual(["dist/page/own.js", "sea.js"]);
+    const found = staticFindings(path.join(site, "index.html"), true);
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("own.js");
   });
 });

@@ -1,0 +1,39 @@
+{
+  "id": "palette-trim_paint-plain-no-light",
+  "name": "trim_paint",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (plain, not drawn): a copy of swatches/trim_paint with no light, so the canvas is black; the plain page skips render's blank floor, so the palette check must fail it at every seed (the frame ignores the tokens)."
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 640,
+    "height": 640
+  },
+  "tile": {
+    "metres": 0.5,
+    "repeat": true,
+    "detailScaleMm": 1.04
+  },
+  "beats": [
+    "A square of painted trim, brush ridges running up it over a faint wood grain, lit from one side, that repeats with no seam"
+  ]
+}

@@ -38,12 +38,16 @@ export type GlassOptions = ToneOptions & {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 export function glass(opts: GlassOptions): Material {
+  const transmit = clamp(opts.transmit ?? 0.9, 0, 1);
   return {
     id: "glass",
+    props: { ...opts },
+    with: (p) => glass({ ...opts, ...p } as GlassOptions),
     laws: ["transmit"],
+    ...(transmit > 0 ? { transmit: true as const } : {}),
     uniforms: {
       frost: Math.max(0, opts.frost),
-      transmit: clamp(opts.transmit ?? 0.9, 0, 1),
+      transmit,
       rim: clamp(opts.rim ?? 0.6, -1, 1),
       rimWidth: Math.max(1e-4, opts.rimWidth ?? 0.008),
       gloss: clamp(opts.gloss ?? 0.3, 0, 1),
@@ -54,7 +58,12 @@ export function glass(opts: GlassOptions): Material {
       TONE_GLSL +
       /* glsl */ `
 uniform float u_$_frost, u_$_transmit, u_$_rim, u_$_rimWidth, u_$_gloss, u_$_etch;
+#ifdef PK_CAMERA
+// Under a perspective camera the sheet has mips: coverage averages over the footprint (glsl/sample.ts).
+float $_cov(vec2 uv) { return clamp(sheetDecode(pkSheetRead(uSheet, uv)).y, 0.0, 1.0); }
+#else
 float $_cov(vec2 uv) { return clamp(sheetDecode(texture(uSheet, uv)).y, 0.0, 1.0); }
+#endif
 MatOut mat_$(Surf s) {
   MatOut m = matBase(s, u_$_tone);
   float side = min(uSheetSize.x, uSheetSize.y);

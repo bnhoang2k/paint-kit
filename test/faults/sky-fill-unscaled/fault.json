@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/sky",
+  "switch": "sky-fill-unscaled",
+  "why": "The sky's fill is divided by its zenith's luminance (lights/sky.ts light_$ under PK_FAULT_SKY_FILL_UNSCALED), so the dome and the reflection follow the sky's level and the fill does not. The sky law's (a) should fail on it in the matte's fill alone (test/pages/sky/sky-law.test.ts)."
+}

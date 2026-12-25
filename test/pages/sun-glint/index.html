@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit sun-glint</title>
+<!-- The sun's glint (Phase 4 Task 25 part B round 2, row (e)): test/pages/islands.html's call with lights.key replaced
+     by lights.sun with the same props, drawn through the ortho camera, so the highlight law (whose camera rule reads
+     partial under any perspective camera) reads the sun on a page with no key. A grid of domed, glossy sheen discs on a
+     bare page; the ground between them is unlit. test/pages/sun/sun.test.ts row (e) reads it; notes.md cites every
+     value. Under the ortho camera no ray misses the plane, so the sun's disc and glow do not compile. -->
+<style>
+  :root {
+    --ground: oklch(0.95 0.015 85);
+    --ink: oklch(0.22 0.03 260);
+    --accent: oklch(0.45 0.03 240);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.2 0.02 255);
+      --ink: oklch(0.93 0.02 85);
+      --accent: oklch(0.55 0.04 240);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  // Discs on a 5 x 3 grid, 0.2 short-side units apart, radius 0.07, each domed (a spherical cap 0.03 high), so a
+  // key from any side lights the part that faces it.
+  const discs = fields.shape({
+    writes: ["height", "coverage", "slot"],
+    uniforms: { uPitch: 0.2, uRadius: 0.07, uDome: 0.03 },
+    glsl: /* glsl */ `
+uniform float uPitch, uRadius, uDome;
+vec4 field(vec2 uv, vec2 q) {
+  vec2 grid = vec2(5.0, 3.0);
+  vec2 p = q + 0.5 * grid * uPitch;
+  vec2 id = floor(p / uPitch);
+  if (any(lessThan(id, vec2(0.0))) || any(greaterThanEqual(id, grid))) return vec4(0.0, 0.0, 0.0, -1.0);
+  vec2 local = p - (id + 0.5) * uPitch;
+  float r = length(local) / uRadius;
+  float aa = 1.0 / min(uRes.x, uRes.y);
+  float cov = 1.0 - smoothstep(-aa, aa, length(local) - uRadius);
+  if (cov <= 0.0) return vec4(0.0, 0.0, 0.0, -1.0);
+  return vec4(uDome * (1.0 - min(r * r, 1.0)), cov, 0.0, 0.0);
+}
+`,
+  });
+
+  const q = new URLSearchParams(location.search);
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    camera: { kind: "ortho" },
+    detail: 0.6,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [discs],
+    materials: [materials.sheen({ roughness: 0.3 })],
+    // test/pages/islands.html's key, as a sun with the same props (kelvin the default, D65, as there).
+    lights: [lights.sun({ dir: [-0.45, 0.55, 0.7], level: 0.6 }), lights.ambient(0.3)],
+  });
+</script>
+</body>
+</html>

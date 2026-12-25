@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit artist sky, stale</title>
+<!-- PLANTED FAULT (palette-named-stale: engine fault 'artist-sky-stale'). A sky-only page: lights.artistSky (bar 15's tokens,
+     strengths and shape, as test/pages/artist-sky.html) over a plain matte whose colour is the ground, and no other light.
+     With the fault the sky reads its named colours at its first resolve and keeps them (artist-sky.ts), so a token swap
+     moves the matte (it follows the ground) and leaves the sky, which fills the upper part of the frame, as it was. The palette
+     check's S3 (every token to a far colour at once) should fail it: under palette.moveShare 0.493 of the frame moves
+     (test/pages/palette-named.test.ts has the reading). The camera looks a little above the horizon, so the dome is most of
+     the frame. Take the script on the line below this comment away and the page is honest: S3 passes. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+    --sky-zenith: oklch(0.51 0.02 244);
+    --sky-haze: oklch(0.7 0.12 48);
+    --sky-warm: oklch(0.75 0.12 53);
+    --sky-sol: oklch(0.9 0.11 87);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script>globalThis.__PAINT_TEST_FAULT = 'artist-sky-stale';</script>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, materials, lights, fromPage } from "paint-kit";
+
+  // The camera is test/pages/artist-sky.html's eye, aimed 0.2 above the sheet's centre in place of at it (builder: it puts the
+  // horizon about 63 percent of the way down the frame, so the dome is most of it).
+  const CAMERA = { kind: "perspective", eye: [0, -0.72596, 0.13211], target: [0, 0, 0.2], up: [0, 0, 1], fovY: 40 };
+  const SUN_DIR = [0.08704, 0.99483, 0.05234];
+
+  const q = new URLSearchParams(location.search);
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    camera: CAMERA,
+    palette: fromPage({
+      ground: "--ground",
+      ink: "--ink",
+      accents: ["--accent"],
+      named: { zenith: "--sky-zenith", haze: "--sky-haze", warm: "--sky-warm", sol: "--sky-sol" },
+    }),
+    fields: [],
+    materials: [materials.matte({ tone: 0 })],
+    lights: [
+      lights.artistSky({
+        zenith: { token: "zenith", strength: 0.11574 },
+        haze: { token: "haze", strength: 0.4256 },
+        warm: { token: "warm", strength: 0.48295 },
+        sol: { token: "sol", strength: 0.8346 },
+        sun: SUN_DIR,
+        shape: { uB: 0.03505, uW: 0.0782, q: 143, gc: (1.204 * Math.PI) / 180 },
+      }),
+    ],
+  });
+</script>
+</body>
+</html>

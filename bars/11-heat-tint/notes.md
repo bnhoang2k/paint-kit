@@ -48,7 +48,7 @@ panel's ends, which makes rim marks): the bar's height falls to 0 at every side.
 | cap | 0.03 | builder | Each end rounds down to the desk over 18 px, so the height never steps at the outline (no rim marks). Each cap keeps its end's thickness |
 | Hot end | top (param 1) | builder | Bands read top to bottom: blue, purple, brown, straw |
 | Falloff | linear in position along the body, between the caps | builder | No source gives the bar's temperature profile or oxide growth along it. Linear gives each nm of oxide the same length, so each band's share of the bar is its share of the thickness range |
-| Desk | `DESK = { warp: 0.004, freq: 2.2, clear: 0.03 }` | bar 10's page | A still seeded fbm (no clock), flat within 0.03 ss of the bar so the bar meets it at height 0 |
+| Desk | `DESK = { warp: 0.03, freq: 2.2, clear: 0.03 }` | warp: the owner's pick, 2026-11-25; freq and clear: bar 10's page | A still seeded fbm (no clock), flat within 0.03 ss of the bar so the bar meets it at height 0. The warp was 0.004 (bar 10's); once the relight check tested the key's own relief law, the light-scheme desk read 0.0050 (limit 0.013). The owner picked 0.030 from a side-by-side of 0.030, 0.045 and 0.060 (seed 1 light relief 0.0135, 0.0184, 0.0233) |
 
 ## Brushed grain (`GRAIN`, second field)
 

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/ocean-analytic.html",
+  "switch": "ocean-analytic-slow-long",
+  "why": "The fault flag is set (glsl/ocean.ts, PK_FAULT_*): only the waves over 8.97 m (the law's first band) advance at 0.5 omega, so the ocean law's (a) fails on band 0 alone."
+}

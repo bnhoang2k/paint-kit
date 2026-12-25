@@ -2,6 +2,7 @@
 // that has a film. The colour itself is read on the screen in test/pages/film.test.ts.
 import { describe, expect, it } from "vitest";
 import * as engine from "../../src/engine/index.ts";
+import { madeBy } from "../../src/engine/kit.ts";
 import { FILM_TAPS, filmLineSum, filmPhase } from "../../src/engine/glsl/film.ts";
 import { spectrumWhite } from "../../src/engine/glsl/spectrum.ts";
 import { film } from "../../src/engine/materials/film.ts";
@@ -14,7 +15,9 @@ const deg = (r: number) => (r * 180) / Math.PI;
 
 describe("materials.film", () => {
   it("is in the engine's materials, with the iridescence and highlight laws and its film data", () => {
-    expect(engine.materials.film).toBe(film);
+    // The public factory is this one, marked as the kit's (src/engine/kit.ts): same material, same GLSL.
+    expect(engine.materials.film({ ...ok, range: [100, 400] }).glsl).toBe(film({ ...ok, range: [100, 400] }).glsl);
+    expect(madeBy(engine.materials.film({ ...ok, range: [100, 400] }))).toBe("materials.film");
     const m = film({ ...ok, range: [100, 400] });
     expect(m.laws).toEqual(["iridescence", "highlight"]);
     expect(m.film).toEqual({ range: [100, 400], ior: 1.3, base: "dielectric" });
@@ -60,13 +63,13 @@ describe("materials.film", () => {
 
   it("the shade pass compiles the film only on a page with a film, and the spectrum once beside foil", () => {
     const key = engine.lights.key({ dir: [0.5, 0, 0.87], level: 0.8 });
-    const plain = shadeSource([engine.materials.matte()], [key], true);
+    const plain = shadeSource([engine.materials.matte()], [key]);
     expect(plain).not.toMatch(/#define PK_FILM|vec3 filmSpec\(|PK_SPECTRUM_LUT/);
-    const withFilm = shadeSource([engine.materials.matte(), film({ ...ok, range: [100, 400] })], [key], true);
+    const withFilm = shadeSource([engine.materials.matte(), film({ ...ok, range: [100, 400] })], [key]);
     expect(withFilm).toMatch(/#define PK_FILM\n/);
     expect(withFilm).toMatch(/vec3 filmSpec\(MatOut m/);
     expect(withFilm).not.toMatch(/#define PK_GRATING\n/);
-    const both = shadeSource([film({ ...ok, range: [100, 400] }), foil({ spacing: 1.5, pull: 0.3, pullTarget: "nearest" })], [key], true);
+    const both = shadeSource([film({ ...ok, range: [100, 400] }), foil({ spacing: 1.5, pull: 0.3, pullTarget: "nearest" })], [key]);
     expect(both.match(/const vec3 PK_SPECTRUM_LUT\[81\]/g)).toHaveLength(1);
   });
 });

@@ -2,10 +2,11 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { gate } from "../../src/checks/gate.ts";
 import { closeBrowsers, decodePng } from "../../src/checks/harness.ts";
-import { threshold } from "../../src/checks/threshold.ts";
+import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 import { makeSheet } from "../../src/checks/sheet.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { readFileSync } from "node:fs";
+import { expectStatuses, lawLine, lawStatus } from "../verdict.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 let server: { url: string; close(): Promise<void> };
@@ -23,10 +24,12 @@ const run = (rel: string, control?: boolean) => gate(path.join(ROOT, rel), { bas
 const statusOf = (r: Awaited<ReturnType<typeof run>>) => Object.fromEntries(r.results.map((c) => [c.name, c.status]));
 
 describe("plumbing checks (render, still, hygiene)", () => {
-  it("core passes all six", async () => {
+  it("core passes every check", async () => {
     const r = await run("test/pages/core.html");
     console.log(r.lines.join("\n"));
-    expect(statusOf(r)).toEqual({ render: "pass", palette: "pass", "banding-grain": "pass", still: "pass", hygiene: "pass", relight: "pass", detail: "pass", "text-contrast": "pass", flash: "pass" });
+    expect(statusOf(r)).toEqual(expectStatuses({ parts: "skip", export: "skip" }));
+    // The export check reads swatches only; a page without swatch.json skips it with this exact reason.
+    expect(r.results.find((c) => c.name === "export")!.line).toBe("export: the page is not a swatch (no swatch.json)");
     expect(r.verdict).toBe("passed");
   });
 
@@ -34,7 +37,7 @@ describe("plumbing checks (render, still, hygiene)", () => {
   // hygiene fails on every page that sets it, so those also fail hygiene. Nothing else may fail. Each fault must
   // also fail for its OWN reason: `reason` asserts the measured numbers behind the named check.
   type Measured = Record<string, Record<string, number>>;
-  const th = (n: string) => threshold(n, null);
+  const th = (n: ThresholdName) => threshold(n, null);
   const FAULTS: [string, string, boolean, (m: Measured, lines: string[]) => void][] = [
     ["core-blank", "render", false, (m) => {
       expect(m.render!.std).toBeLessThan(th("render.blankStd"));
@@ -93,11 +96,14 @@ describe("plumbing checks (render, still, hygiene)", () => {
     // core-accent-stripe is the one exception (driver ruling, Task 2d): its 15% glaze band is a second material slot
     // across the dark lamp's pool, and 5 of the 8 on-page falloff samples sit on it. The falloff fit leaves out samples
     // on a slot other than the pool's (the pool-slot rule), which drops the fit rms from 0.2615 to 0.0153, but only 3
-    // samples remain and the law needs 4. So relight is honestly partial there, for exactly that reason; lowering the
-    // minimum would be a limit change, and moving the band would rig the fault. Every other core fault leaves none.
+    // samples remain and the law needs 4. So relight is honestly partial there; lowering the minimum would be a limit
+    // change, and moving the band would rig the fault. Every other core fault leaves none. Since 04c9ee8 the lamp's aim
+    // probe runs before the sample count and its aim lands on the glaze band too, so the line names that reason first;
+    // the row still pins the 3 samples and the 5 left out on the other slot, the facts the ruling rests on.
     if (fault === "core-accent-stripe") {
       expect(r.results.filter((c) => c.status === "partial").map((c) => c.name)).toEqual(["relight"]);
-      expect(r.results.find((c) => c.name === "relight")!.line).toMatch(/dark: .*falloff PARTIAL \(only 3 samples in the full-light cone are on the page and under the finish's knee, needs 4;/);
+      expect(lawStatus(r.results.find((c) => c.name === "relight")!, "falloff", { scheme: "dark" })).toBe("partial");
+      expect(lawLine(r.results.find((c) => c.name === "relight")!, "falloff", { scheme: "dark" })).toMatch(/^falloff PARTIAL \(the lamp's aim point lands on a material slot other than the pool's slot 0, which the lamp's samples leave out; exponent [\d.]+ \(inverse square is 2\) over 3 samples \(0 left out over ink, 5 on a material slot other than the pool's slot 0\)/);
     } else if (fault !== "core-nocompile") expect(r.results.some((c) => c.status === "partial")).toBe(false);
     reason(Object.fromEntries(r.results.map((c) => [c.name, c.measured])), r.lines);
   });
@@ -105,7 +111,8 @@ describe("plumbing checks (render, still, hygiene)", () => {
   it("control is quiet in control mode", async () => {
     const r = await run("controls/spectral-drape", true);
     console.log(r.lines.join("\n"));
-    expect(statusOf(r)).toEqual({ render: "pass", palette: "skip", "banding-grain": "pass", still: "pass", hygiene: "skip", relight: "skip", detail: "skip", "text-contrast": "pass", flash: "skip" });
+    expect(statusOf(r)).toEqual(expectStatuses({ palette: "skip", hygiene: "skip", relight: "skip", detail: "skip", flash: "skip", parts: "skip", export: "skip" }));
+    expect(r.results.find((c) => c.name === "export")!.line).toBe("export: a control is not a swatch");
     expect(r.lines).toContain("control: quiet");
     expect(r.verdict).toBe("passed");
   });

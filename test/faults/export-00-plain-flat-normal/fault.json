@@ -1,0 +1,5 @@
+{
+  "page": "swatches/00-plain",
+  "switch": "export-flat-normal",
+  "why": "Swatches/00-plain: one tile of plain matte surface with soft bumpy relief, built to be exported as a tileable material. One shape field (pkTileFbm, so it repeats every tile) under materials.matte and one lights.key, seen by the default ortho camera, which frames one tile. The relief and fine-grain numbers are a controller ruling (fixture); the rest are the builder's. Each has its row in notes.md."
+}

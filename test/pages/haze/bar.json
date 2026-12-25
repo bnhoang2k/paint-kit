@@ -1,0 +1,10 @@
+{
+  "id": "haze-test",
+  "reference": { "shelfKey": "none", "title": "A flat matte ground in four tone stripes running away from the eye, in air, under the sky, seen by the STEEP perspective camera: each stripe fades toward the sky's colour at the horizon with distance (the haze law). This page tests the haze law alone: the matte's relief law fails on its flat sheet by design (notes.md, Relief fails here by design)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0,
+  "seeds": [1, 2, 3],
+  "laws": ["haze"],
+  "alive": { "rests": "a still ground under a still sky holds still" },
+  "beats": ["Opens on four matte stripes running up the frame, each paler and nearer the sky's colour the farther it lies from the eye"]
+}

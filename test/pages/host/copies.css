@@ -1,0 +1,25 @@
+/* Tokens of the standalone pages the host page copies (Phase 4 Task 20, test/pages/host/quality.test.ts): scenes.js
+   `useTokens(name)` links this sheet and sets `data-copy` on the root, so a copy paints with that page's own palette, in
+   light and dark, and its laws read the colours that page's do. Each block is copied from the page it names. */
+:root[data-copy="lights-shadow"] {
+  --ground: oklch(0.93 0.02 85);
+  --ink: oklch(0.28 0.03 260);
+  --accent: oklch(0.66 0.15 25);
+}
+:root[data-copy="water"] {
+  --ground: oklch(0.95 0.02 210);
+  --ink: oklch(0.3 0.06 240);
+  --accent: oklch(0.68 0.1 215);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-copy="lights-shadow"] {
+    --ground: oklch(0.32 0.02 260);
+    --ink: oklch(0.93 0.02 85);
+    --accent: oklch(0.72 0.14 30);
+  }
+  :root[data-copy="water"] {
+    --ground: oklch(0.26 0.04 240);
+    --ink: oklch(0.92 0.03 200);
+    --accent: oklch(0.5 0.09 220);
+  }
+}

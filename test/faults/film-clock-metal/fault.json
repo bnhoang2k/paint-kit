@@ -1,0 +1,6 @@
+{
+  "page": "test/pages/film.html",
+  "switch": "film-clock",
+  "query": "base=metal",
+  "why": "The OPD cycles on the paint clock. Size: 120 nm a second, foil's clock rate (glsl/grating.ts, iridescence-clock). It must fail: (c) (task-18-law-design.md, \"Planted faults\")."
+}

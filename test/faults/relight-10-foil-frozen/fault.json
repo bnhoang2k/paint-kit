@@ -1,0 +1,5 @@
+{
+  "page": "bars/10-foil-card",
+  "switch": "spec-fixed-light",
+  "why": "Bar 10 (the foil card) with exactly one change: the key's highlight uses the key's declared direction, not its moved one, so the foil's shine stays where it was when the key moves. The highlight law leaves printed ink out (the owner's ruling, 2026-11-25); this frozen shine must still fail it (test/pages/custom-material.test.ts)."
+}

@@ -8,7 +8,8 @@ import { hideText } from "../../src/checks/frames.ts";
 import { meanAbsDiff } from "../../src/checks/image.ts";
 import { brightMask, causticAlone, lineWidth, readCaustic, type LightInfo } from "../../src/checks/relight.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
-import { threshold } from "../../src/checks/threshold.ts";
+import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
+import { lawLine, lawStatus } from "../verdict.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const W = 960;
@@ -33,7 +34,7 @@ const runChecks = (rel: string, checks: typeof CHECKS) => gate(path.join(ROOT, r
 type Run = Awaited<ReturnType<typeof run>>;
 const statusOf = (r: Run) => Object.fromEntries(r.results.map((c) => [c.name, c.status]));
 const relightOf = (r: Run) => r.results.find((c) => c.name === "relight")!;
-const th = (n: string) => threshold(n, null);
+const th = (n: ThresholdName) => threshold(n, null);
 type Shot = Awaited<ReturnType<Awaited<ReturnType<typeof openPage>>["shot"]>>;
 /** Mean absolute RGB difference, 0..1, over the pixels `keep(x, y)` selects. */
 function regionDiff(a: Shot, b: Shot, keep: (x: number, y: number) => boolean): number {
@@ -69,7 +70,7 @@ describe("water page", () => {
     const rl = relightOf(r);
     console.log(`water\n${r.lines.join("\n")}\n${JSON.stringify(rl.measured)}`);
     expect(statusOf(r).relight).toBe("pass");
-    expect(rl.line).toMatch(/caustic pass/);
+    expect(lawStatus(rl, "caustic"), rl.line).toBe("pass");
     // The law's two conditions, read from its measures: thin lines, and lines that move in half a second.
     expect(rl.measured["caustic.concentration.light"]).toBeGreaterThanOrEqual(th("relight.causticConcentration"));
     expect(rl.measured["caustic.overlap.light"]).toBeLessThan(th("relight.causticOverlap"));
@@ -96,7 +97,8 @@ describe("water page", () => {
     const rl = relightOf(r);
     console.log(`water-static-caustics\n${r.lines.join("\n")}\n${JSON.stringify(rl.measured)}`);
     expect(statusOf(r).relight).toBe("fail");
-    expect(rl.line).toMatch(/caustic FAIL \(.*the caustic lines stand still/);
+    expect(lawStatus(rl, "caustic"), rl.line).toBe("fail");
+    expect(lawLine(rl, "caustic")).toMatch(/.*the caustic lines stand still/);
     expect(rl.measured["caustic.overlap.light"]).toBeGreaterThanOrEqual(th("relight.causticOverlap"));
   }, 120_000);
 

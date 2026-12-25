@@ -1,0 +1,5 @@
+{
+  "page": "bars/04-paper-shred",
+  "switch": "detail-dead",
+  "why": "The detail dial is wired to nothing: the page keeps the detail it declared, whatever is asked. The detail check must fail."
+}

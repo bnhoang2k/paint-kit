@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="paint-kit-swatch" content="export-wood-seam">
+<title>PLANTED FAULT: export-wood-seam</title>
+<!-- swatches/wood: one tile of a flat-sawn oak desk top glued from boards (grain up the tile), built to be exported as a tileable material.
+     One wood field (rings from each board's log geometry, pores along the grain) under a colour-led materials.matte and one lights.key, seen by
+     the default ortho camera, which frames one tile. Every look number is the builder's, with its row in notes.md. -->
+<style>
+  :root {
+    --ground: oklch(0.76 0.075 78);
+    --ink: oklch(0.3 0.06 50);
+    --accent: oklch(0.55 0.08 65);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.5 0.06 70);
+      --ink: oklch(0.2 0.04 50);
+      --accent: oklch(0.38 0.06 60);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  // Builder (notes.md): the swatch's real size, the field's counts, the key.
+  const TILE = { metres: 0.6, repeat: true };
+  const WOOD = { rings: 240, figure: 1, pores: 1 };
+  // Colour-led (REFERENCE.md, "Colour-led materials"): the reason is the material's real relief against the relief law's floor.
+  const COLOUR_LED = "a sanded, oiled oak top: its open pores and latewood step are tenths of a millimetre deep (0.0007 tile at most), far under the relief floor of 0.003 tile (1.8 mm on this 0.6 m tile), so its colour carries the look";
+  const KEY = { dir: [0.55, 0.3, 0.78], level: 0.9 };
+
+  // PLANTED FAULT: a page-written copy of the kit's wood field (woodGlsl() in src/engine/fields/wood.ts, copied as generated) where the blotch and the streak use the kit's plain fbm and snoise in place of pkTileFbm and pkTileNoise and the field keeps tiles: true, so the colour picture does not repeat and exportMaps does not refuse
+  const wood = fields.shape({
+    writes: ["height", "coverage", "ink"],
+    tiles: true,
+    uniforms: { uWood: [WOOD.rings, WOOD.figure, WOOD.pores, 0] },
+    glsl: /* glsl */ `
+uniform vec4 uWood; // not-colour: rings per tile, figure 0..1, pores 0..1, unused
+// A smooth value noise of x (cells of 1), seeded by k: its value and its slope d/dx.
+vec2 woodNoise1(float x, float k) {
+  float i = floor(x), f = x - i;
+  float a = hash11(i * 1.731 + k), b = hash11((i + 1.0) * 1.731 + k);
+  float s = f * f * (3.0 - 2.0 * f);
+  return vec2(mix(a, b, s), (b - a) * 6.0 * f * (1.0 - f)); // not-colour: a value and its slope
+}
+// A board's uneven climb along the grain, periodic in y with period 1 (a tile): y + sum of a_n sin(2 pi (n y + phase_n)) / (2 pi n),
+// seeded weights a_n summing to the wobble (its slope stays above 1 - the wobble, so the climb never stops).
+float woodClimb(float y, float k) {
+  float total = 0.0, sum = 0.0;
+  // Squared weights, so a few harmonics lead and the progression is irregular rather than an even ripple.
+  for (int n = 1; n <= 8; n++) { float h = hash11(k + 0.71 + float(n) * 0.137); total += h * h; }
+  for (int n = 1; n <= 8; n++) {
+    float fn = float(n);
+    float h = hash11(k + 0.71 + fn * 0.137);
+    float a = 0.8 * h * h / total;
+    sum += a * sin(6.2831853 * (fn * y + hash11(k + 0.79 + fn * 0.211))) / (6.2831853 * fn);
+  }
+  return y + sum;
+}
+// A board's pith wander across it, periodic in y: sum of p_n sin(2 pi (n y + phase_n)) for n = 1, 2, seeded weights summing to the wander.
+float woodPithWander(float y, float k) {
+  float w1 = hash11(k + 0.31), w2 = hash11(k + 0.37);
+  return 0.012 * (w1 * sin(6.2831853 * (y + hash11(k + 0.41))) + w2 * sin(6.2831853 * (2.0 * y + hash11(k + 0.43)))) / (w1 + w2);
+}
+// The share of the pixel footprint [x - px / 2, x + px / 2] that a line [c - lw / 2, c + lw / 2] covers (all in tiles): an exact box filter.
+float woodLineCover(float x, float c, float lw, float px) {
+  return max(0.0, min(x + 0.5 * px, c + 0.5 * lw) - max(x - 0.5 * px, c - 0.5 * lw)) / px;
+}
+vec4 field(vec2 uv, vec2 q) {
+  float rings = uWood.x, figure = uWood.y, pores = uWood.z;
+  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0)); // not-colour: noise seed offsets
+  float w = 1.0 / rings; // the mean ring width, in tiles
+  // The board this point lies on, and where across it (fract: the export's shift can move uv outside 0..1).
+  float across = fract(uv.x) * 2.0;
+  float b = floor(across);
+  float bx = (across - b) / 2.0;
+  float k = b * 17.0 + uSeed * 3.71; // the board's own seed
+  float pith = (0.5 + 0.22 * (2.0 * hash11(k + 0.13) - 1.0)) / 2.0;
+  float d = mix(0.25, 0.5, hash11(k + 0.29));
+  float m = floor(figure * mix(2.0, 4.0, hash11(k + 0.47)) + 0.5); // whole, so the board tiles along the grain
+  m *= hash11(k + 0.61) < 0.5 ? -1.0 : 1.0; // which way the board's arches point
+  float ecc = 0.15 * (2.0 * hash11(k + 0.83) - 1.0);
+  // The radius on the cut, in mean rings, and the growth year at that radius (uneven ring widths). The pith wanders along the board.
+  float x = bx - pith - woodPithWander(uv.y, k);
+  float rho = (sqrt(x * x + d * d) + ecc * x) / w;
+  vec2 wn = woodNoise1(rho / 1.6, k * 0.37 + 11.0);
+  float year = rho + 0.43200000000000005 * wn.x;
+  float yearSlope = 1.0 + 0.27 * wn.y; // years per mean ring: a ring here is w / yearSlope wide
+  // The climb along the board, uneven but always forward (climbWobble), so tips bunch and spread; periodic in v, so the board tiles.
+  float r = year + m * woodClimb(uv.y, k);
+  float fw = fwidth(r); // rings per pixel
+  float fade = smoothstep(0.3, 0.5, fw);
+  float t = fract(r);
+  // The earlywood band: the first part of each ring, as wide as oak's band of large pores, so its share grows as the ring narrows.
+  float e = clamp(0.001 * yearSlope / w, 0.12, 0.65);
+  float soft = max(0.02, fw);
+  float band = smoothstep(0.0, soft, t) * (1.0 - smoothstep(e, e + soft, t));
+  // Band-limit: a ring finer than about 2 px fades to its mean, the band's share.
+  float eb = mix(band, e, fade);
+  vec2 sn = woodNoise1(year / 3.0, k * 0.53 + 29.0);
+  float strength = 0.75 + 0.5 * sn.x;
+  // Blotch and mineral streak (tiling noise; the streak is long along the grain).
+  vec2 bc = vec2(2.0); // not-colour: blotch lattice cells
+  float blotch = fbm(uv * bc + seed * 17.0, 3) * 0.5 + 0.5;
+  vec2 sc = vec2(40.0, 3.0); // not-colour: streak lattice cells across and along
+  float streak = snoise(uv * sc + seed * 17.0) * 0.5 + 0.5;
+  // Pores: one vessel per pore cell, a line one vessel wide (WOOD_LOOK.vessel) along the grain at a seeded place across the cell, drawn where the pore noise
+  // (read on the line, so a dash runs along it) is over the threshold, only in the earlywood band; fine structure, so the dial scales
+  // them. A pixel prints the share of its footprint each line covers (the cell's and its two neighbours'), so the mean is the vessels'
+  // area share at any resolution.
+  vec2 pc = vec2(300.0, 100.0); // not-colour: pore lattice cells across and along
+  float thr = 0.75 - 0.75 * pores * uDetail;
+  float px = max(fwidth(uv.x), 1e-6); // tiles per pixel across
+  float ci = floor(uv.x * pc.x), rj = mod(floor(uv.y * pc.y), pc.y);
+  float pore = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    float cj = ci + float(j);
+    float c = (cj + 0.5 + 0.5 * (hash11(mod(cj, pc.x) * 1.913 + rj * 0.173 + uSeed * 0.59) - 0.5)) / pc.x;
+    float pn = pkTileNoise(vec2(c, uv.y) * pc, pc, seed + 19.9);
+    pore += smoothstep(thr, thr + 0.12, pn) * woodLineCover(uv.x, c, 0.0004833333333333333, px);
+  }
+  pore = min(pore, 1.0) * eb;
+  // Fibres: a fine streak along the grain, scaled by the dial.
+  vec2 fc = vec2(192.0, 12.0); // not-colour: fibre lattice cells across and along
+  float fibre = pkTileNoise(uv * fc, fc, seed + 23.1);
+  float ink = 0.32 * eb * strength + 0.4 * pore + 0.07 * blotch + 0.05 * streak + uDetail * 0.04 * fibre;
+  float h = 0.0001 * (1.0 - eb) - 0.0005 * pore + uDetail * 0.0001 * fibre;
+  return vec4(h, 1.0, clamp(ink, 0.0, 1.0), 0.0);
+}
+`,
+  });
+
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    detail: 0.6,
+    exportRepeat: TILE.repeat,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [wood],
+    materials: [materials.matte({ tone: 0, colourLed: COLOUR_LED })],
+    lights: [lights.key({ dir: [...KEY.dir], level: KEY.level })],
+  });
+</script>
+</body>
+</html>

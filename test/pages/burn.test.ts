@@ -12,6 +12,7 @@ import { checkScheme } from "../../src/checks/relight.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold } from "../../src/checks/threshold.ts";
 import { RAG_AMP } from "../../src/engine/fields/burn.ts";
+import { lawLine, lawStatus, partsAt } from "../verdict.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const W = 960;
@@ -118,23 +119,21 @@ describe("burn page", () => {
       t.url += query;
       const r = await CHECKS.find((c) => c.name === "relight")!.run(t, {});
       console.log(`burn.html${query}: ${r.line}\n${JSON.stringify(r.measured)}`);
-      // The line reads "relight: light: ...; dark: ...": each scheme's part.
-      return { r, parts: { light: r.line.split("; dark: ")[0]!, dark: r.line.split("; dark: ")[1] ?? "" } };
+      return r;
     };
     // A burn from a point: the ember lights a disc, and the tint law's circle (Light.region) has paper beyond it.
     const point = await relightOn("?from=point");
     for (const scheme of ["light", "dark"] as const) {
-      expect(point.parts[scheme], scheme).toMatch(/tint pass/);
-      expect(point.r.measured[`tint.hueGain.${scheme}`], scheme).toBeGreaterThan(0);
-      expect(point.r.measured[`tint.chromaGain.${scheme}`], scheme).toBeGreaterThan(0);
+      expect(lawStatus(point, "tint", { scheme }), scheme).toBe("pass");
+      expect(point.measured[`tint.hueGain.${scheme}`], scheme).toBeGreaterThan(0);
+      expect(point.measured[`tint.chromaGain.${scheme}`], scheme).toBeGreaterThan(0);
     }
     // A front across the whole card, started 1 s early so that at the law's frozen time (2 s) the front stands 0.45
     // short-side units up: the circle holding its light then covers the whole frame, and nothing lies beyond it. That
     // is never a pass by default (Task 20 fix round 1, I2): partial, or a fail that also names the empty beyond.
     const bottom = await relightOn("?start=-1");
     for (const scheme of ["light", "dark"] as const) {
-      expect(bottom.parts[scheme], scheme).toMatch(/tint (PARTIAL \(nothing beyond 1\.2 x|FAIL \(.*no pixel lies beyond 1\.2 x radius)/);
-      expect(bottom.parts[scheme], scheme).not.toMatch(/tint pass/);
+      expect(lawLine(bottom, "tint", { scheme }), scheme).toMatch(/tint (PARTIAL \(nothing beyond 1\.2 x|FAIL \(.*no pixel lies beyond 1\.2 x radius)/);
     }
   }, 120_000);
 
@@ -154,7 +153,8 @@ describe("burn page", () => {
   it.each([1, 2, 3])("burn law: burn.html passes at seed %i, light and dark", async (seed) => {
     for (const part of await burnLaw("test/pages/burn.html", seed)) {
       expect(part.status, `${part.scheme}: ${part.line}`).toBe("pass");
-      expect(part.line).toMatch(/^burn pass \(\(a\) .*; \(b\) .*; \(c\) /);
+      expect(partsAt(part, "pass", "abc"), part.line).toEqual(["a", "b", "c"]);
+      expect(lawStatus(part, "burn")).toBe("pass");
     }
   }, 120_000);
 
@@ -316,8 +316,8 @@ describe("burn page", () => {
     const f = FAULTS[name]!;
     for (const part of await burnLaw(`test/faults/${name}`, 1)) {
       expect(part.status, `${part.scheme}: ${part.line}`).toBe("fail");
-      expect(part.line).toMatch(new RegExp(`\\(${f.part}\\) FAIL: `));
-      for (const other of ["a", "b", "c"].filter((p) => p !== f.part)) expect(part.line).not.toMatch(new RegExp(`\\(${other}\\) FAIL`));
+      expect(partsAt(part, "fail", f.part), part.line).toEqual([f.part]);
+      for (const other of ["a", "b", "c"].filter((p) => p !== f.part)) expect(partsAt(part, "fail", other), part.line).toEqual([]);
       f.reading(part.measured);
     }
   }, 120_000);

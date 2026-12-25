@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/shadow.html",
+  "switch": "shadow-ground-leak",
+  "why": "The casting light darkens the bare ground (coverage 0) with `shadow.ground` off. Read with `?bare=1`: the card's shadow lands on the bare ground the page never asked to shade, where the sheet's height blocks under relight.shadowNone of what can receive a shadow. Only relight should fail on it, by the shadow law's \"nothing blocks the light, yet it darkens\" branch (test/pages/shadow.test.ts). Shadows (Phase 2 Task 7): a card raised off a desk, under one light that casts a shadow from the sheet's height."
+}

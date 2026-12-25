@@ -1,5 +1,7 @@
 // `water`: a pool's surface. It writes height only: travelling waves from the shared chunk GLSL_WATER
 // (../glsl/water.ts), swell at every detail level (macro relief) and ripples by the detail dial (micro relief).
+// With `rain` it adds raindrop rings to that surface (GLSL_WATER_RAIN), and with `touch` the rings a page places
+// (GLSL_WATER_TOUCH), everywhere the surface is read.
 // The field is a timeline: height = f(x, y, t, seed), with no state, so `setTime(t)` draws exactly t and reduced
 // motion rests on one draw at the settle time.
 // It also shares the surface with the shade pass (`Field.shade`): `Water waterAt(vec2 q, float t)` and the optics
@@ -22,14 +24,40 @@
 // Unlike `rise`, which raises the floor picture itself, the layer's outline is read at the layer's depth, not the
 // floor's, so its edge ripples by its own depth (the floor's ray beside a raised footprint lands inside it at full
 // depth and drew the card there: bar 05's 7% outline).
-import { GLSL_WATER, GLSL_WATER_OPTICS } from "../glsl/water.ts";
+//
+// Under a perspective camera (Phase 4 Task 28) the chunk also gives `Water waterAt(vec2 q, float t, mat2 foot)`, the
+// surface with its detail sized to the pixel's footprint (glsl/water.ts; `materials.water` reads it with
+// `pkFootprint()`), whose `v` is the slope spread of the waves it did not draw. With `horizon` the chunk defines
+// PK_FIELD_UNBOUNDED there, so the water runs to the horizon past the sheet's edges. That define is page-wide (shade.ts
+// main()'s coverage rule): every slot on the page, not only the water's, then reads to the horizon, each where the
+// sheet's reads clamp to its edge. Under the ortho camera none of it compiles.
+import { GLSL_WATER, GLSL_WATER_OPTICS, GLSL_WATER_RAIN, GLSL_WATER_RING, GLSL_WATER_TOUCH, WATER_RING_LIFE, WATER_TOUCHES } from "../glsl/water.ts";
 import type { Field, PerFrame, Uniforms } from "../types.ts";
 import { shape } from "./shape.ts";
+import { pictureRed, pictureRG } from "./picture-read.ts";
+
+/** One ring a page places on the water (`WaterOptions.touch`). */
+export type WaterTouch = {
+  /**
+   * Where, on the sheet: short-side units about its centre, x right, y up. `canvasToSheet` gives it for a canvas point, and
+   * null for a point on the sky: a touch with null draws nothing.
+   */
+  at: readonly [number, number] | null;
+  /**
+   * When, in the paint's seconds: the t a `touch` function is given, or in host mode the t passed to `painter.draw`. It lives
+   * 1.1 s, and draws nothing before or after.
+   */
+  start: number;
+  /** 0 to 1 (default), 1 the strongest raindrop's. */
+  strength?: number;
+  /** The ring's reach, short-side units, default 0.24 (a raindrop's widest is `rain.size`, 0.16). */
+  size?: number;
+};
 
 export type WaterOptions = {
   /** Wave crests per short side of the canvas, for the base wavelength; the swell runs 0.67 to 1.8 times this. */
   waves: number;
-  /** Rate: at 1 a base wave's period is 2 s; 0 holds the surface still. */
+  /** Rate: at 1 a base wave's period is 2 s; 0 holds the waves still (rain keeps its own time). */
   speed: number;
   /** Wave height, 0 (a still pool) to 1: it scales every wave's slope. */
   depth: number;
@@ -68,24 +96,113 @@ export type WaterOptions = {
    * function of t); default the field's `shift`. The material and the light draw it with no option of their own.
    */
   layer?: { picture: TexImageSource; rise: PerFrame<number>; shift?: PerFrame<[number, number]> };
+  /**
+   * How many metres one short side of the canvas is, above 0. The field's depths are in short-side units; a water
+   * material that absorbs (`materials.water({ absorb })`) reads its path in metres through this, and `paint()` throws
+   * a RangeError when such a material is on the paint and the field has no `metres`. Unset: no scale, which only an
+   * absorbing material needs.
+   */
+  metres?: number;
+  /**
+   * Under a perspective camera, the water runs to the horizon (default false): its shade chunk defines
+   * PK_FIELD_UNBOUNDED, so coverage holds past the sheet's edges. Page-wide: every slot on the page then reads to the
+   * horizon, each where the sheet's reads clamp to its edge. Without it the plane past the sheet is bare ground. Under
+   * the ortho camera it changes nothing.
+   */
+  horizon?: boolean;
+  /**
+   * Raindrop rings (glsl/water.ts GLSL_WATER_RAIN): `amount` in (0, 1], the chance a patch of water takes a drop each 1.1 s,
+   * and `size` above 0, the reach of the widest ring, short-side units (default 0.16). They bend what the water mirrors,
+   * what lies under it and its caustic. They keep their own time: `speed` and `depth` do not touch them. null or unset: none,
+   * and the page compiles none of it.
+   */
+  rain?: { amount: number; size?: number } | null;
+  /**
+   * Rings the page places (a press, a drag), the rain's own ring, with or without `rain`: a list, or a function of t that
+   * gives one, read at every draw, so a page may push to the list it passed. A new touch recompiles nothing. The newest 8
+   * alive are drawn: a ninth cuts the oldest off at once, with no fade. Like the rain they keep their own time. null or
+   * unset: none, and the page compiles none of it.
+   */
+  touch?: PerFrame<readonly WaterTouch[]> | null;
 };
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const TICK = 1 / 60;
 const at = <T>(v: PerFrame<T>, t: number): T => (typeof v === "function" ? (v as (t: number) => T)(t) : v);
 
+/** The rings' chunks for the parts that are set, the ring's shape once. */
+const ringChunks = (rain: boolean, touch: boolean) => (rain || touch ? GLSL_WATER_RING : "") + (rain ? GLSL_WATER_RAIN : "") + (touch ? GLSL_WATER_TOUCH : "");
+
+/** `waterAt`, the surface the shade pass reads: the waves, and the rings of `rain` and `touch` where they are set. */
+function surfaceGlsl(rain: boolean, touch: boolean): string {
+  const waves = "waterSurface(q, t, uSeed, uWaterWaves, uWaterSpeed, uWaterDepth, uDetail";
+  if (!rain && !touch)
+    return /* glsl */ `Water waterAt(vec2 q, float t) { return ${waves}); }
+#ifdef PK_CAMERA
+// The surface sized to a footprint (pkFootprint()): waves too fine for it are not drawn, their slope kept in Water.v.
+Water waterAt(vec2 q, float t, mat2 foot) { return ${waves}, foot); }
+#endif`;
+  const rings = (foot: string) => (rain ? `  waterRain(w, q, t, uSeed, uWaterRain.x, uWaterRain.y${foot && `, ${foot}`});\n` : "") + (touch ? `  waterTouch(w, q${foot && `, ${foot}`});\n` : "");
+  return /* glsl */ `${rain ? "uniform vec2 uWaterRain;\n" : ""}${ringChunks(rain, touch)}
+Water waterAt(vec2 q, float t) {
+  Water w = ${waves});
+#ifdef PK_CAMERA
+${rings("mat2(0.0)")}#else
+${rings("")}#endif
+  return w;
+}
+#ifdef PK_CAMERA
+// The surface sized to a footprint (pkFootprint()): waves and rings too fine for it are not drawn.
+Water waterAt(vec2 q, float t, mat2 foot) {
+  Water w = ${waves}, foot);
+${rings("foot")}  return w;
+}
+#endif`;
+}
+
+/**
+ * The touches alive at `t` as the chunk's uniforms: the newest WATER_TOUCHES that have started and not ended, whatever the
+ * list's order. A touch with no place (a press on the sky), a number that is not finite, or no strength or size draws
+ * nothing, and no list is an empty one: it is read per frame, and one bad event must not stop the page.
+ */
+export function touchUniforms(touch: PerFrame<readonly WaterTouch[]>, t: number): Uniforms {
+  const live = (at(touch, t) ?? [])
+    .map((o) => [o?.at?.[0] ?? NaN, o?.at?.[1] ?? NaN, (t - o?.start) / WATER_RING_LIFE, Math.min(1, o?.strength ?? 1), o?.size ?? 0.24] as const)
+    .filter((v) => v.every(Number.isFinite) && v[2] >= 0 && v[2] < 1 && v[3] > 0 && v[4] > 0)
+    .sort((a, b) => a[2] - b[2])
+    .slice(0, WATER_TOUCHES);
+  const flat = live.flat();
+  return { uWaterTouches: live.length, uWaterTouch: [...flat, ...Array<number>(WATER_TOUCHES * 5 - flat.length).fill(0)] };
+}
+
 export function water(opts: WaterOptions): Field {
   const waves = Math.max(0.01, opts.waves);
   const speed = opts.speed;
   const depth = clamp01(opts.depth);
+  if (opts.metres !== undefined && !(Number.isFinite(opts.metres) && opts.metres > 0)) throw new RangeError(`paint-kit: fields.water metres is the metres per short side, above 0, got ${String(opts.metres)}`);
+  const rain = opts.rain ?? null;
+  if (rain !== null) {
+    if (typeof rain !== "object") throw new RangeError(`paint-kit: fields.water rain is { amount, size? } or null, got ${JSON.stringify(rain)}`);
+    if (!(Number.isFinite(rain.amount) && rain.amount > 0 && rain.amount <= 1)) throw new RangeError(`paint-kit: fields.water rain.amount is a chance in (0, 1], got ${String(rain.amount)}`);
+    if (rain.size !== undefined && !(Number.isFinite(rain.size) && rain.size > 0)) throw new RangeError(`paint-kit: fields.water rain.size is a reach in short-side units, above 0, got ${String(rain.size)}`);
+  }
+  const rainNow: [number, number] = [rain?.amount ?? 0, rain?.size ?? 0.16];
+  const touch = opts.touch ?? null;
+  if (touch !== null && !Array.isArray(touch) && typeof touch !== "function") throw new RangeError(`paint-kit: fields.water touch is a list of { at, start, strength?, size? }, a function of t that gives one, or null, got ${JSON.stringify(touch)}`);
   const base = shape({
     writes: ["height"],
-    uniforms: { uWaves: waves, uSpeed: speed, uDepth: depth },
+    ...(touch ? { frame: (t: number) => touchUniforms(touch, t) } : {}),
+    uniforms: { uWaves: waves, uSpeed: speed, uDepth: depth, ...(rain ? { uRain: rainNow } : {}) },
     glsl: /* glsl */ `
 uniform float uWaves, uSpeed, uDepth;
-${GLSL_WATER}
+${GLSL_WATER}${rain ? "uniform vec2 uRain;\n" : ""}${ringChunks(!!rain, !!touch)}
 vec4 field(vec2 uv, vec2 q) {
-  return vec4(waterSurface(q, uTime, uSeed, uWaves, uSpeed, uDepth, uDetail).h, 1.0, 0.0, 0.0);
+${
+  rain || touch
+    ? `  Water w = waterSurface(q, uTime, uSeed, uWaves, uSpeed, uDepth, uDetail);
+${rain ? "  waterRain(w, q, uTime, uSeed, uRain.x, uRain.y);\n" : ""}${touch ? "  waterTouch(w, q);\n" : ""}  return vec4(w.h, 1.0, 0.0, 0.0);`
+    : `  return vec4(waterSurface(q, uTime, uSeed, uWaves, uSpeed, uDepth, uDetail).h, 1.0, 0.0, 0.0);`
+}
 }
 `,
   });
@@ -96,28 +213,65 @@ vec4 field(vec2 uv, vec2 q) {
   const layer = opts.layer;
   const layerShift = layer?.shift ?? shift;
   const geometry = (t: number): Uniforms => ({
+    ...(touch ? touchUniforms(touch, t) : {}),
     uWaterFloor: at(floor, t),
     uWaterShift: [...at(shift, t)],
     uWaterRise: rise ? at(rise.height, t) : 0,
     ...(layer ? { uWaterLayerRise: at(layer.rise, t), uWaterLayerShift: [...at(layerShift, t)] } : {}),
   });
-  const moves = typeof floor === "function" || typeof shift === "function" || typeof rise?.height === "function" || typeof layer?.rise === "function" || typeof layerShift === "function";
+  const moves = !!touch || typeof floor === "function" || typeof shift === "function" || typeof rise?.height === "function" || typeof layer?.rise === "function" || typeof layerShift === "function";
   const textures: Record<string, TexImageSource> = { ...(rise ? { uWaterRiseMap: rise.map } : {}), ...(layer ? { uWaterLayer: layer.picture } : {}) };
   return {
     ...base,
+    props: { ...opts },
+    with: (p) => water({ ...opts, ...p } as WaterOptions),
     init(gl, ctx) {
       return { ...base.init(gl, ctx), settleTicks, stateful: false };
     },
+    report(t, grid, sheet) {
+      const g = geometry(t);
+      const floorNow = g["uWaterFloor"] as number;
+      const riseNow = g["uWaterRise"] as number;
+      const side = Math.min(sheet.w, sheet.h);
+      const aspect: [number, number] = [sheet.w / side, sheet.h / side];
+      const [sx, sy] = at(shift, t);
+      const [lx, ly] = at(layerShift, t);
+      const layerDepth = layer ? Math.max(floorNow - Math.max(at(layer.rise, t), 0), 0) : 0;
+      const riseRed = rise && grid > 0 ? pictureRed(rise.map) : null;
+      const layerRG = layer && grid > 0 ? pictureRG(layer.picture) : null;
+      const depths: number[] = [];
+      // The points __paint.sheet() samples: grid cell (i, j), j from the bottom row up, reads sheet texel
+      // floor((i + 0.5) / grid x w), whose centre is the shade pass's s.q (short-side units, centred, y up).
+      for (let j = 0; j < grid; j++)
+        for (let i = 0; i < grid; i++) {
+          const tx = Math.floor(((i + 0.5) / grid) * sheet.w);
+          const ty = Math.floor(((j + 0.5) / grid) * sheet.h);
+          const qx = (tx + 0.5) / side - aspect[0] / 2;
+          const qy = (ty + 0.5) / side - aspect[1] / 2;
+          // waterBed straight down: the floor less the rise map's height there (uv y up; the picture's rows top down).
+          const r = riseRed ? riseRed((qx - sx) / aspect[0] + 0.5, (qy - sy) / aspect[1] + 0.5) : 0;
+          const bed = Math.max(floorNow - riseNow * r, 0);
+          // The layer where it covers and lies above the floor there (waterLayerOver), as the material draws it.
+          let d = bed;
+          if (layerRG && bed >= layerDepth) {
+            const u = (qx - lx) / aspect[0] + 0.5;
+            const v = (qy - ly) / aspect[1] + 0.5;
+            if (u >= 0 && u <= 1 && v >= 0 && v <= 1 && layerRG(u, v)[1] >= 0.5) d = layerDepth;
+          }
+          depths.push(d);
+        }
+      return { kind: "water", floor: floorNow, ior: opts.ior ?? 1.33, metres: opts.metres ?? null, depths };
+    },
     shade: {
-      uniforms: { uWaterWaves: waves, uWaterSpeed: speed, uWaterDepth: depth, uWaterIor: opts.ior ?? 1.33, uWaterHasRise: rise ? 1 : 0, uWaterHasLayer: layer ? 1 : 0, ...geometry(0) },
+      uniforms: { uWaterWaves: waves, uWaterSpeed: speed, uWaterDepth: depth, uWaterIor: opts.ior ?? 1.33, uWaterHasRise: rise ? 1 : 0, uWaterHasLayer: layer ? 1 : 0, ...(rain ? { uWaterRain: rainNow } : {}), ...(opts.metres !== undefined ? { uWaterMetres: opts.metres } : {}), ...geometry(0) },
       ...(moves ? { frame: geometry } : {}),
       ...(Object.keys(textures).length ? { textures } : {}),
-      glsl: /* glsl */ `
+      glsl: /* glsl */ `${opts.horizon ? "\n#ifdef PK_CAMERA\n#define PK_FIELD_UNBOUNDED\n#endif" : ""}
 uniform float uWaterWaves, uWaterSpeed, uWaterDepth, uWaterIor, uWaterFloor, uWaterRise, uWaterHasRise;
 uniform vec2 uWaterShift;
 uniform sampler2D uWaterRiseMap;
 ${GLSL_WATER}
-Water waterAt(vec2 q, float t) { return waterSurface(q, t, uSeed, uWaterWaves, uWaterSpeed, uWaterDepth, uDetail); }
+${surfaceGlsl(!!rain, !!touch)}
 ${GLSL_WATER_OPTICS}
 // Where the floor pictures (the material's under, the rise map) are read at floor point x (short-side units,
 // centred): drawn at the canvas's aspect, stretched over it, moved by the shift.
@@ -161,6 +315,20 @@ vec2 waterLayerAt(vec2 x) {
 // The layer as the eye sees it at layer point ly, with seen the floor point the same ray meets: none where the ray
 // meets the floor first (a rise map lifts the floor there above the layer).
 vec2 waterLayerOver(vec2 ly, vec2 seen) { return waterBed(seen) < waterLayerDepth() ? vec2(0.0) : waterLayerAt(ly); }
+#ifdef PK_ABSORB
+uniform float uWaterMetres;
+// The metres of water the light from point x (at depth bed) crosses to reach the eye over surface point q: the
+// refracted view path from q down to x, plus the light's path down to x, taken straight down (builder: the material
+// sees no light's direction, and an overhead light's path is the shortest).
+float waterPathMetres(vec2 q, vec2 x, float bed) {
+#ifdef PK_FAULT_ABSORB_FLAT_TINT
+  // The test fault absorb-flat-tint: one path at every point, the plain floor's straight down and back.
+  return 2.0 * uWaterFloor * uWaterMetres;
+#else
+  return (length(vec3(x - q, bed)) + bed) * uWaterMetres; // not-colour: the view path's offset and depth
+#endif
+}
+#endif
 `,
     },
   };

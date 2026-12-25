@@ -1,0 +1,10 @@
+{
+  "id": "headroom-lamp-test",
+  "reference": { "shelfKey": "none", "title": "A pale matte sheet under a lamp at level 3 at its aim point (headroom law, second test page)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1, 2, 3],
+  "laws": ["headroom"],
+  "alive": { "rests": "a sheet under a lamp holds still" },
+  "beats": ["Opens on a pale sheet with a lamp's pool three times past white at its aim, falling off to the ambient at the edges"]
+}

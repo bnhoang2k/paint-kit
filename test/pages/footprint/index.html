@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit footprint</title>
+<!-- Detail sized to the screen (Phase 4 Task 28 part C): formula water (bar 05's) that runs to the horizon, under a low
+     sun straight ahead of the camera, an even ambient light and the sky, seen by test/pages/sky's low perspective camera.
+     Far water is many texels a pixel: its waves fade by the pixel's footprint and their slopes widen the sun's path.
+     test/pages/footprint/footprint.test.ts reads it (the footprint law); notes.md has every value's reason. The tokens
+     are test/pages/sky's. Query option, off by default:
+     - `camera=ortho`: the page declares the ortho camera instead, where the footprint law reads partial. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  // test/pages/sky's low camera (its notes have the derivation).
+  const CAMERA = { kind: "perspective", eye: [0, -0.72596, 0.13211], target: [0, 0, 0], up: [0, 0, 1], fovY: 40 };
+  // Bar 05's water, to the horizon (notes.md).
+  const WATER = { waves: 6, speed: 1, depth: 0.6, floor: 1.0, horizon: true };
+  // The sun (notes.md): straight ahead, 5.1491 degrees up, so its mirror point lies on the far third's middle row;
+  // test/pages/sun's level and kelvin.
+  const SUN = { dir: [0, 0.99596, 0.08975], level: 0.85, kelvin: 3500 };
+  // The floor's one tone: the ground token, ramp position 0, as a red code (test/pages/sky's).
+  const TONE = 0;
+
+  const tone = document.createElement("canvas");
+  tone.width = tone.height = 1;
+  const t1 = new ImageData(1, 1);
+  t1.data[0] = TONE;
+  t1.data[3] = 255;
+  tone.getContext("2d").putImageData(t1, 0, 0);
+
+  const q = new URLSearchParams(location.search);
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    camera: q.get("camera") === "ortho" ? { kind: "ortho" } : CAMERA,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.water(WATER)],
+    materials: [materials.water({ under: tone })],
+    lights: [lights.sun(SUN), lights.ambient(0.15), lights.sky({ level: 0.95, zenith: 1, horizon: 0.5 })],
+  });
+</script>
+</body>
+</html>

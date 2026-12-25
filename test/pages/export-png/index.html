@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Export PNG colour fixture</title>
+<!-- test/pages/export-cli.test.ts: export-tall with a PNG colour picture declared in swatch.json (export.colorFormat). The test reads the files written: _color.png, a PNG, and the sidecar names it. -->
+<style>
+  :root { --ground: oklch(0.93 0.03 250); --ink: oklch(0.3 0.04 255); }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+  const glsl = /* glsl */ `
+vec4 field(vec2 uv, vec2 q) { return vec4(0.0, 1.0, uv.y, 0.0); }
+`;
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: 1,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--ink"] }),
+    fields: [fields.shape({ writes: ["height", "coverage", "ink"], glsl })],
+    materials: [materials.matte()],
+    lights: [lights.key({ dir: [-0.7, 0.6, 0.6], level: 0.85 }), lights.ambient(0.15)],
+    tilt: { max: 20, drive: "none" },
+    exportRepeat: false,
+  });
+</script>
+</body>
+</html>

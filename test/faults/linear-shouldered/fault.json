@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/headroom",
+  "switch": "linear-shouldered",
+  "why": "The linear output keeps the display's shoulder (finish.ts pkLinearOut, _shoulder), so light above the knee no longer doubles. The headroom law's (a) should fail on it (test/pages/headroom/headroom.test.ts)."
+}

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/pool-mirror",
+  "switch": "fresnel-f0-fixed",
+  "why": "The water's head-on reflectance comes from a fixed index, 1.5, not the field's 1.33 (materials/water.ts under PK_FAULT_FRESNEL_F0_FIXED), so f0 is 0.04, not 0.0201. The mirror law's (a) should fail on it (test/pages/pool-mirror/pool-mirror.test.ts)."
+}

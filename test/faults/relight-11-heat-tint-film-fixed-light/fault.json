@@ -1,0 +1,5 @@
+{
+  "page": "bars/11-heat-tint",
+  "switch": "spec-fixed-light",
+  "why": "The key's highlight keeps the declared key direction when the key moves, while its diffuse light moves. Engine fault 'spec-fixed-light'; the film law's (a) key, also (e). It must fail the relight check on a kept bar as well as on its test page (Phase 2 Task 25). The rest of the page, its settings and its query options are the bar's."
+}

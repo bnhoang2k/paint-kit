@@ -10,7 +10,8 @@
 // The two beams. With r12 the top's reflection and r23 the base's, the reflected amplitude is
 // r12 + t12 t21 r23 exp(+i 2 pi OPD / lambda), so the reflectance at one wavelength is
 // R12 + T^2 R23 + 2 T sqrt(R12 R23) cos(2 pi OPD / lambda + phi), with T = 1 - R12 and phi = arg(r23) - arg(r12).
-// The reflectances follow the angle by Schlick's form, as glTF's do. The base phase stays at its normal-incidence value.
+// The reflectances follow the angle by Schlick's form, as glTF's do (`pkSchlick`, glsl/fresnel.ts, which the shade pass
+// stitches in before this chunk). The base phase stays at its normal-incidence value.
 //
 // The base phase phi, in [0, 2 pi):
 // - "dielectric": each interface's phase is 0 or pi, from the order of the indices on its two sides. A film between air
@@ -123,11 +124,6 @@ vec2 pk_filmIron(float nm) {
   return C;
 }
 float pk_filmF0(float a, float b) { float r = (a - b) / (a + b); return r * r; }
-float pk_filmSchlick(float f0, float c) {
-  float k = 1.0 - clamp(c, 0.0, 1.0);
-  float k2 = k * k;
-  return f0 + (1.0 - f0) * k2 * k2 * k;
-}
 // The base at one wavelength: x its reflectance from inside the film at normal incidence, y the base phase phi.
 vec2 pk_filmBase(float ior, float metal, float nm) {
   float top = ior > 1.0 ? PK_FILM_PI : 0.0;
@@ -161,10 +157,10 @@ vec3 filmSpec(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
 #ifdef PK_FAULT_FILM_PLACE_HUE
   // The planted fault film-place-hue: the OPD gains an offset that ramps with the pixel's x (filmPlaceHueSlope), read
   // through this page's own base phase, so film of one thickness and angle shows another colour at another place.
-  opd += ${f(FILM_PLACE_HUE_NM)} * (1.0 - pk_filmBase(ior, m.filmBase, ${f(FILM_PLACE_HUE_AT)}).y / PK_FILM_TAU) / ${f(FILM_PLACE_HUE_APART)} * gl_FragCoord.x / uView.x;
+  opd += ${f(FILM_PLACE_HUE_NM)} * (1.0 - pk_filmBase(ior, m.filmBase, ${f(FILM_PLACE_HUE_AT)}).y / PK_FILM_TAU) / ${f(FILM_PLACE_HUE_APART)} * pkFrag().x / uView.x;
 #endif
   float f12 = pk_filmF0(1.0, ior);
-  float r12 = pk_filmSchlick(f12, cosI);
+  float r12 = pkSchlick(f12, cosI);
   float t12 = 1.0 - r12;
   // Builder value, the reflectance scale: the reflectance is divided by the film's brightest reflectance at normal
   // incidence (at iron's middle row), so a clear film's faint highlight reads under one key. No source gives this scale.
@@ -174,7 +170,7 @@ vec3 filmSpec(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
   for (int i = 0; i < PK_FILM_TAPS; i++) {
     float nm = 380.0 + 10.0 * float(i);
     vec2 base = pk_filmBase(ior, m.filmBase, nm);
-    float r23 = pk_filmSchlick(base.x, cosT);
+    float r23 = pkSchlick(base.x, cosT);
     sum += (r12 + t12 * t12 * r23 + 2.0 * t12 * sqrt(r12 * r23) * cos(PK_FILM_TAU * opd / nm + base.y)) * pk_spectrum(nm);
   }
   vec3 c = max(sum * PK_SPECTRUM_WHITE * PK_FILM_NORM / max(peak * peak, 1e-4), vec3(0.0)); // not-colour: no negative light

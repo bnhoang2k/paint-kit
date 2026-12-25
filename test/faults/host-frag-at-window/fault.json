@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/host",
+  "switch": "host-frag-at-window",
+  "why": "Engine fault 'host-frag-at-window'. test/pages/host/host.test.ts's row must fail on it."
+}

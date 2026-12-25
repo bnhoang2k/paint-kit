@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/paper-back",
+  "switch": "backlight-untoned",
+  "why": "The paper passes the light from behind without its own colour (materials/paper.ts TRANSMIT_TAIL under PK_FAULT_BACKLIGHT_UNTONED: no body term), so the light comes through untoned. The transmit law's paper branch (a) should fail on it, by its tone (test/pages/paper-back/paper-back.test.ts)."
+}

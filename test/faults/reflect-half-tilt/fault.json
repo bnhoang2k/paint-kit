@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/reflect",
+  "switch": "reflect-half-tilt",
+  "why": "The reflection reads a normal turned half as far as the tilt (lights/surround.ts under PK_FAULT_REFLECT_HALF_TILT), so the panel's image moves the right way by about half. The reflect law's (a) should fail on it, on the shift limit and not the direction test (test/pages/reflect/reflect.test.ts)."
+}

@@ -1,0 +1,5 @@
+{
+  "page": "bars/01-lamp-on-paper",
+  "switch": "gobo-on-albedo",
+  "why": "The engine fault flag below. Phase 4 Task 43: the same fault as test/faults/gobo-on-albedo on a kept bar: it must fail the relight check's law on bar 01's day view (gate --views day)."
+}

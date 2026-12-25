@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit haze</title>
+<!-- The haze (Phase 4 Task 26): a flat matte ground in four tone stripes that run away from the eye, under a key, an even
+     ambient light and the sky, in air, seen by the STEEP perspective camera (test/pages/camera/scene.js). Each stripe
+     fades toward the sky's colour at the horizon with its distance from the eye. test/pages/haze/haze.test.ts reads it;
+     notes.md has every value's reason. The tokens and the lights are test/pages/sky's (test/pages/rig's).
+     Query options, each off by default:
+     - `camera=ortho`: the page declares the ortho camera instead, where every pixel is the same distance away. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  // test/pages/camera/scene.js STEEP (builder, test/pages/camera-lamp/notes.md): 20 to 60 degrees from the sheet's
+  // normal down the frame's middle column.
+  const STEEP = { kind: "perspective", eye: [0, -0.68944, 0.65786], target: [0, -0.13743, 0], up: [0, 0, 1], fovY: 40 };
+  // The air (builder, notes.md): density x metres = 1 per short side.
+  const AIR = { density: 0.0025, metres: 400 };
+  // The stripes' edges across the sheet, short-side units (builder, notes.md), and their tones (ramp positions).
+  const EDGES = [-0.19, 0, 0.19];
+  const TONES = [0, 0.25, 0.75, 1];
+
+  // The ground: the whole sheet covered and flat, slot k between edges k - 1 and k. Its shade chunk only defines
+  // PK_FIELD_UNBOUNDED (shade.ts), so under the camera its coverage runs to the horizon (test/pages/camera/scene.js's plane).
+  const ground = fields.shape({
+    writes: ["height", "coverage", "slot"],
+    uniforms: { uEdges: EDGES },
+    glsl: /* glsl */ `
+uniform vec3 uEdges;
+vec4 field(vec2 uv, vec2 q) {
+  float slot = q.x < uEdges.x ? 0.0 : q.x < uEdges.y ? 1.0 : q.x < uEdges.z ? 2.0 : 3.0;
+  return vec4(0.0, 1.0, 0.0, slot);
+}
+`,
+  });
+
+  const q = new URLSearchParams(location.search);
+  const seed = Number(q.get("seed") ?? 1);
+  window.painter = paint(document.querySelector("canvas"), {
+    seed,
+    detail: 0,
+    camera: q.get("camera") === "ortho" ? { kind: "ortho" } : STEEP,
+    air: AIR,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [{ ...ground, shade: { glsl: "#define PK_FIELD_UNBOUNDED\n", uniforms: {} } }],
+    materials: TONES.map((tone) => materials.matte({ tone })),
+    lights: [
+      lights.key({ dir: [-0.6, 0.55, 0.65], level: 0.5, kelvin: 4500 }),
+      lights.ambient(0.15),
+      lights.sky({ level: 0.95, zenith: 1, horizon: 0.5 }),
+    ],
+  });
+</script>
+</body>
+</html>

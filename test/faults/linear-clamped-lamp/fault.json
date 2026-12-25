@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/headroom-lamp",
+  "switch": "linear-clamped",
+  "why": "The linear output cuts light at 1.0 (finish.ts pkLinearOut, min(c, 1.0)), so nothing stays above white. The headroom law's (a) and (b) should fail on it (test/pages/headroom/headroom.test.ts)."
+}

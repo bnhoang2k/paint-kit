@@ -1,0 +1,13 @@
+{
+  "id": "export-tall",
+  "name": "tall",
+  "reference": { "shelfKey": "none", "title": "Test fixture: no reference" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--ink"] },
+  "detail": 0.6,
+  "seeds": [1],
+  "laws": ["relief"],
+  "alive": { "rests": "a fixture is a still material; nothing on it moves" },
+  "view": { "width": 320, "height": 480 },
+  "tile": { "metres": 1, "repeat": false },
+  "beats": ["A sheet that is ground at the bottom and ink at the top"]
+}

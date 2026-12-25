@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/ocean-analytic.html",
+  "switch": "ocean-analytic-flat",
+  "why": "The fault flag is set (glsl/ocean.ts, PK_FAULT_*): every wave's amplitude is the same (steepness scaled by k), so the ocean law's (c) fails."
+}

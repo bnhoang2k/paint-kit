@@ -6,7 +6,9 @@
 export const DEFAULT_GRAIN = 0.04;
 
 /**
- * `vec3 finish(vec3 linearColour, vec2 fragCoord)`. The grain adds `uGrain * (hash(fragCoord, seed) - 0.5)` to
+ * `vec3 finish(vec3 linearColour, vec2 fragCoord)`. `fragCoord` (here and in `screen`) is the pixel's position from the
+ * drawn rect's corner: the shade pass passes `pkFrag()` (shade.ts), never raw gl_FragCoord, so the grain, the dither and
+ * the halftone screen draw the same pattern wherever a host's rect sits in its target. The grain adds `uGrain * (hash(fragCoord, seed) - 0.5)` to
  * OKLab lightness before encoding, so it is luminance only and even across dark and light grounds. The
  * shoulder leaves colour below 0.8 untouched, so palette colours stay true.
  * `finish(c, fragCoord, keepGrain)`: with keepGrain above 0 the grain goes on after the shoulder, so it keeps its
@@ -99,6 +101,31 @@ vec3 screen(vec3 lit, float area, vec2 fragCoord) {
   return mix(uScreenGround, lit, ink);
 }
 #endif
+`;
+
+/**
+ * `vec4 pkLinearOut(vec3 c, float a)`: the linear output's last step (shade.ts, under PK_LINEAR). Scene-linear light,
+ * premultiplied by the caller: no shoulder, no grain, no sRGB encode and no dither, so light above 1.0 stays above it.
+ * Only light below 0 is cut (no light is negative), as the finish cuts it. Stitched in only for the linear output, so
+ * the display source holds none of it.
+ */
+export const GLSL_LINEAR_OUT = /* glsl */ `
+vec4 pkLinearOut(vec3 c, float a) {
+  c = max(c, 0.0);
+#ifdef PK_FAULT_LINEAR_CLAMPED
+  // Test fault 'linear-clamped' (pages under test/faults only): light is cut at 1.0, so nothing stays above it.
+  c = min(c, 1.0);
+#endif
+#ifdef PK_FAULT_LINEAR_SHOULDERED
+  // Test fault 'linear-shouldered': the display's shoulder is left in, so light above the knee no longer doubles.
+  c = _shoulder(c);
+#endif
+#ifdef PK_FAULT_LINEAR_ENCODED
+  // Test fault 'linear-encoded': the sRGB encode is left in, so the output is no longer linear light.
+  c = srgbEncode(c);
+#endif
+  return vec4(c, clamp(a, 0.0, 1.0)); // not-colour: premultiplied light and its alpha
+}
 `;
 
 /** Put after the shader header to switch the finish off (the "nofinish" test fault). */

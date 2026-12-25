@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golden sea</title>
+<!-- Bar 15, golden sea (Phase 4 Task 8): an open sea at golden hour, the low sun's path toward the viewer, built only
+     from kit parts. fields.ocean in its analytic mode (64 waves from the seed) read by materials.water({ body, glint }),
+     under lights.sun and lights.artistSky, in air, seen by a low perspective camera. The headline is plain HTML over
+     the sky. Every number is cited or the builder's, with its reason in notes.md. `window.painter` is the painter. -->
+<style>
+  :root {
+    --ground: oklch(0.95 0.025 80);
+    --ink: oklch(0.17 0.03 255);
+    --glow: oklch(0.8 0.12 65);
+    --dusk: oklch(0.62 0.09 30);
+    --sea: oklch(0.42 0.06 240);
+    /* The sky's four tones: rounded samples of the reference photograph's sky (notes.md, builder). */
+    --sky-zenith: oklch(0.51 0.02 244);
+    --sky-haze: oklch(0.7 0.12 48);
+    --sky-warm: oklch(0.75 0.12 53);
+    --sky-sol: oklch(0.9 0.11 87);
+    /* The sun's hue, aimed so the road reads the photograph's hue 79 through the kit's shoulder (notes.md, builder). */
+    --sun-gold: oklch(0.80 0.15 55);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.17 0.03 255);
+      --ink: oklch(0.95 0.025 80);
+      --glow: oklch(0.56 0.13 45);
+      --dusk: oklch(0.42 0.08 25);
+      --sea: oklch(0.27 0.05 245);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  main { position: absolute; left: 6vw; top: 7vh; max-width: 45vw; pointer-events: none; }
+  h1 { margin: 0; font: 700 clamp(28px, 6vw, 56px)/1.05 Georgia, "Times New Roman", serif; letter-spacing: -0.01em; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<main>
+  <h1>The last light on open water</h1>
+</main>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  // A 4 m eye, a normal lens (fovY 24), the horizon 40% down the frame; the bottom row meets the sheet's near edge.
+  const CAMERA = { kind: "perspective", eye: [0, -0.6554, 0.04], target: [0, 0.3446, -0.002511], up: [0, 0, 1], fovY: 24 };
+  // A fresh breeze (Beaufort 5) running in toward the eye, 20 degrees off straight on. The waves are analytic: 64 waves from the seed (`chop` is required by the field but not read in this mode).
+  const OCEAN = { wind: { speed: 10, heading: -Math.PI / 2 + 0.35 }, metres: 100 };
+  // The sun 3 degrees up and 5 degrees right of the view, at golden hour's colour, at a quarter of the unit level (the owner's eye).
+  const SUN = { dir: [0.08704, 0.99483, 0.05234], level: 0.25, kelvin: 3000 };
+  // Koschmieder's extinction for 20 km of visibility, on the ocean's scale.
+  const AIR = { density: 0.0001956, metres: 100 };
+
+  // The ramp orders the accents from the ground's lightness toward the ink's, so the scheme flips the sea's stop:
+  // --sea is stop 0.75 in the light scheme and 0.25 in the dark one (notes.md).
+  const scheme = matchMedia("(prefers-color-scheme: dark)");
+  const stops = () => (scheme.matches ? { sea: 0.25 } : { sea: 0.75 });
+  // The sky: strengths are the fitted ones times the eye factors (notes.md); the sun carries its own glow in the sky, so its glow is off.
+  const looks = (s) => ({
+    materials: [materials.water({ body: s.sea, glint: { scale: 0.125, glitter: { density: 0.3, rate: 4, drift: 0.25 } } })],
+    lights: [
+      lights.sun({ ...SUN, hue: "sun", glow: false }),
+      lights.artistSky({
+        zenith: { token: "zenith", strength: 0.11574 },
+        haze: { token: "haze", strength: 0.4256 },
+        warm: { token: "warm", strength: 0.48295 },
+        sol: { token: "sol", strength: 0.8346 },
+        sun: SUN.dir,
+        shape: { uB: 0.03505, uW: 0.0782, q: 143, gc: (1.204 * Math.PI) / 180 },
+        below: "bounce",
+      }),
+    ],
+  });
+
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    camera: CAMERA,
+    air: AIR,
+    palette: fromPage({
+      ground: "--ground",
+      ink: "--ink",
+      accents: ["--glow", "--dusk", "--sea"],
+      named: { zenith: "--sky-zenith", haze: "--sky-haze", warm: "--sky-warm", sol: "--sky-sol", sun: "--sun-gold" },
+    }),
+    fields: [fields.ocean(OCEAN)],
+    ...looks(stops()),
+  });
+  scheme.addEventListener("change", () => window.painter.set(looks(stops())));
+</script>
+</body>
+</html>

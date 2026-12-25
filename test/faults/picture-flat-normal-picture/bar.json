@@ -1,0 +1,29 @@
+{
+  "id": "picture-flat-normal-picture",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (picture-flat-normal-picture): a picture material on a flat sheet whose normal picture holds no bump; the relief law must fail it"
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--ink"
+    ]
+  },
+  "detail": 0.5,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a still swatch holds still"
+  },
+  "beats": [
+    "Opens on a flat grey-brown swatch with no bump, lit from the upper left"
+  ]
+}

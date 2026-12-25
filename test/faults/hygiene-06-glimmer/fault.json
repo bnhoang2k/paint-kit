@@ -1,0 +1,5 @@
+{
+  "page": "bars/06-glimmer",
+  "switch": "dpr3",
+  "why": "The canvas takes the full device scale, over the cap of 2. The hygiene check must fail."
+}

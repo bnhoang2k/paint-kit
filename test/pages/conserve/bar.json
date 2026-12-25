@@ -1,0 +1,15 @@
+{
+  "id": "conserve-test",
+  "reference": { "shelfKey": "none", "title": "A matte card under bar 15's artist sky with its second bounce on, for the conserve law alone (Phase 4 Task 3): the law reads the sky through the probe pass, not a frame" },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": ["--accent"],
+    "named": { "zenith": "--sky-zenith", "haze": "--sky-haze", "warm": "--sky-warm", "sol": "--sky-sol" }
+  },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["conserve"],
+  "alive": { "rests": "a still card under a still sky: the page has nothing that moves" },
+  "beats": ["Opens on a matte card lit by a golden-hour sky and its second bounce off the sea"]
+}

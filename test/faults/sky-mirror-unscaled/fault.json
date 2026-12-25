@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/sky-all-water",
+  "switch": "sky-mirror-unscaled",
+  "why": "The fault flag is set. The sky the water mirrors ignores the sky's level (lights/artist-sky.ts pkSurroundAt), so the sky law's (a) fails on the pool patch."
+}

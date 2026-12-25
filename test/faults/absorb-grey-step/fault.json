@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/pool-step",
+  "switch": "absorb-grey",
+  "why": "Every channel gets the mean coefficient (glsl/absorb.ts pkAbsorb under PK_FAULT_ABSORB_GREY), so equal loss per channel. The absorb law's (a) should fail on it, on the order of the slopes (test/pages/pool-depth/pool-depth.test.ts)."
+}

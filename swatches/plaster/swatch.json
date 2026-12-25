@@ -1,0 +1,13 @@
+{
+  "id": "swatch-plaster",
+  "name": "plaster",
+  "reference": { "shelfKey": "none", "title": "A hand-trowelled lime or gypsum plaster wall (soft low lumps, flatter trowelled patches, faint trowel-stroke ridges, no visible repeat)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.6,
+  "seeds": [1, 2, 3],
+  "laws": ["relief"],
+  "alive": { "rests": "a swatch is a still material; nothing on it moves" },
+  "view": { "width": 640, "height": 640 },
+  "tile": { "metres": 1.5, "repeat": true, "detailScaleMm": 1 },
+  "beats": ["A square of hand-trowelled plaster, soft lumps with flatter trowelled patches, lit from one side, that repeats with no seam"]
+}

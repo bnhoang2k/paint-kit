@@ -28,6 +28,8 @@
 // otherwise the swap would move tokens the painter never reads, so the check is partial and names both.
 //
 // Static rule: scan the page's inline <style>, <script> and style="" attributes (and bar-local .js, .glsl and .css files when a bar exists).
+// Bar-local files are walked from the page's folder, skipping `node_modules` and the engine copy `paint-kit init` writes
+// (`dist/src/engine`), so a page in its init folder is not judged by the kit's own code (`barFiles`).
 // A custom property DECLARATION in CSS (`--x: oklch(...)`) is the page's palette and is allowed: it is removed
 // before scanning. Everything else is flagged: `#rgb`..`#rrggbbaa` in a value position (a CSS id selector such as `#add` is not a colour), `rgb(`/`rgba(`, `hsl(`/`hsla(`, a GLSL
 // `vec3(a, b, c)` of three number literals without `// not-colour:` on its line, and a CSS named colour only in a
@@ -38,7 +40,7 @@ import { hasHook, hideText, open, round } from "./frames.ts";
 import * as enginePalette from "../engine/palette.ts";
 import { linearToOklch, parseCssColor, type PaletteTokens, type Vec3 } from "../engine/palette.ts";
 import { movedShare } from "./image.ts";
-import { REPO_ROOT } from "./root.ts";
+import { ENGINE_ENTRY, REPO_ROOT } from "./root.ts";
 import { threshold } from "./threshold.ts";
 import type { Check, CheckResult } from "./types.ts";
 
@@ -110,13 +112,22 @@ export function scanHtml(html: string, where: string): string[] {
   return inlineBlocks(html).flatMap((b) => scanText(b.text, where, b.line, b.kind));
 }
 
-function barFiles(dir: string): string[] {
+/** The engine copy `paint-kit init` writes under its folder: the kit's own code, not the page's. */
+const ENGINE_COPY = path.dirname(ENGINE_ENTRY);
+
+/**
+ * The page folder's own .js, .glsl and .css files, walked from `dir`. It skips `node_modules` and the engine copy
+ * that `paint-kit init` writes (`dist/src/engine` under any folder it walks), so a page that sits in its init
+ * folder is scanned for its own code only. The rest of a `dist/` folder is the page's and is scanned.
+ */
+export function barFiles(dir: string): string[] {
   const out: string[] = [];
   for (const name of readdirSync(dir)) {
     if (name === "node_modules") continue;
     const f = path.join(dir, name);
-    if (statSync(f).isDirectory()) out.push(...barFiles(f));
-    else if (/\.(js|glsl|css)$/.test(name)) out.push(f);
+    if (statSync(f).isDirectory()) {
+      if (!f.endsWith(path.sep + ENGINE_COPY)) out.push(...barFiles(f));
+    } else if (/\.(js|glsl|css)$/.test(name)) out.push(f);
   }
   return out;
 }
@@ -163,15 +174,20 @@ export function farAccent([L, C, h]: Vec3): string {
   return `oklch(${far} ${Number(C.toFixed(4))} ${Number(((h + 180) % 360).toFixed(2))})`;
 }
 
+/** A named-token map with its values as bare names, keys sorted, so two maps compare by content. */
+const namedMap = (m: Record<string, string> | undefined) => Object.entries(m ?? {}).map(([k, v]) => [k, tokenName(v)] as const).sort(([a], [b]) => a.localeCompare(b));
+
 const tokenName = (t: string) => t.trim().replace(/^var\(\s*/, "").replace(/\s*\)$/, "");
 
 /** A line naming both lists when a bar's token names differ from the names the painter reads; null when they agree or the painter lists none. */
 export function tokenMismatch(barTokens: PaletteTokens | null, listed: PaletteTokens | null): string | null {
   if (!barTokens || !listed) return null;
-  const norm = (t: PaletteTokens) => ({ ground: tokenName(t.ground), ink: tokenName(t.ink), accents: t.accents.map(tokenName) });
+  const norm = (t: PaletteTokens) => ({ ground: tokenName(t.ground), ink: tokenName(t.ink), accents: t.accents.map(tokenName), ...(t.named ? { named: t.named } : {}) });
   const b = norm(barTokens);
   const l = norm(listed);
-  const same = b.ground === l.ground && b.ink === l.ink && b.accents.length === l.accents.length && b.accents.every((a, i) => a === l.accents[i]);
+  // Named tokens are compared only when the painter lists them (a listing that predates them says nothing about them).
+  const namedSame = !l.named || JSON.stringify(namedMap(b.named)) === JSON.stringify(namedMap(l.named));
+  const same = b.ground === l.ground && b.ink === l.ink && b.accents.length === l.accents.length && b.accents.every((a, i) => a === l.accents[i]) && namedSame;
   if (same) return null;
   const show = (t: PaletteTokens) => `ground ${t.ground}, ink ${t.ink}, accents [${t.accents.join(", ")}]`;
   return `the bar names the tokens ${show(b)} but the painter reads ${show(l)}, so a swap would move tokens the painter never reads`;
@@ -247,7 +263,9 @@ export const check: Check = async (target, opts) => {
     if (!(await hasHook(h))) return done("partial", "the page has no window.__paint hook, so its tokens cannot be swapped", {});
     const listed = await h.hook<PaletteTokens | null>("typeof __paint.tokens === 'function' ? __paint.tokens() : null");
     const pal = bar?.palette ?? listed ?? { ground: "--ground", ink: "--ink", accents: [] };
-    const names = [pal.ground, pal.ink, ...pal.accents].map(tokenName);
+    // Named tokens are swapped too: a sky read from one must move with the swap. They sit after the ramp tokens.
+    const named = Object.values(listed?.named ?? pal.named ?? {});
+    const names = [pal.ground, pal.ink, ...pal.accents, ...named].map(tokenName);
     const mismatch = tokenMismatch(bar?.palette ?? null, listed);
     if (mismatch) return done("partial", mismatch, {});
     const unset = await h.hook<string[]>(`${JSON.stringify(names)}.filter((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim() === "")`);
@@ -257,7 +275,10 @@ export const check: Check = async (target, opts) => {
     );
     await hideText(h);
     const before = await h.shot();
-    const far = farColours(computed.map((c) => linearToOklch(parseCssColor(c))));
+    const lch = computed.map((c) => linearToOklch(parseCssColor(c)));
+    const rampCount = 2 + pal.accents.length;
+    // A named token takes the far colour an accent would (its own lightness and hue); the ramp tokens keep their poles.
+    const far = [...farColours(lch.slice(0, rampCount)), ...lch.slice(rampCount).map(farAccent)];
     await h.hook(`__paint.setPalette(${JSON.stringify(Object.fromEntries(names.map((n, i) => [n, far[i]!])))})`);
     const after = await h.shot();
     measured.movedShare = movedShare(before, after, visible);

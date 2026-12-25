@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/sun",
+  "switch": "sun-in-sky",
+  "why": "The visible sky carries the sun's light outside the disc and glow's cap, the glow's own light spread evenly over the upper half of the sphere (lights/sun.ts dome_$ under PK_FAULT_SUN_IN_SKY), so the sky holds sun. The sky law's (a), on the dome outside the cap, should fail on it (test/pages/sun/sun.test.ts)."
+}

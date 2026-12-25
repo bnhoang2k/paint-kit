@@ -1,0 +1,5 @@
+{
+  "page": "bars/04-paper-shred",
+  "switch": "ignores-reduced",
+  "why": "Motion goes on under prefers-reduced-motion. The still check must fail."
+}

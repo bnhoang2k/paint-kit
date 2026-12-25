@@ -1,0 +1,39 @@
+{
+  "id": "detail-trim_paint-plain-no-field",
+  "name": "trim_paint",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (plain, not drawn): a copy of swatches/trim_paint whose field draws nothing; the detail check must fail it (the dial reaches no colour)."
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 640,
+    "height": 640
+  },
+  "tile": {
+    "metres": 0.5,
+    "repeat": true,
+    "detailScaleMm": 1.04
+  },
+  "beats": [
+    "A square of painted trim, brush ridges running up it over a faint wood grain, lit from one side, that repeats with no seam"
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/footprint-cloth",
+  "switch": "footprint-unfiltered",
+  "why": "The sheet is read at level 0 under the perspective camera, as if it had no mips (glsl/sample.ts pkSheetRead under PK_FAULT_FOOTPRINT_UNFILTERED), so far baked detail (the twill, the fibres, the denim's colour) aliases. The footprint law's (a), the half-pixel shimmer, should fail on it (test/pages/footprint/footprint.test.ts)."
+}

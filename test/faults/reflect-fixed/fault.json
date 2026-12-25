@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/reflect",
+  "switch": "reflect-fixed",
+  "why": "The reflection reads the untilted normal (lights/surround.ts under PK_FAULT_REFLECT_FIXED), so the panel's image holds still as the card tips. The reflect law's (a) should fail on it (test/pages/reflect/reflect.test.ts)."
+}

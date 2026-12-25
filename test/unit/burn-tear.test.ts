@@ -47,8 +47,8 @@ describe("ember rim and specks", () => {
     const lit = ember({ field: torn, ...glow, specks });
     expect(plain.emits).toBeUndefined();
     expect(lit.emits).toBe(true);
-    expect(shadeSource([paper()], [plain], true)).not.toMatch(/#define PK_EMIT/);
-    expect(shadeSource([paper()], [lit], true)).toMatch(/#define PK_EMIT/);
+    expect(shadeSource([paper()], [plain])).not.toMatch(/#define PK_EMIT/);
+    expect(shadeSource([paper()], [lit])).toMatch(/#define PK_EMIT/);
   });
 
   it("keeps the rim and specks through with(), so level 0 turns them off with the glow", () => {

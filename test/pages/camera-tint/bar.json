@@ -1,0 +1,10 @@
+{
+  "id": "camera-tint-test",
+  "reference": { "shelfKey": "none", "title": "A glow's tint on gently warped matte paper seen by a steep perspective camera (the tint law under a camera; test/pages/lights.html's glow)" },
+  "palette": { "ground": "--ground", "ink": "--ink", "accents": ["--accent"] },
+  "detail": 0.5,
+  "seeds": [1, 2, 3],
+  "laws": ["tint"],
+  "alive": { "rests": "a glow on paper holds still" },
+  "beats": ["Opens on a glow's coloured tint on pale paper seen from above its near side, the far side of the sheet shorter"]
+}

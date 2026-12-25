@@ -1,0 +1,5 @@
+{
+  "page": "bars/03-halftone-resolve",
+  "switch": "settle-tick-off",
+  "why": "The test seam is set, so the engine reports and rests on a settle time one tick early (44 ticks, 0.733 s, not the plate's 45). Its bar.json declares the bar's 0.75 s, so the still check must fail it: the engine's settle time is not the declared one, and the rested frame is not the frozen frame at 0.75 s."
+}

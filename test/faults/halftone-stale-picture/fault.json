@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/halftone.html",
+  "switch": "stale-picture",
+  "why": "The engine does not call the fields' palette hook, so the picture function source is not called again and its texture is not uploaded again when the palette changes. Only the swap-against-re-run test in test/pages/halftone.test.ts should fail on it."
+}

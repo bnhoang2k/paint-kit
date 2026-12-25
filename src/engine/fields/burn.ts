@@ -191,6 +191,9 @@ export function burn(opts: BurnOptions): BurnField {
     maxShift,
     linger,
     opts,
+    // No `with`: the page holds this object to call `start`, and its `lights.ember` reads this front, so a burn rebuilt
+    // by the hook's `setField` would leave both on the old one. `setField` on a burn throws.
+    props: { ...opts },
     front,
     size: () => (ctx ? { w: ctx.size.w, h: ctx.size.h } : null),
     frontNow: () => front(lastT),
@@ -212,6 +215,7 @@ export function burn(opts: BurnOptions): BurnField {
       const rt = inner.init(gl, c);
       return {
         stateful: false,
+        build: (sheet) => rt.build?.(sheet),
         get settleTicks() {
           return startAt === null ? 0 : Math.round(startAt / STEP) + Math.ceil((farthest() + band + linger - startOffset) / speed / STEP);
         },

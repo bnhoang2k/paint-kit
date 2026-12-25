@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit rig</title>
+<!-- The rig (Phase 4 Task 6): a raised paper card on a paper desk, under a warm key that casts a shadow and the sky's
+     fill. The fill law reads it (test/pages/rig/rig.test.ts): where the key gives least, in the card's shadow and on
+     the desk's slopes turned from the key, the paper takes the sky light's colour. The card and the key are
+     test/pages/shadow.html's; the sky's zenith is the ink token's stop and its horizon the accent's, so the fill law's
+     (c) can swap the two tokens. Every look value is the builder's, in notes.md. Query options, each off by default:
+     - `skies=2`: a second sky, which paint() must refuse (at most one surround). -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  const seed = Number(q.get("seed") ?? 1);
+  // The card: test/pages/shadow.html's, 0.5 x 0.3 short-side units with 0.03 corners, centred 0.12 left of and 0.06
+  // above the middle, raised 0.03 with a rim that falls over its outer 0.01, on material slot 1.
+  const CARD = { centre: [-0.12, 0.06], half: [0.25, 0.15], corner: 0.03, lift: 0.03, bevel: 0.01 };
+  const card = fields.shape({
+    writes: ["height", "slot"],
+    uniforms: { uCentre: CARD.centre, uHalf: CARD.half, uCorner: CARD.corner, uLift: CARD.lift, uBevel: CARD.bevel },
+    glsl: /* glsl */ `
+uniform vec2 uCentre, uHalf;
+uniform float uCorner, uLift, uBevel;
+float boxSd(vec2 p, vec2 b, float r) { vec2 d = abs(p) - b + r; return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0) - r; }
+vec4 field(vec2 uv, vec2 q) {
+  float d = boxSd(q - uCentre, uHalf, uCorner);
+  if (d > 0.0) return vec4(0.0, 1.0, 0.0, -1.0);
+  float rim = smoothstep(-uBevel, 0.0, d);
+  return vec4(uLift * (1.0 - rim * rim), 1.0, 0.0, 1.0);
+}
+`,
+  });
+  const sky = () => lights.sky({ level: 0.95, zenith: 1, horizon: 0.5 });
+  paint(document.querySelector("canvas"), {
+    seed,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.sheet({ warp: 0.4 }), card],
+    materials: [materials.paper({ tone: 0 }), materials.paper({ tone: 0 })],
+    lights: [
+      lights.key({ dir: [-0.6, 0.55, 0.65], level: 0.8, kelvin: 4500, shadow: { soft: 0.8 } }),
+      sky(),
+      ...(q.get("skies") === "2" ? [sky()] : []),
+    ],
+  });
+</script>
+</body>
+</html>

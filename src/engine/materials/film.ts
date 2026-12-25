@@ -16,6 +16,14 @@ import { TONE_GLSL, resolveTone, tonePosition, type ToneOptions } from "./tone.t
 
 /** The default `roughness`. Builder: foil's default, the same satin lobe, chosen before any film was read. */
 export const FILM_ROUGHNESS = FOIL_ROUGHNESS;
+/**
+ * The surround's reflection on film (Phase 4 Task 32). `f0`: on a metal base the dim body's reflectance (sheen.ts
+ * `SHEEN_MIRROR`'s reading: its luminance); on a dielectric base the film's top face, air into the film's `ior`
+ * (pkF0), the first interface the ray meets; the interference that colours the highlight is not carried into the
+ * reflection (a limit: the reflection is the plain Fresnel mirror). The mirror share 1 (builder: a film is a smooth
+ * coat; its width is its own lobe through the blur).
+ */
+export const FILM_MIRROR = 1;
 
 export type FilmOptions = ToneOptions & {
   /** The film's thickness in nm at param 0 and at param 1. A reversed range runs the thickness the other way. */
@@ -48,6 +56,8 @@ export function film(opts: FilmOptions): Material {
   if (!(Number.isFinite(rough) && rough >= 0 && rough <= 1)) bad("roughness is 0..1", rough);
   return {
     id: "film",
+    props: { ...opts },
+    with: (p) => film({ ...opts, ...p } as FilmOptions),
     laws: ["iridescence", "highlight"],
     film: { range, ior: opts.ior, base: opts.base },
     uniforms: {
@@ -82,6 +92,13 @@ MatOut mat_$(Surf s) {
   m.spec = 0.9;
   m.rough = u_$_rough;
   m.aniso = 0.0;
+#ifdef PK_SURROUND_BLUR
+  // The surround's reflection (FILM_MIRROR): on a metal base the dim body's reflectance, on a dielectric one the film's
+  // top face, pkF0(ior); blurred by the film's own lobe.
+  m.f0 = mix(pkF0(u_$_ior), dot(m.albedo, vec3(0.2126, 0.7152, 0.0722)), u_$_base); // not-colour: Rec. 709 luminance weights
+  m.mirror = ${FILM_MIRROR.toFixed(6)};
+  m.blur = 1.0;
+#endif
 #ifdef PK_FAULT_FILM_NO_THICKNESS
   // The planted fault film-no-thickness (paint.ts TEST_FAULTS): the thickness is the range's middle, and param is ignored.
   m.film = vec4(0.5 * (u_$_range.x + u_$_range.y), u_$_ior, u_$_pull, u_$_target); // not-colour: thickness nm, index, pull, target

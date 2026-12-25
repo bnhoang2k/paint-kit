@@ -77,7 +77,7 @@ vec3 gratingSpec(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
 #ifdef PK_FAULT_IRIDESCENCE_POINTER_X
   // The planted fault iridescence-pointer-x: a rainbow keyed to the pointer's x and the pixel's place across the
   // canvas, with no light in it (no light direction, no view, no grooves), as a painted-on holo overlay is.
-  float sweep = fract(gl_FragCoord.x / uView.x + uFaultPointer.x);
+  float sweep = fract(pkFrag().x / uView.x + uFaultPointer.x);
   return 0.5 * m.spec * lightSpec * pk_bandPull(pk_gratingBand(400.0 + 300.0 * sweep, 40.0), m.grating.z, int(m.grating.w + 0.5));
 #endif
   if (dot(n, l) <= 0.0 || dot(n, view) <= 0.0) return vec3(0.0); // not-colour: no light from behind
@@ -119,7 +119,7 @@ vec3 gratingSpec(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
     // The planted fault iridescence-place-hue: each band's centre gains an offset that ramps with the pixel's place
     // across the canvas, PK_PLACE_HUE_SLOPE nm per canvas width, while the lobe, u, light and view stay. The slope
     // puts 20 nm between the two half-centres of one (b) group on test/pages/foil.html (see the fault page's header).
-    centre += PK_PLACE_HUE_SLOPE * gl_FragCoord.x / uView.x;
+    centre += PK_PLACE_HUE_SLOPE * pkFrag().x / uView.x;
 #endif
     float sigma = m.grating.x * PK_GRATING_SPREAD / float(k);
     if (centre + 2.0 * sigma < 380.0 || centre - 2.0 * sigma > 780.0) continue;

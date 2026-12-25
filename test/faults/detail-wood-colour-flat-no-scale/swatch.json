@@ -1,0 +1,38 @@
+{
+  "id": "detail-wood-colour-flat-no-scale",
+  "name": "wood",
+  "reference": {
+    "shelfKey": "none",
+    "title": "PLANTED FAULT (colour-led swatch with no detail scale): a copy of detail-wood-colour-flat with tile.detailScaleMm removed; the detail check must fail it at every seed (colour-led swatch declares no detail scale)."
+  },
+  "palette": {
+    "ground": "--ground",
+    "ink": "--ink",
+    "accents": [
+      "--accent"
+    ]
+  },
+  "detail": 0.6,
+  "seeds": [
+    1,
+    2,
+    3
+  ],
+  "laws": [
+    "relief"
+  ],
+  "alive": {
+    "rests": "a swatch is a still material; nothing on it moves"
+  },
+  "view": {
+    "width": 640,
+    "height": 640
+  },
+  "tile": {
+    "metres": 0.6,
+    "repeat": true
+  },
+  "beats": [
+    "A square of oak desk top, two flat-sawn boards whose rings rise in cathedral arches with pore dashes in the earlywood, lit from one side, that repeats with no seam"
+  ]
+}

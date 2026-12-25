@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/foil.html",
+  "switch": "iridescence-flat-normal",
+  "why": "The grating takes the grooves' frame, and so its u = X.(l + v), from the flat sheet (n = (0, 0, 1)), ignoring the surface normal, so across the panel's bevelled rim the colour no longer follows the surface's u while it still shimmers with light and tilt. It fails the relight check's iridescence law by its condition (e), the rim against the flat top (test/pages/foil.test.ts). The foil test page (Phase 2 Task 13): a foil panel on a matte desk under one key light."
+}
