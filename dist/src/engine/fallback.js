@@ -1,0 +1,114 @@
+// The plain fallback, for a browser without WebGL2 or a context the browser took back. The canvas goes, the
+// canvas's parent shows the ground token, and the page's own HTML text shows in the ink token. The hook stays,
+// so checks can still read the page: it reports `webgl: false` and a still page.
+import { checkCamera, checkCameraUse } from "./camera.js";
+import { EXPORT_NEEDS_FLOAT } from "./export.js";
+import { LINEAR_NEEDS_FLOAT, fieldReport, installHook, propsNow } from "./hook.js";
+import { lightOn } from "./types.js";
+/** The laws the page's materials and lights declare now. A light whose `level` prop, as drawn at time `t`, is exactly 0 declares none. */
+export const lawsOf = (materials, lights, t = 0) => [
+    ...new Set([...materials.flatMap((m) => m.laws), ...lights.filter((l) => lightOn({ props: propsNow(l.props, t) })).flatMap((l) => l.laws)]),
+];
+const encode = (v) => {
+    const c = Math.min(1, Math.max(0, v));
+    return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+};
+/** The ground as a CSS colour. Linear sRGB channels, so no conversion is lost on the way. */
+const cssColour = (c) => `color(srgb-linear ${c.map((v) => v.toFixed(5)).join(" ")})`;
+export function enterFallback(canvas, input) {
+    canvas.style.display = "none";
+    document.documentElement.dataset.paint = "fallback";
+    // The text field shows its own elements again when it is disposed (the engine disposes fields before this on
+    // context loss); without WebGL at the start no field ran, so no text was hidden.
+    const parent = canvas.parentElement;
+    let ground = null;
+    const paintGround = () => {
+        try {
+            ground = input.palette.read().ground;
+        }
+        catch (e) {
+            console.error(e);
+            return;
+        }
+        if (parent)
+            parent.style.backgroundColor = cssColour(ground);
+    };
+    paintGround();
+    const unwatch = input.palette.watch(paintGround);
+    // The fallback draws the flat ground under any camera, but keeps the hook's camera checks and its read-back.
+    let camera = input.camera;
+    const hook = installHook({
+        setTime() { },
+        // Nothing the page sets changes the flat ground, so there is nothing to hold.
+        hold() { },
+        time: () => 0,
+        setPointerPath() { },
+        // The fallback draws the flat ground: nothing to tip.
+        setTilt() { },
+        tilt: () => [0, 0],
+        tiltOptions: () => null,
+        up: () => input.up,
+        air: () => input.air,
+        // The fallback draws the flat ground: no air to change.
+        setAir: () => false,
+        unbounded: () => false,
+        camera: () => camera,
+        // The fallback draws the flat ground: no sky and no sun to publish.
+        sky: () => null,
+        setCamera(c) {
+            const next = c === null ? input.camera : checkCamera(c);
+            checkCameraUse(next, input.fields, input.lights, input.tilt);
+            camera = next;
+        },
+        lights: () => input.lights,
+        setLights() { },
+        setDetail() { },
+        // The fallback draws no fine structure: its dial reads 0.
+        detail: () => 0,
+        setInk() { },
+        // The fallback draws the ground only: no finish, so no grain.
+        grain: () => 0,
+        setGrain() { },
+        // No finish, so no screen.
+        screen: () => false,
+        setScreen() { },
+        paletteChanged: paintGround,
+        tokens: () => input.palette.tokens ?? null,
+        // What shows where the canvas was: the ground, one pixel of it.
+        readCanvas: () => ({ w: 1, h: 1, data: Uint8Array.of(...(ground ?? [0, 0, 0]).map(encode), 255) }),
+        // No WebGL, so no float render targets: the linear read is refused, as under ?nofloat=1.
+        readLinear: () => {
+            throw new Error(LINEAR_NEEDS_FLOAT);
+        },
+        sheetGrid: () => ({ height: [], coverage: [], ink: [], slot: [], param: [] }),
+        sheetRegion: () => ({ height: [], coverage: [], ink: [], slot: [], param: [] }),
+        slopeMoments: () => null,
+        // No GL, so no probe pass.
+        surroundProbe: () => null,
+        waterProbe: () => null,
+        waterProbeRows: () => null,
+        exportMaps: () => {
+            throw new Error(EXPORT_NEEDS_FLOAT);
+        },
+        setReduced: () => { },
+        setAlbedoView: () => { },
+        laws: () => lawsOf(input.materials, input.lights),
+        fields: () => input.fields,
+        // No sheet without WebGL2: each field's report with no points (a water field's depths empty, as sheet()'s lists).
+        fieldReports: () => input.fields.map((f) => fieldReport(f, 0, 0, { w: 0, h: 0 })),
+        materials: () => input.materials,
+        // The fallback draws the ground only: no material or field to change.
+        setMaterials() { },
+        setFields() { },
+        motion: () => "still",
+        info: () => ({ frames: 0, dpr: input.dpr, webgl: false, sheetW: 0, sheetH: 0, compiles: 0, settle: 0, output: "display", prep: { fieldDraws: 0, derives: 0, mipGens: 0, moments: 0 } }),
+    });
+    hook.ready = true;
+    return {
+        dispose() {
+            unwatch();
+            if (window.__paint === hook)
+                delete window.__paint;
+        },
+    };
+}
