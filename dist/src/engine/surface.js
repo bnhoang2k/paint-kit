@@ -1,0 +1,47 @@
+/** The standalone surface: the canvas's client box, its `clientWidth`, and the window's pointer events (anywhere on the page). */
+export function canvasSurface(canvas) {
+    return {
+        rect: () => canvas.getBoundingClientRect(),
+        cssWidth: () => canvas.clientWidth,
+        events: window,
+    };
+}
+/**
+ * The host's surface: `host.surface()` (the view's placeholder box, read each time) and `host.pointerElement`. With no
+ * `surface`, the box is the pointer element's own; with no pointer element, `events` is null. A host that gives
+ * neither has no surface: null.
+ */
+export function hostSurface(host) {
+    const el = host.pointerElement ?? null;
+    const box = host.surface ?? (el ? () => el.getBoundingClientRect() : null);
+    if (!box)
+        return null;
+    return { rect: box, cssWidth: () => box().width, events: el };
+}
+export const TEXT_NEEDS_SURFACE = "paint-kit: fields.text needs PaintHost.surface or PaintHost.pointerElement in host mode";
+export const POINTER_LIGHT_NEEDS_ELEMENT = "paint-kit: a light that follows the pointer (a pointer hook or follow) needs PaintHost.pointerElement in host mode";
+export const TILT_NEEDS_ELEMENT = 'paint-kit: tilt.drive "pointer" needs PaintHost.pointerElement in host mode';
+/** A light that reads the engine pointer: a `pointer` hook, or a `follow` (key, glow) that is not 0. */
+export const followsPointer = (l) => l.pointer !== undefined || (typeof l.props["follow"] === "number" && l.props["follow"] !== 0);
+/**
+ * Host mode with no pointer events (`surface` null, or no `events`): a light that follows the pointer or a tilt driven
+ * by it throws its named error, at `paint` and at every `set` that changes them. Standalone (`hosted` false) passes.
+ */
+export function checkPointerSurface(hosted, surface, lights, tilt) {
+    if (!hosted || surface?.events)
+        return;
+    if (lights.some(followsPointer))
+        throw new Error(POINTER_LIGHT_NEEDS_ELEMENT);
+    if (tilt?.drive === "pointer")
+        throw new Error(TILT_NEEDS_ELEMENT);
+}
+/**
+ * Host mode with no surface: a `fields.text` field (kind "ink") throws `TEXT_NEEDS_SURFACE`, at `paint` before any GL
+ * object is made and at every `set` or `setField` before the painter takes the new fields, so a refused call leaves
+ * the painter as it was. Standalone (`hosted` false) passes. The text field's own `init` keeps the same throw as a
+ * backstop.
+ */
+export function checkFieldSurface(hosted, surface, fields) {
+    if (hosted && !surface && fields.some((f) => f.kind === "ink"))
+        throw new Error(TEXT_NEEDS_SURFACE);
+}
