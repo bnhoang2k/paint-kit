@@ -105,7 +105,8 @@ WaterSample pkWaterAt(vec2 q, float t, mat2 F) {
       float th = dot(dir, P) * k - omega * t + phase;
       float sh = lam > 4.0 ? 1.2 : 1.0;
       float b = 0.5 + 0.5 * sin(th);
-      float bk = pow(b, sh - 1.0);
+      // GLSL leaves pow(0, 0) undefined, and b is 0 in a trough: a Mac's GPU gave NaN there, a black pixel. An exponent of 0 is 1.
+      float bk = sh > 1.0 ? pow(max(b, 0.0), sh - 1.0) : 1.0;
       h += wr * drawn * amp * (2.0 * b * bk - 1.0);
       g += wr * drawn * amp * sh * bk * cos(th) * k * dir;
     }

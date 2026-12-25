@@ -3,6 +3,19 @@
 Each version starts with a short list in plain words, then the details. At release, rename
 "Unreleased" to the new version number.
 
+## 0.2.1
+
+### In plain words
+
+- The open sea no longer shows small black dots on a Mac's graphics chip.
+- A new one-minute check for people who work on the kit draws its pages on a Mac's graphics chip and finds dots like those.
+
+### Details
+
+- `fields.ocean`: the wave sum asked for `pow(0, 0)` in a trough, which GLSL leaves undefined and a Mac's GPU answers with NaN. A new page test, defined-pow.test.ts, finds such a power on SwiftShader.
+- `pnpm test:chip`: a short run on the GPU (ANGLE Metal). It never counts as a pass: it exits 1 on a fault and 2 on none. No limit, page test or SwiftShader run changed. The 26 page tests that must stay on SwiftShader are named in `test/chip/list.ts`.
+- Known limit: on a Mac's GPU the ocean law fails on a sound sea. The GPU's rounding draws a few of the 64 waves with another length and heading than the law's own list, so the law reads the wrong waves. Read with the GPU's own list, every wave travels along its heading at the right speed (REFERENCE.md, the ocean law's named limits).
+
 ## 0.2.0
 
 ### In plain words

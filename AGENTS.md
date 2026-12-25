@@ -212,7 +212,7 @@ node dist/src/cli/paint-kit.js gate bars/<name> --seeds 2,3 --checks relight,det
 per-view checks in only that view of `bar.json`; `--schemes light` and `--laws relief` narrow `relight` only. A
 part ends its verdict with what it left out. The page passes only when every check passes at every seed.
 
-For a fast look while you work (not a verdict), `--gl metal` or `PK_GL=metal` draws on the GPU: the gate prints `preview: ...`, ends with `preview` and exits 2, never `passed` (thresholds were measured on SwiftShader; REFERENCE.md, "GPU preview").
+For a fast look while you work (not a verdict), `--gl metal` or `PK_GL=metal` draws on the GPU: the gate prints `preview: ...`, ends with `preview` and exits 2, never `passed` (thresholds were measured on SwiftShader; REFERENCE.md, "GPU preview"). After a change to a shader inside the kit, `pnpm test:chip` draws the kit's own pages on a Mac's GPU and finds broken pixels that SwiftShader cannot show; it is not a verdict either.
 
 The gate prints a `note` line first that names the page's parts from the kit (`materials.paper`,
 `lights.key`) and its custom ones (a material, field or light the page wrote, or a kit part

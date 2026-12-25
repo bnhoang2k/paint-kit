@@ -759,7 +759,11 @@ Named limits:
 
 - A bug the twin and the GLSL share in the gust, the hash, k or the heading is invisible to the law. The limits are set on
   SwiftShader, where the twin's wave list is the GPU's to float32 rounding; a GPU whose hash draws other waves reads garbage in
-  the bands where they differ.
+  the bands where they differ. An Apple M2 Max does: at seeds 1, 2, 3, 5, 6, 22, 30 and 171 it draws 1 to 4 of the 64 waves with
+  another length or heading (each still in the sea's range), and 1 to 5 sound waves then read a share against their heading over
+  `relight.oceanWaveAgainst` (seed 1: 0.7421, 0.6924 and 0.1901). Read with the 64 waves taken from that GPU's own shader, the
+  worst share is under 0.0001 at each of those seeds, and a sea with every wave reversed still reads 1 (seeds 1 and 2). So the sea is sound there and
+  only the law's list is wrong: judge a sea on SwiftShader.
 - Two probe times cannot split a wave's two travel directions where |sin(omega 0.5)| is under 0.5 (`seaSplitWindows`): waves over
   56.2 m, 1.15 to 2.25 m, 0.333 to 0.465 m, 0.156 to 0.194 m, and shorter windows in band 3. A wave there is not judged alone.
   A kept one stays in (a)'s fit and its band's weighted mean, but on bar 15's seeds (below) (a) did not catch one such wave
@@ -2088,6 +2092,13 @@ verdict word `preview` in place of `passed`, `partial` or `failed: n` (a part ru
 `"preview"`), and exits 2 even when every check line reads `pass`, so no script or CI step can read it as a pass. Use it to find a fault
 fast, then run the same part again without the flag for the verdict. `sheet --gl metal` prints the same first line and writes the
 picture; it has no verdict, and its pixels are the GPU's. `export` ignores `PK_GL`: a swatch's pictures always come from SwiftShader.
+
+`pnpm test:chip` is a short run of the kit's own pages on the GPU (a Mac only: about a minute on an M2 Max), for faults that SwiftShader cannot
+show. It draws the sea, water, glass and a page of every material and counts broken pixels (a surface with a
+colour channel at exactly 0, or one that is no number: the black specks of 0.2.0's sea; on foil and burning paper, whose sound pixels can
+hold a 0, only a pixel with no light at all), then runs a few page tests with SwiftShader's own limits. It is a preview
+too: it exits 1 when it finds something and 2 when it finds nothing, never 0, and `pnpm test:pages` stays the pass. `test/chip/list.ts`
+names its tests, and the 26 tests that must stay on SwiftShader with the reason for each group.
 
 `bar.json` may set `kitOnly: true` (a boolean). The `parts` check, the tenth (the eleventh is `export`, for swatches), then runs: it reads `__paint.parts()`
 once per seed and fails when any field, material or light is custom, naming each. It is partial when the page's engine
