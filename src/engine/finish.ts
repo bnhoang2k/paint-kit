@@ -106,12 +106,19 @@ vec3 screen(vec3 lit, float area, vec2 fragCoord) {
 /**
  * `vec4 pkLinearOut(vec3 c, float a)`: the linear output's last step (shade.ts, under PK_LINEAR). Scene-linear light,
  * premultiplied by the caller: no shoulder, no grain, no sRGB encode and no dither, so light above 1.0 stays above it.
- * Only light below 0 is cut (no light is negative), as the finish cuts it. Stitched in only for the linear output, so
- * the display source holds none of it.
+ * Only light below 0 is cut (no light is negative), as the finish cuts it. In a host's picture that also turns a value that
+ * is not a number into no light, so it cannot spread through the host's own passes; standalone the output is only ever
+ * read (`__paint.linear`), so there the value stays as it is (`_cut`, palette.ts) and the render check finds it. Stitched in only for the
+ * linear output, so the display source holds none of it.
  */
 export const GLSL_LINEAR_OUT = /* glsl */ `
 vec4 pkLinearOut(vec3 c, float a) {
-  c = max(c, 0.0);
+  c = vec3(_cut(c.r), _cut(c.g), _cut(c.b)); // not-colour: scene-linear light
+#ifdef PK_KEEP_NAN
+  // A half float ends at 65504, and SwiftShader stores what is over it as NaN: a very bright light reads as the largest
+  // value, and only a light with no end (a division by 0) goes on as no number.
+  for (int k = 0; k < 3; k++) if (c[k] > 65504.0 && !isinf(c[k])) c[k] = 65504.0;
+#endif
 #ifdef PK_FAULT_LINEAR_CLAMPED
   // Test fault 'linear-clamped' (pages under test/faults only): light is cut at 1.0, so nothing stays above it.
   c = min(c, 1.0);

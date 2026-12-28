@@ -103,13 +103,14 @@ export function createPointer(opts: PointerOptions = {}): Pointer {
     advance,
     replay(t) {
       [x, y] = rest;
-      const n = Math.round(t / STEP);
-      for (let k = 1; k <= n; k++) {
-        const [tx, ty] = path ? pathAt(path, k * STEP) : rest;
+      ticks = Math.round(t / STEP);
+      target = [...rest];
+      if (!path) return; // at rest at every tick, so a far `t` costs nothing
+      for (let k = 1; k <= ticks; k++) {
+        const [tx, ty] = pathAt(path, k * STEP);
         step(tx, ty);
       }
-      ticks = n;
-      target = path ? pathAt(path, n * STEP) : [...rest];
+      target = pathAt(path, ticks * STEP);
     },
     stepTo(t) {
       if (!path) return advance(t, STEP);

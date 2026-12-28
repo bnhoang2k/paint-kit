@@ -87,5 +87,5 @@ describe("views in bar.json", () => {
     } finally {
       await page.close();
     }
-  }, 120_000);
+  });
 });

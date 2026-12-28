@@ -1,10 +1,12 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { CHECKS, UsageError, combineSeeds, gate, pickChecks, resolveTarget, runAll, runEntry } from "../../src/checks/gate.ts";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { CHECKS, gate, pickChecks, runAll, runEntry } from "../../src/checks/gate.ts";
+import { UsageError, REPO_ROOT } from "../../src/checks/root.ts";
+import { combineSeeds } from "../../src/checks/combine.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { loadBar, type BarConfig } from "../../src/bar.ts";
 import type { CheckEntry, CheckOpts, CheckResult, Target } from "../../src/checks/types.ts";
-import { REPO_ROOT } from "../../src/checks/root.ts";
 import { makeCheck } from "../../src/checks/relight.ts";
 import { checkInkSource } from "../../src/engine/hook.ts";
 
@@ -123,7 +125,7 @@ describe("gate() runs each entry per seed through runEntry (check-fix (g), m3)",
       name: "law",
       run: async (_t, o) => {
         seen.push(o.seed);
-        return { name: "law", status: o.seed === 3 ? "fail" : "pass", line: `law: ${o.seed}`, measured: {} };
+        return { name: "law", status: o.seed === 3 ? "fail" : "pass", line: `law: ${o.seed}`, measured: { n: 1 } };
       },
       control: { skip: "x" },
     };
@@ -147,8 +149,8 @@ describe("applicability from the registry (check-fix (f))", () => {
   const ran: string[] = [];
   const entry = (applies: NonNullable<CheckEntry["applies"]>): CheckEntry => ({
     name: "tc",
-    run: async (_t, o) => (ran.push(`run ${o.seed}`), { name: "tc", status: "pass", line: "tc: ran", measured: {} }),
-    control: async () => (ran.push("control"), { name: "tc", status: "pass", line: "tc: control", measured: {} }),
+    run: async (_t, o) => (ran.push(`run ${o.seed}`), { name: "tc", status: "pass", line: "tc: ran", measured: { n: 1 } }),
+    control: async () => (ran.push("control"), { name: "tc", status: "pass", line: "tc: control", measured: { n: 1 } }),
     applies,
   });
 
@@ -193,7 +195,7 @@ describe("gate() runs a part: only the picked checks and seeds", () => {
   afterAll(() => rmSync(partDir, { recursive: true, force: true }));
   const fake = (name: string, ran: string[]): CheckEntry => ({
     name,
-    run: async (_t, o) => (ran.push(`${name}@${o.seed}`), { name, status: "pass", line: `${name}: ok`, measured: {} }),
+    run: async (_t, o) => (ran.push(`${name}@${o.seed}`), { name, status: "pass", line: `${name}: ok`, measured: { n: 1 } }),
     control: { skip: "x" },
   });
 
@@ -225,6 +227,47 @@ describe("gate() runs a part: only the picked checks and seeds", () => {
     expect(ran).toHaveLength(9);
     expect(whole.subset).toBeNull();
     await expect(gate(partDir, { baseUrl: "http://unused", checks: ["d"] }, checks, async () => "parts: fake")).rejects.toThrow(/d is not a check; the checks are a, b, c/);
+    // A caller that filters the registry by a name it no longer holds: no check, so no verdict.
+    await expect(gate(partDir, { baseUrl: "http://unused" }, checks.filter((c) => c.name === "renamed"), async () => "parts: fake")).rejects.toThrow(/no check to run/);
+  });
+});
+
+// The gate says "passed" only for what it measured. What a law may say is in unmeasured-sweep.test.ts; this is what the gate
+// makes of a check's answer, whichever check it is.
+describe("the gate never passes what nothing measured", () => {
+  const pageDir = path.join(REPO_ROOT, "out", "unit-gate-unmeasured");
+  const page = path.join(pageDir, "index.html");
+  beforeAll(() => {
+    mkdirSync(pageDir, { recursive: true });
+    writeFileSync(page, "<!doctype html>");
+  });
+  afterAll(() => rmSync(pageDir, { recursive: true, force: true }));
+  const says = (name: string, status: CheckResult["status"], measured: Record<string, number> = {}): CheckEntry => ({ name, run: async () => ({ name, status, line: `${name}: ok`, measured }), control: { skip: "x" } });
+  const run = (...checks: CheckEntry[]) => gate(page, { baseUrl: "http://unused" }, checks, async () => "parts: fake");
+
+  it.each([
+    ["a value that is not a number", { std: 1, diff: NaN }, "a: not measured: diff is not a finite number; ok"],
+    ["a value the page sent as null", { diff: null as unknown as number }, "a: not measured: diff is not a finite number; ok"],
+    ["no number at all", {}, "a: not measured: the check gives no number; ok"],
+  ])("a pass on %s is partial, and the line says what was not measured", async (_, measured, line) => {
+    const r = await run(says("a", "pass", measured), says("b", "pass", { n: 1 }));
+    expect(r.verdict).toBe("partial");
+    expect(r.results.map((x) => x.status)).toEqual(["partial", "pass"]);
+    expect(r.results[0]!.line).toBe(line);
+  });
+  it("keeps a pass with a 0, and a fail with a value that is not a number", async () => {
+    expect((await run(says("a", "pass", { moved: 0 }))).verdict).toBe("passed");
+    expect((await run(says("a", "fail", { diff: NaN }))).verdict).toBe("failed: 1");
+  });
+  it("says nothing was measured when every check was skipped, and passes when one of them was not", async () => {
+    expect((await run(says("a", "skip"), says("b", "skip"))).verdict).toBe("nothing measured");
+    expect((await run(says("a", "skip"), says("b", "pass", { n: 1 }))).verdict).toBe("passed");
+  });
+  it("a control nothing was read on is not quiet", async () => {
+    const t = path.join(REPO_ROOT, "controls/spectral-drape");
+    const r = await gate(t, { baseUrl: "http://unused" }, [says("a", "pass", { n: 1 })], async () => "parts: fake");
+    expect(r.lines).toContain("control: nothing measured");
+    expect(r.verdict).toBe("nothing measured");
   });
 });
 

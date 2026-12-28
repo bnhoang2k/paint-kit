@@ -40,3 +40,30 @@ export function disagreements(l: Limit): string[] {
   if (gives !== null && Math.abs(gives / l.value - 1) > ROUNDING) out.push(`the rule (${l.rule}) gives ${Number(gives.toPrecision(3))}`);
   return out;
 }
+
+/**
+ * A limit with its two readings replaced by the nearest ones measured, when there are any: the honest reading closest to
+ * failing, and the closest fault among those that do fail it. A fault that reads honest on one limit may be another
+ * limit's fault, so it does not count here; one that reads honest on all of them is `quietFaults`' to report.
+ */
+export function withReadings(l: Limit, honest: readonly number[], fault: readonly number[]): Limit {
+  if (!l.passes || l.kind === "constant") return l;
+  const over = l.passes === "over";
+  const failing = fault.filter((v) => (over ? v < l.value : v > l.value));
+  return {
+    ...l,
+    ...(honest.length ? { honest: over ? Math.min(...honest) : Math.max(...honest) } : {}),
+    ...(failing.length ? { fault: over ? Math.max(...failing) : Math.min(...failing) } : {}),
+  };
+}
+
+/** The faults that read honest on every limit they were read against: planted, and no longer caught by any number. `reads`: one entry per fault and limit. */
+export function quietFaults(reads: readonly { fault: string; limit: Limit; values: readonly number[] }[]): string[] {
+  const caught = new Map<string, boolean>();
+  for (const { fault, limit, values } of reads) {
+    if (!limit.passes || !values.length) continue;
+    const fails = values.some((v) => (limit.passes === "over" ? v < limit.value : v > limit.value));
+    caught.set(fault, (caught.get(fault) ?? false) || fails);
+  }
+  return [...caught].filter(([, c]) => !c).map(([f]) => f);
+}

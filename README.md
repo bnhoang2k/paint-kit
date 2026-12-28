@@ -94,7 +94,7 @@ node dist/src/cli/paint-kit.js gate bars/01-lamp-on-paper
 node dist/src/cli/paint-kit.js sheet bars/01-lamp-on-paper --out sheet.png
 ```
 
-Both take a page in your project too, such as `../my-site/public/lamp`. The gate prints `passed`, `partial` or `failed: n`, and a line for each check. The sheet draws the
+Both take a page in your project too, such as `../my-site/public/lamp`. The gate prints `passed`, `partial` (something could not be measured, so not a pass) or `failed: n`, and a line for each check. The sheet draws the
 page side by side at three seeds, in light and dark, at three levels of detail, and with the light
 in two places, so you can see at a glance whether the light is real or painted on.
 

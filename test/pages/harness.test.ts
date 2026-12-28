@@ -5,6 +5,7 @@ import { closeBrowsers, openPage } from "../../src/checks/harness.ts";
 import { meanAbsDiff } from "../../src/checks/image.ts";
 import { VISIBLE_TEXT } from "../../src/checks/text-contrast.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
+import { lumAt } from "../../src/engine/colour.ts";
 
 afterAll(closeBrowsers);
 
@@ -20,7 +21,7 @@ describe("harness", () => {
       const n = f.w * f.h;
       for (let i = 0; i < n; i++) {
         const o = i * 4;
-        const l = (0.2126 * f.data[o]! + 0.7152 * f.data[o + 1]! + 0.0722 * f.data[o + 2]!) / 255;
+        const l = lumAt(f.data, o) / 255;
         sum += l;
         sum2 += l * l;
       }
@@ -28,6 +29,98 @@ describe("harness", () => {
       const std = Math.sqrt(Math.max(0, sum2 / n - mean * mean));
       expect(std).toBeGreaterThan(0.02);
       expect(h.errors).toEqual([]);
+    } finally {
+      await h.close();
+      await server.close();
+    }
+  });
+
+  describe("a page's hook", () => {
+    // The hook comes 1.6 s after the load, as on a page that waits for its font on a busy machine.
+    const late = "data:text/html,<script>setTimeout(() => (window.__paint = { ready: true }), 1600)</script>";
+    const seen = async (url: string, paints?: boolean): Promise<{ hook: boolean; ms: number }> => {
+      const from = performance.now();
+      const h = await openPage(url, { dpr: 1, width: 200, height: 100, ...(paints === undefined ? {} : { paints }) });
+      const ms = performance.now() - from;
+      try {
+        return { hook: await h.hook<boolean>("window.__paint !== undefined"), ms };
+      } finally {
+        await h.close();
+      }
+    };
+
+    it("is waited for when the page is known to paint, and not when it is known not to", async () => {
+      expect((await seen(late, true)).hook, "known to paint").toBe(true);
+      expect((await seen(late)).hook, "not known: taken for a page without one after a second").toBe(false);
+      expect((await seen("about:blank", false)).hook).toBe(false);
+    });
+
+    it("is found on a page that goes to another address as it loads", async () => {
+      const server = await serveRoot(path.resolve(import.meta.dirname, "../.."));
+      const h = await openPage(`${server.url}/test/pages/moves-on.html`, { dpr: 1, width: 200, height: 100, paints: true });
+      try {
+        expect(await h.hook<number>("window.__paint.n")).toBe(40);
+      } finally {
+        await h.close();
+        await server.close();
+      }
+    });
+
+    it("is not waited for once a script has thrown, or one of the page's own did not come", async () => {
+      const server = await serveRoot(path.resolve(import.meta.dirname, "../.."));
+      try {
+        for (const url of ["data:text/html,<script>throw new Error('no palette')</script>", `${server.url}/test/pages/script-missing.html`]) {
+          const r = await seen(url, true);
+          expect(r.hook, url).toBe(false);
+          expect(r.ms, `${url}: well under the wait of a page that paints late`).toBeLessThan(8000);
+        }
+      } finally {
+        await server.close();
+      }
+    });
+
+    it("is waited for though a script of another site did not come", async () => {
+      const server = await serveRoot(path.resolve(import.meta.dirname, "../.."));
+      try {
+        expect((await seen(late.replace(",", `,<script src="${server.url}/analytics.js"></script>`), true)).hook).toBe(true);
+      } finally {
+        await server.close();
+      }
+    });
+
+    it("is found, and waited on until it is ready, on a page that is busy for longer than the wait", async () => {
+      const busy = `data:text/html,<script>addEventListener("load", () => setTimeout(() => {
+        const from = performance.now();
+        while (performance.now() - from < 1600);
+        window.__paint = { ready: false };
+        setTimeout(() => (window.__paint.ready = true), 300);
+      }, 200))</script>`;
+      const h = await openPage(busy, { dpr: 1, width: 200, height: 100 });
+      try {
+        expect(await h.hook<boolean>("window.__paint.ready")).toBe(true);
+      } finally {
+        await h.close();
+      }
+    });
+  });
+
+  it("a shot has no text caret, wherever the field that has the focus is", async () => {
+    const server = await serveRoot(path.resolve(import.meta.dirname, "../.."));
+    const h = await openPage(`${server.url}/test/pages/core.html`, { dpr: 1, width: 800, height: 300, t: 1 });
+    try {
+      const field = '<input style="all: initial; position: absolute; left: 20px; top: 20px; font: 40px serif; caret-color: red">';
+      const cases = {
+        page: `el.innerHTML = ${JSON.stringify(field)}; return el.firstChild`,
+        component: `const root = el.attachShadow({ mode: "open" }); root.innerHTML = ${JSON.stringify(field)}; return root.firstChild`,
+        frame: `el.innerHTML = '<iframe style="position: absolute; border: 0">'; const doc = el.firstChild.contentDocument; doc.body.innerHTML = ${JSON.stringify(field)}; return doc.body.firstChild`,
+      };
+      for (const [name, body] of Object.entries(cases)) {
+        await h.hook(`void (window.el = document.createElement("div"), document.body.append(el), window.field = (() => { ${body} })())`);
+        const still = await h.shot();
+        await h.hook("field.focus()");
+        expect(meanAbsDiff(await h.shot(), still), name).toBe(0);
+        await h.hook("el.remove()");
+      }
     } finally {
       await h.close();
       await server.close();
@@ -123,7 +216,7 @@ describe("harness", () => {
 describe("bar view", () => {
   it("a bar that declares a view opens at that size for checks", async () => {
     const { open } = await import("../../src/checks/frames.ts");
-    const { resolveTarget } = await import("../../src/checks/gate.ts");
+    const { resolveTarget } = await import("../../src/checks/target.ts");
     const root = path.resolve(import.meta.dirname, "../..");
     const server = await serveRoot(root);
     try {

@@ -3,7 +3,7 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { DETAIL_QUERY, readsDetailQuery } from "../../src/checks/detail.ts";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import type { Target } from "../../src/checks/types.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");

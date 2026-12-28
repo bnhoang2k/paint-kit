@@ -6,7 +6,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { CHECKS, gate } from "../../src/checks/gate.ts";
 import { closeBrowsers, openPage, type PageHandle } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
-import { partText, partsAt } from "../../test/verdict.ts";
+import { lawLine, partText, partsAt } from "../../test/verdict.ts";
+import { seedsToRun } from "../../test/pages/seeds.ts";
 
 afterAll(async () => {
   await closeBrowsers();
@@ -61,7 +62,7 @@ describe("10-foil-card", () => {
     ["detail", (n) => n === "detail"],
     ["the other checks", (n) => n !== "relight" && n !== "detail"],
   ];
-  for (const seed of [1, 2, 3])
+  for (const seed of seedsToRun())
     for (const [label, pick] of GROUPS)
       it(`10-foil-card ${label} pass at seed ${seed}`, async () => {
         const r = await gate(path.resolve(import.meta.dirname), { seeds: [seed] }, CHECKS.filter((c) => pick(c.name)));
@@ -83,7 +84,7 @@ describe("10-foil-card", () => {
   // planted 0.0000722 to 0.0000789, floor 0.00034 (4.3x each side). Dark: honest 0.567 to 0.577, planted 0.0000463 to
   // 0.0000979, floor 0.00745 (76x each side). The light card's varnish reflection is small (peak 2 codes) by its values.
   const FACE_SUM_FLOOR = { light: 0.00034, dark: 0.00745 } as const;
-  for (const seed of [1, 2, 3])
+  for (const seed of seedsToRun())
     for (const scheme of ["light", "dark"] as const)
       it(`10-foil-card relight at seed ${seed} ${scheme}: every law passes, reflect's (a) and (d) read partial`, async () => {
         const r = await gate(path.resolve(import.meta.dirname), { seeds: [seed], schemes: [scheme] }, CHECKS.filter((c) => c.name === "relight"));
@@ -98,6 +99,7 @@ describe("10-foil-card", () => {
         // The foil's shine is its grating's, which the iridescence law reads, so the highlight law skips.
         const but: Record<string, string> = { reflect: "partial", highlight: "skip" };
         for (const l of relight.laws!) expect(l.status, l.line).toBe(but[l.law] ?? "pass");
+        expect(lawLine(relight, "highlight")).toMatch(/foil \(slot 2\) shows a grating's shine on every pixel/);
         expect(partText(relight, "a", "partial", "reflect")).toMatch(/not measurable here: no glossy slot holds the panel's image along the move at both tilts/);
         expect(text).toMatch(/paper \(slot 1\): at \[0,-?6\] a hole in the slot lies on the path of the image grown by 2 sigma/);
         expect(text).toMatch(/foil \(slot 2, roughness 0\.300\): at \[0,-?6\] a hole in the slot lies on the path of the image grown by 2 sigma \(sigma [\d.]+ px\)/);

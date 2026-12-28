@@ -1,6 +1,9 @@
 // Hash, simplex noise and fbm in GLSL, plus the seeded random stream for JS.
 // Ported from lab/2026-11-wild-sampler/lib.js (HASH, NOISE, FBM, mulberry32).
 
+/** A number hashed to 0..1, as a GLSL function of this name. A chunk that a page may use without the others carries it under a name of its own. */
+export const hashGlsl = (name: string): string => `float ${name}(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }`;
+
 /** Seeded random numbers in 0..1 (mulberry32). */
 export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -14,10 +17,17 @@ export function mulberry32(seed: number): () => number {
 }
 
 export const GLSL_HASH = /* glsl */ `
-float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+${hashGlsl("hash11")}
 float hash21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); } // not-colour: hash lanes
 vec2 hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); } // not-colour: hash lanes
 `;
+
+/**
+ * `snoise`'s variance: the mean of its square over the plane (its mean is 0), measured over 4,000,000 random points
+ * (0.2219). A material that leaves its noise out where a pixel is too big for it keeps the noise's slopes as width
+ * (glsl/footprint.ts), and this says how much.
+ */
+export const SNOISE_VAR = 0.222;
 
 /** Simplex noise in 2D: snoise(p) is about -1..1 and smooth. */
 export const GLSL_NOISE = /* glsl */ `
@@ -67,10 +77,12 @@ float fbm(vec2 p, int octaves) {
  * period changes nothing, and any other whole-number offset only slides the tile, while a seed gives a different tile). The forms without a seed use `vec2(0.0)`.
  */
 export const GLSL_TILE_NOISE = /* glsl */ `
+// A whole number wrapped to 0..n - 1. A driver that computes x / y as x * (1 / y) may return n, not 0, from a plain mod at
+// an exact multiple; the half shift keeps the quotient away from a whole number.
+float pkWrap(float k, float n) { return floor(mod(k + 0.5, n)); }
+vec2 pkWrap(vec2 k, vec2 n) { return floor(mod(k + 0.5, n)); }
 vec2 _pkTileGrad(vec2 cell, vec2 period, vec2 seed) {
-  // floor(mod(cell + 0.5, period)): a driver that computes x / y as x * (1 / y) may return period, not 0, from a
-  // plain mod at an exact multiple; the half-cell shift keeps the quotient away from a whole number.
-  vec2 w = floor(mod(cell + 0.5, period));
+  vec2 w = pkWrap(cell, period);
   return normalize(hash22(w + seed * 157.0) * 2.0 - 1.0 + 1e-4);
 }
 float pkTileNoise(vec2 p, vec2 period, vec2 seed) {

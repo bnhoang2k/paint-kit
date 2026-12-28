@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit painter life cycle</title>
+<!-- A page that paints nothing by itself: test/pages/lifecycle.test.ts makes painters on it, breaks them, takes them down
+     and counts what is left. The counters below are laid over WebGL2 and addEventListener before any painter exists. -->
+<style>
+  :root { --ground: rgb(235, 232, 226); --ink: rgb(40, 38, 60); --accent: rgb(190, 90, 60); }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  .stage { position: relative; width: 320px; height: 200px; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .words { position: absolute; left: 20px; top: 20px; width: 280px; margin: 0; font: 700 40px/1 Georgia, serif; }
+  .scroller { position: absolute; left: 20px; top: 20px; width: 280px; height: 80px; overflow: auto; scrollbar-width: none; }
+  .scroller p { margin: 0 0 200px; font: 700 40px/1 Georgia, serif; }
+</style>
+<script>
+  // Live GL objects by kind, on every WebGL2 context of the page, and live listeners on the window, document and canvases.
+  window.live = { Texture: 0, Framebuffer: 0, listeners: 0 };
+  // Programs are counted apart: the sheet's own belong to the context and stay on it for the next painter.
+  window.programs = { Program: 0 };
+  /** Shaders compiled on the page so far. */
+  window.compiled = 0;
+  const { compileShader } = WebGL2RenderingContext.prototype;
+  WebGL2RenderingContext.prototype.compileShader = function (s) {
+    window.compiled++;
+    return compileShader.call(this, s);
+  };
+  for (const [kind, count] of [["Texture", live], ["Framebuffer", live], ["Program", programs]]) {
+    const { [`create${kind}`]: make, [`delete${kind}`]: drop } = WebGL2RenderingContext.prototype;
+    const mine = new WeakSet();
+    WebGL2RenderingContext.prototype[`create${kind}`] = function () {
+      const o = make.call(this);
+      mine.add(o);
+      count[kind]++;
+      return o;
+    };
+    WebGL2RenderingContext.prototype[`delete${kind}`] = function (o) {
+      if (o && mine.delete(o)) count[kind]--;
+      return drop.call(this, o);
+    };
+  }
+  const { addEventListener: on, removeEventListener: off } = EventTarget.prototype;
+  const heard = new Map();
+  const id = (target, type, fn, o) => {
+    if (!heard.has(target)) heard.set(target, new Map());
+    const byType = heard.get(target);
+    const key = `${type} ${typeof o === "object" ? !!o?.capture : !!o}`;
+    if (!byType.has(key)) byType.set(key, new Set());
+    return byType.get(key);
+  };
+  EventTarget.prototype.addEventListener = function (type, fn, o) {
+    const s = id(this ?? window, type, fn, o);
+    if (fn && !s.has(fn)) (s.add(fn), window.live.listeners++);
+    return on.call(this ?? window, type, fn, o);
+  };
+  EventTarget.prototype.removeEventListener = function (type, fn, o) {
+    if (id(this ?? window, type, fn, o).delete(fn)) window.live.listeners--;
+    return off.call(this ?? window, type, fn, o);
+  };
+</script>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<script type="module">
+  import * as kit from "paint-kit";
+
+  const { fields, fromPage, lights, materials, paint } = kit;
+  const T = {
+    kit,
+    /** A new stage with a canvas, and `html` beside it. */
+    stage(html = "") {
+      const el = document.createElement("div");
+      el.className = "stage";
+      el.innerHTML = `<canvas aria-hidden="true"></canvas>${html}`;
+      document.body.append(el);
+      return el;
+    },
+    palette: (accent = "--accent") => fromPage({ ground: "--ground", ink: "--ink", accents: [accent] }),
+    options: (o = {}) => ({ seed: 1, palette: T.palette(), fields: [fields.sheet({ warp: 0.6 })], materials: [materials.matte()], lights: [lights.key({ dir: [-0.6, 0.5, 0.6], level: 0.9 }), lights.ambient(0.2)], finish: { grain: 0 }, ...o }),
+    /** A field whose `init` throws, after `fields.sheet`. */
+    broken: { ...fields.sheet({}), init() { throw new Error("this field refuses to start"); } },
+    paint: (canvas, o) => (T.painter = paint(canvas, T.options(o))),
+    /** `fn`'s error message, or null. */
+    refused(fn) {
+      try {
+        fn();
+      } catch (e) {
+        return e.message;
+      }
+      return null;
+    },
+    /** A host on a plain WebGL2 context that draws into its canvas, 320 x 200. */
+    host(gl, more = {}) {
+      return { gl, framebuffer: null, rect: { x: 0, y: 0, w: 320, h: 200 }, dpr: 1, float: false, ...more };
+    },
+    /** The mean of each channel over the canvas's 320 x 200 pixels, as the host left them. */
+    mean(gl) {
+      const d = new Uint8Array(320 * 200 * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, 320, 200, gl.RGBA, gl.UNSIGNED_BYTE, d);
+      const m = [0, 0, 0];
+      for (let i = 0; i < d.length; i++) if (i % 4 < 3) m[i % 4] += d[i] / (320 * 200);
+      return m;
+    },
+  };
+  window.T = T;
+</script>
+</body>
+</html>

@@ -71,7 +71,7 @@ describe("paint-kit export", () => {
     expect(side.aspect).toBe(1);
     expect(side.size).toBe(256);
     expect(side.seed).toBe(1);
-  }, 120_000);
+  });
 
   it("export follows a non-square view: size is the short side, the long side follows the aspect, the sidecar says so", async () => {
     const out = tmp();
@@ -83,7 +83,7 @@ describe("paint-kit export", () => {
     expect(side.size).toBe(192);
     expect(side.aspect).toBe(1.5);
     expect(side.metres).toBe(1);
-  }, 120_000);
+  });
 
   it("a swatch that declares a PNG colour picture gets _color.png, a PNG, and the sidecar names it", async () => {
     const out = tmp();
@@ -95,7 +95,7 @@ describe("paint-kit export", () => {
     const side = JSON.parse(read(out, "pngcolor.json").toString()) as Record<string, unknown>;
     expect(side.color).toBe("png");
     expect(side.aspect).toBe(1.5);
-  }, 120_000);
+  });
 
   it("export is deterministic", async () => {
     const a = tmp();
@@ -103,7 +103,7 @@ describe("paint-kit export", () => {
     await run(plain, a, 128, 1);
     await run(plain, b, 128, 1);
     for (const f of ["plain_color.jpg", "plain_normal.png", "plain_rough.png"]) expect(read(a, f).equals(read(b, f)), f).toBe(true);
-  }, 120_000);
+  });
 
   it("export ignores the dark scheme", async () => {
     // The page reads the scheme. Mean sRGB colour (0..255) of the whole sheet as the page draws it in each scheme.
@@ -126,7 +126,7 @@ describe("paint-kit export", () => {
     const got = await meanColour(read(out, "plain_color.jpg"));
     expect(gap(got, light)).toBeLessThan(6); // JPEG tolerance
     expect(gap(got, dark)).toBeGreaterThan(gap(got, light) + 15);
-  }, 120_000);
+  });
 
   it("export passes --seed to the page", async () => {
     const a = tmp();
@@ -137,7 +137,7 @@ describe("paint-kit export", () => {
     expect(read(a, "plain_color.jpg").equals(read(b, "plain_color.jpg"))).toBe(false);
     expect((JSON.parse(read(a, "plain.json").toString()) as { seed: number }).seed).toBe(1);
     expect((JSON.parse(read(b, "plain.json").toString()) as { seed: number }).seed).toBe(2);
-  }, 120_000);
+  });
 
   it("export puts the sheet's top at the picture's top", async () => {
     const out = tmp();
@@ -157,9 +157,9 @@ describe("paint-kit export", () => {
     } finally {
       await h.close();
     }
-  }, 120_000);
+  });
 
   it("export surfaces the engine refusal without a stack", async () => {
     await expect(exportSwatch(path.join(ROOT, "test/pages/export-flip"), tmp(), { size: 5000, baseUrl: server.url })).rejects.toThrow(/^exportMaps takes a whole size/);
-  }, 120_000);
+  });
 });

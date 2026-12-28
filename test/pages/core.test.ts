@@ -2,6 +2,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
+import { lumAt } from "../../src/engine/colour.ts";
 import { linearToOklch, type Vec3 } from "../../src/engine/palette.ts";
 
 type PaintStats = { p5: number; p50: number; p95: number; p99: number; frames: number; dpr: number; webgl: boolean; sheetW: number; sheetH: number; compiles: number };
@@ -42,7 +43,7 @@ function lumStd(f: Rgba): number {
   let s = 0;
   let s2 = 0;
   for (const o of idx) {
-    const l = (0.2126 * f.data[o]! + 0.7152 * f.data[o + 1]! + 0.0722 * f.data[o + 2]!) / 255;
+    const l = lumAt(f.data, o) / 255;
     s += l;
     s2 += l * l;
   }
@@ -82,7 +83,7 @@ function meanHue(f: Rgba): number {
 function meanLum(f: Rgba): number {
   let s = 0;
   const idx = lowerHalf(f);
-  for (const o of idx) s += (0.2126 * f.data[o]! + 0.7152 * f.data[o + 1]! + 0.0722 * f.data[o + 2]!) / 255;
+  for (const o of idx) s += lumAt(f.data, o) / 255;
   return s / idx.length;
 }
 

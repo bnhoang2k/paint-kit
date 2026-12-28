@@ -23,6 +23,7 @@
 // (c) every seam is under `relight.conserveSeam`.
 // Partial when the light is not an artist sky with `below: "bounce"` and a level above 0, or the page has no surround probe
 // (no float render targets).
+import { cross, dot, rad, unit } from "../../engine/vec.ts";
 import { lawVerdict, restore, surroundLight, json, lawSchemeReading, type Ctx, type LawPart, type LawResult } from "./ctx.ts";
 import { round } from "../frames.ts";
 import type { CheckOpts, Scheme, Target } from "../types.ts";
@@ -161,7 +162,7 @@ export function conserveVerdict(r: ConserveReading, lim: ConserveLimits): LawRes
     },
   ]);
   const parts = [a, b, c];
-  return lawVerdict("conserve", parts, conserveMeasured(r), { a: ["conserveBound", "conserveFresnel"], b: ["conserveBound", "conserveFresnel"], c: ["conserveSeam"] });
+  return lawVerdict("conserve", parts, conserveMeasured(r), { a: ["conserveBound", "conserveFresnel"], b: ["conserveBound", "conserveFresnel"], c: ["conserveSeam"] }, r);
 }
 
 /**
@@ -178,13 +179,6 @@ const channelDiff = (a: readonly number[], b: readonly number[]): number =>
   Math.max(...[0, 1, 2].map((k) => (b[k] === 0 ? (a[k] === 0 ? 0 : Infinity) : Math.abs(a[k]! - b[k]!) / b[k]!)));
 
 type Probe = { radiance: Vec3[]; fill: Vec3[] } | null;
-const dot = (a: number[], b: number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
-const unit = (a: number[]): Vec3 => {
-  const l = Math.hypot(a[0]!, a[1]!, a[2]!);
-  return [a[0]! / l, a[1]! / l, a[2]! / l];
-};
-const cross = (a: number[], b: number[]): Vec3 => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
-const rad = (d: number) => (d * Math.PI) / 180;
 
 /** The azimuth frame about `up`: e1 along the sun's horizontal part (any horizontal direction when the sun is overhead), e2 = up x e1. */
 export function azimuthFrame(up: number[], sun: number[]): { e1: Vec3; e2: Vec3 } {
@@ -226,6 +220,8 @@ export async function readConserve(c: Ctx): Promise<ConserveReading> {
     const dirsB: Vec3[] = [...grid.map((g) => below(g.az, g.deg)), ...grid.map((g) => mirror(g.az, g.deg)), ...AZIMUTHS.flatMap((az) => [below(az, SEAM_DEG), mirror(az, SEAM_DEG)])];
     const pb = await probe(dirsB, []);
     if (!pb) return { notRead: "the page has no surround probe (it draws without float render targets)" };
+    // Equal zeros count as equal below, so a sky that gives no light at all would pass every part.
+    if (pb.radiance.slice(n, 2 * n).every((v) => v.every((x) => x === 0))) return { notRead: "the sky above the horizon is black in every direction read, so there is no light to conserve" };
     const directional = grid.map((g, i) => ({ az: g.az, deg: g.deg, ...channelRatios(pb.radiance[i]!, pb.radiance[n + i]!, fresnelAt(g.deg)) }));
     const seam = AZIMUTHS.map((az, j) => {
       const lo = pb.radiance[2 * n + 2 * j]!;

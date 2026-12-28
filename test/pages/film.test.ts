@@ -307,7 +307,7 @@ describe("film", () => {
   });
 
   it("swinging the key about the view axis leaves the hue", async () => {
-    await withPage("film.html", {}, async (h, film) => {
+    await withPage("film.html", {}, async (h) => {
       await h.hook("__paint.moveLight(0, 0)");
       const a = await highlight(h);
       const grid = await binIds(h, vDotH(KEY));

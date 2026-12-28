@@ -1,5 +1,6 @@
 // `window.__paint`: the one debug hook the checks drive a page through. It holds no engine state; it turns
 // check calls into engine calls and does the read-backs (on demand only).
+import { lumAt } from "./colour.ts";
 import type { Motion } from "./loop.ts";
 import type { PointerStop } from "./pointer.ts";
 import type { PaletteTokens, Vec3 } from "./palette.ts";
@@ -12,6 +13,22 @@ import type { AirOptions, Camera, Field, FieldReport, InkSource, Law, Light, Mat
 export function checkInkSource(source: unknown): InkSource {
   if (source === "text" || source === "picture") return source;
   throw new Error(`setInk: unknown ink source ${JSON.stringify(source)}; use "text" or "picture"`);
+}
+
+/** A part of a bigger picture (`PaintHook.closeUp`): the picture's size, and the part's top-left corner in it, all in CSS px. */
+export type CloseUp = { width: number; height: number; x: number; y: number };
+
+/**
+ * The part a `closeUp` call names, checked: a picture of whole px that the GPU's largest texture holds, and a corner inside it.
+ * `scale`: the most texture px the page draws per CSS px (its device ratio, times `sheetScale` where that is over 1).
+ */
+export function checkCloseUp(p: CloseUp, maxTexture: number, scale: number): CloseUp {
+  const { width, height, x, y } = p;
+  if (![width, height, x, y].every(Number.isInteger) || width < 1 || height < 1 || x < 0 || y < 0 || x >= width || y >= height)
+    throw new RangeError(`__paint.closeUp: a part is { width, height, x, y } in whole CSS px, its corner inside the picture, or null; got ${JSON.stringify(p)}`);
+  if (Math.round(Math.max(width, height) * scale) > maxTexture)
+    throw new RangeError(`__paint.closeUp: a picture of ${width} x ${height}${scale === 1 ? "" : ` at ${scale} px per CSS px`} is over this device's largest texture, ${maxTexture} px`);
+  return { width, height, x, y };
 }
 
 /** The linear read's one error, where there are no float render targets (`?nofloat=1`, the 2D fallback). */
@@ -57,6 +74,12 @@ export type EngineHandle = {
   lights(): Light[];
   /** Turns the page's own `Painter.set` off (true) or on; the hook's setters work either way. */
   hold(on: boolean): void;
+  /** Puts off a still page's redraws until `flush` (true), or draws them at once again (`PaintHook.defer`). */
+  defer(on: boolean): void;
+  /** Draws the frame a deferred change left undrawn; nothing when there is none. */
+  flush(): void;
+  /** Draws the canvas as a part of a bigger picture, or as the whole again (`PaintHook.closeUp`). */
+  closeUp(part: CloseUp | null): void;
   setLights(lights: Light[]): void;
   setDetail(d: number): void;
   /** The detail dial now, 0..1. */
@@ -92,13 +115,6 @@ export type EngineHandle = {
   sheetGrid(n: number): SheetSample;
   /** A region in CSS px of the canvas, at the sheet's full resolution. */
   sheetRegion(x: number, y: number, w: number, h: number): SheetSample;
-  /**
-   * The opt-in slope moments (`Material.moments`, Phase 4 Task 28 part D2, derive.ts) at mip `level` (0: the sheet's
-   * size): RGBA float per texel, (E[sx], E[sy], E[sx^2 + sy^2], 1), rows bottom up as stored, as the last perspective
-   * draw prepared them. null when no moments image is allocated: no material opts in, the sheet is 8-bit, or no
-   * perspective draw has run.
-   */
-  slopeMoments(level: number): { w: number; h: number; data: Float32Array } | null;
   /**
    * The probe pass (Phase 4 Task 0, probe.ts): each direction through the engine's own `pkSurround` and each normal
    * through `pkSurroundFill`, read back as float32. null with no surround light, without float render targets, and on the
@@ -143,11 +159,10 @@ export type EngineHandle = {
   motion(): Motion;
   /**
    * `output`: the frame's output, "linear" only for a host painter with linear output (`readCanvas` gives that light).
-   * `prep` (Phase 4 Task 28 parts D1 and D2, derive.ts): field draws (the sheet's version), derive passes, mip chains and
-   * slope-moment passes (`Material.moments`; 0 on a page none opts in, and on the 8-bit sheet) built since
+   * `prep` (Phase 4 Task 28 part D1, derive.ts): field draws (the sheet's version), derive passes and mip chains built since
    * the painter was made. A camera move over an unchanged sheet adds 0 to each; an ortho page's derives and mipGens stay 0.
    */
-  info(): { frames: number; dpr: number; webgl: boolean; sheetW: number; sheetH: number; compiles: number; settle: number; output: "display" | "linear"; prep: { fieldDraws: number; derives: number; mipGens: number; moments: number } };
+  info(): { frames: number; dpr: number; webgl: boolean; sheetW: number; sheetH: number; compiles: number; settle: number; output: "display" | "linear"; prep: { fieldDraws: number; derives: number; mipGens: number } };
 };
 
 export type PaintHook = {
@@ -237,6 +252,24 @@ export type PaintHook = {
    */
   hold(on: boolean): void;
   /**
+   * While on, a change to a still page (frozen by `setTime` or `?t=`, or resting) draws no frame of its own: `flush` draws
+   * the last state once. A check that sets three lights before it looks then pays for one draw. The fields still step at
+   * once, and a read (`stats`, `linear`, `sheet`) gives the state as set. Off, the default, every change draws at once;
+   * turning it off draws what is undrawn. A running page's next frame draws as always.
+   */
+  defer(on: boolean): void;
+  /** Draws the frame a change under `defer` left undrawn; nothing when there is none. A screenshot needs it first. */
+  flush(): void;
+  /**
+   * Draws the canvas as the part at (x, y) of a picture `width` x `height` CSS px, each pixel as a canvas of that size would
+   * draw it there; null draws the whole canvas again. Words printed by `fields.text` keep the page's own layout, enlarged with
+   * the picture. The size `info` gives is the picture's. A browser gives a canvas at
+   * most about 33 million px (5760 x 5760) and stretches it over a bigger element, so a look at a large picture is only true
+   * this way; it also draws only the pixels that are looked at. `sheet`, `sheetRegion`, `linear` and `exportMaps` are not for use under it:
+   * the sheet may be drawn only around the part shown.
+   */
+  closeUp(part: CloseUp | null): void;
+  /**
    * Replaces material i by its `with` of the props in force with `props` laid over, and redraws (a frozen page redraws
    * its frame). `null` puts back the material the page declared at i, the one before the hook's first change; it does
    * nothing when the hook has not changed it, or the page has set its own materials since. Throws on a material with no
@@ -284,12 +317,13 @@ export type PaintHook = {
    * nothing. The detail check reads its high-frequency share with it off, as with the grain. Hook extra for REFERENCE.md.
    */
   setScreen(on: boolean): void;
+  /** `info` with the canvas's luminance percentiles. It draws the frame and reads every pixel back. */
   stats(): PaintStats;
+  /** The painter's own numbers, `stats` without the percentiles: no draw and no read, so it is the one to ask for a size. */
+  info(): Omit<PaintStats, "p5" | "p50" | "p95" | "p99">;
   /** The sheet's channels on a 64 x 64 grid; `param` is 0 everywhere on a page where no field writes it. */
   sheet(): { w: number; h: number } & SheetSample;
   sheetRegion(x: number, y: number, w: number, h: number): SheetSample;
-  /** The opt-in slope moments at one mip level, or null when none are allocated (`EngineHandle.slopeMoments`). */
-  slopeMoments(level: number): { w: number; h: number; data: Float32Array } | null;
   /**
    * The linear read: the shade pass drawn once in linear output (scene-linear light with no shoulder, grain, encode or
    * dither; premultiplied: rgb is the colour times the coverage, a the coverage; light over bare ground adds to rgb and
@@ -438,7 +472,7 @@ export function lumaPercentiles(data: Uint8Array | Float32Array, ps: number[]): 
   // 8-bit levels, or display values 0..1 from a float host target (host mode, display output).
   const full = data instanceof Float32Array ? 1 : 255;
   for (let i = 0; i < data.length; i += 4) {
-    const l = (0.2126 * data[i]! + 0.7152 * data[i + 1]! + 0.0722 * data[i + 2]!) / full;
+    const l = lumAt(data, i) / full;
     hist[Math.max(0, Math.min(BINS - 1, Math.floor(l * BINS)))]!++;
   }
   return ps.map((p) => {
@@ -558,6 +592,9 @@ export function installHook(e: EngineHandle): PaintHook {
       changeLight(i, withProps(l, l.testPositions(step, swing)));
     },
     hold: (on) => e.hold(on === true),
+    defer: (on) => e.defer(on === true),
+    flush: () => e.flush(),
+    closeUp: (part) => e.closeUp(part),
     setMaterial: partSetter<Material>("setMaterial", "material", () => e.materials(), (ms) => e.setMaterials(ms), (m) => m.id),
     setField: partSetter<Field>("setField", "field", () => e.fields(), (fs) => e.setFields(fs), (f) => madeBy(f) ?? f.kind),
     setPalette(tokens) {
@@ -580,15 +617,14 @@ export function installHook(e: EngineHandle): PaintHook {
       if (e.info().output === "linear") throw new Error(STATS_NEEDS_DISPLAY);
       const [p5, p50, p95, p99] = lumaPercentiles(e.readCanvas().data, [0.05, 0.5, 0.95, 0.99]) as [number, number, number, number];
       // The info after the read, as before (a standalone read draws, and counts that frame).
-      const { output, ...info } = e.info();
-      return { p5, p50, p95, p99, ...info };
+      return { p5, p50, p95, p99, ...hook.info() };
+    },
+    info() {
+      const { output: _output, ...info } = e.info();
+      return info;
     },
     sheet: () => ({ w: SHEET_GRID, h: SHEET_GRID, ...e.sheetGrid(SHEET_GRID) }),
     sheetRegion: (x, y, w, h) => e.sheetRegion(x, y, w, h),
-    slopeMoments(level) {
-      if (!Number.isInteger(level) || level < 0) throw new RangeError(`__paint.slopeMoments: a level is an integer 0 or above; got ${JSON.stringify(level)}`);
-      return e.slopeMoments(level);
-    },
     linear(x, y, w, h) {
       if (![x, y, w, h].every(Number.isFinite) || !(w > 0 && h > 0)) throw new RangeError(`__paint.linear: a region is x, y, w, h in CSS px, w and h above 0; got ${JSON.stringify([x, y, w, h])}`);
       return e.readLinear(x, y, w, h);

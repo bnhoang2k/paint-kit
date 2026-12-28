@@ -21,16 +21,29 @@ const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 /** The wrapped light's uniforms under `in_`, as its GLSL is renamed from `$` to `$_in`. */
 const lift = (u: Uniforms): Uniforms => Object.fromEntries(Object.entries(u).map(([k, v]) => [`in_${k}`, v]));
 /** The light's direction toward it, when it has one (a key); else straight down from above. */
-function dirOf(light: Light): number[] {
-  const d = light.props.dir;
+const dirOf = (light: Light): number[] => unitOf(light.props.dir);
+function unitOf(d: unknown): number[] {
   if (!Array.isArray(d) || d.length !== 3 || !d.every((v) => typeof v === "number")) return [0, 0, 1];
   const l = Math.hypot(...(d as number[])) || 1;
   return (d as number[]).map((v) => v / l);
 }
 
+/** The flags of a light the wrapped light would lose (types.ts `Light`), and what each is on the page. */
+const NOT_CARRIED = {
+  surround: "a sky or a studio; add it beside the wrapped light",
+  emits: "a light that glows by itself (an ember)",
+  gobo: "a light with a gobo; drop the light's gobo option",
+  bounce: "a light with a bounce; drop the light's bounce option",
+  behind: "a light behind the sheet; the water is lit from the front",
+  inAir: "a lamp with scatter; set the lamp's scatter to null",
+} as const satisfies Partial<Record<keyof Light, string>>;
+
 export function throughWater(light: Light, opts: ThroughWaterOptions = {}): Light {
-  // Its shadow would be dropped without a word: the shadow march does not follow the light through the water.
+  // Its shadow would be dropped without a word: the shadow march does not follow the light through the water. Nor does any
+  // other term the shade pass adds beside a light: it would be lost, or its GLSL left with nothing to call.
   if (light.shadow) throw new Error("paint-kit: lights.throughWater cannot wrap a light that casts a shadow; drop the light's shadow option");
+  // A sun's light is a key's, and it is carried; its disc is in the sky (`dome`), where no water is, and it is left out.
+  for (const [flag, what] of Object.entries(NOT_CARRIED)) if (light[flag as keyof Light] && !(flag === "emits" && light.dome)) throw new Error(`paint-kit: lights.throughWater cannot wrap ${what}`);
   const caustic = clamp01(opts.caustic ?? 1);
   const own = (): Uniforms => ({ caustic, ldir: dirOf(light) });
   return {
@@ -45,7 +58,10 @@ export function throughWater(light: Light, opts: ThroughWaterOptions = {}): Ligh
       return throughWater(inner, { caustic: typeof k === "number" ? k : caustic });
     },
     ...(light.testPositions ? { testPositions: (step: 0 | 1, swing?: number) => light.testPositions!(step, swing) } : {}),
-    ...(light.frame ? { frame: (t: number, p: [number, number]): Uniforms => lift(light.frame!(t, p)) } : {}),
+    ...(light.frame ? { frame: (t: number, p: [number, number]): Uniforms => {
+      const u = light.frame!(t, p);
+      return { ...lift(u), ...(u.dir ? { ldir: unitOf(u.dir) } : {}) }; // the caustic follows a key that follows the pointer
+    } } : {}),
     glsl:
       light.glsl.replaceAll("$", "$_in") +
       /* glsl */ `

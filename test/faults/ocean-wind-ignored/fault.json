@@ -1,0 +1,6 @@
+{
+  "page": "test/pages/ocean-analytic.html",
+  "switch": "ocean-wind-ignored",
+  "query": "wind=3",
+  "why": "The fault flag is set (glsl/ocean.ts, PK_FAULT_*): the page declares 3 m/s and the sea drawn is the 10 m/s one, so the ocean law's (c) fails: the energies leave the spectrum of that wind."
+}

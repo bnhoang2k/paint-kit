@@ -36,6 +36,7 @@
 // shows each vessel at its true width.
 import type { Field } from "../types.ts";
 import { shape } from "./shape.ts";
+import { glFloat, TILE_SEED, wholeFor } from "./tile.ts";
 
 export type WoodOptions = {
   /** Growth rings per tile at the mean ring width (the mean width is 1 / rings of a tile); at least 1. */
@@ -120,19 +121,7 @@ export const WOOD_LOOK = {
   fibreCells: [192, 12] as const,
 } as const;
 
-/** A GLSL float literal: always has a decimal point (a whole value would otherwise read as an int), never an exponent. */
-export function glFloat(x: number): string {
-  if (!Number.isFinite(x)) throw new RangeError(`wood: ${x} is not a GLSL float`);
-  const s = String(x);
-  if (/e/i.test(s)) return x.toFixed(10).replace(/0+$/, "").replace(/\.$/, ".0");
-  return s.includes(".") ? s : `${s}.0`;
-}
-
-/** Throws unless `x` is a whole number: a lattice count that must divide into the tile. */
-function whole(name: string, x: number): number {
-  if (!Number.isInteger(x)) throw new RangeError(`wood: ${name} must be a whole number so the field tiles, got ${x}`);
-  return x;
-}
+const whole = wholeFor("wood");
 
 /** Throws unless every count that has to be whole for the field to repeat is whole, and `year` never turns back (checked once, when a field is built). */
 function checkLook(): void {
@@ -184,7 +173,7 @@ float woodLineCover(float x, float c, float lw, float px) {
 }
 vec4 field(vec2 uv, vec2 q) {
   float rings = uWood.x, figure = uWood.y, pores = uWood.z;
-  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0)); // not-colour: noise seed offsets
+${TILE_SEED}
   float w = 1.0 / rings; // the mean ring width, in tiles
   // The board this point lies on, and where across it (fract: the export's shift can move uv outside 0..1).
   float across = fract(uv.x) * ${F(L.boards)};
@@ -227,11 +216,11 @@ vec4 field(vec2 uv, vec2 q) {
   vec2 pc = vec2(${F(L.poreCells[0])}, ${F(L.poreCells[1])}); // not-colour: pore lattice cells across and along
   float thr = ${F(L.poreThreshold)} - ${F(L.poreSlope)} * pores * uDetail;
   float px = max(fwidth(uv.x), 1e-6); // tiles per pixel across
-  float ci = floor(uv.x * pc.x), rj = mod(floor(uv.y * pc.y), pc.y);
+  float ci = floor(uv.x * pc.x), rj = pkWrap(floor(uv.y * pc.y), pc.y);
   float pore = 0.0;
   for (int j = -1; j <= 1; j++) {
     float cj = ci + float(j);
-    float c = (cj + 0.5 + ${F(L.poreJitter)} * (hash11(mod(cj, pc.x) * 1.913 + rj * 0.173 + uSeed * 0.59) - 0.5)) / pc.x;
+    float c = (cj + 0.5 + ${F(L.poreJitter)} * (hash11(pkWrap(cj, pc.x) * 1.913 + rj * 0.173 + uSeed * 0.59) - 0.5)) / pc.x;
     float pn = pkTileNoise(vec2(c, uv.y) * pc, pc, seed + 19.9);
     pore += smoothstep(thr, thr + ${F(L.poreWidth)}, pn) * woodLineCover(uv.x, c, ${F(L.vessel)}, px);
   }

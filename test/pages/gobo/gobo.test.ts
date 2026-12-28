@@ -14,11 +14,13 @@
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/gobo/gobo.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, resolveTarget, runEntry } from "../../../src/checks/gate.ts";
+import { CHECKS, runEntry } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import { lawStatus, partText, partsAt } from "../../verdict.ts";
+import { seedsToRun } from "../seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 let server: { url: string; close(): Promise<void> };
@@ -48,12 +50,12 @@ async function lawOn(law: "gobo" | "relief" | "fill", rel: string, seed: number,
 const BOTH = ["light", "dark"] as const;
 
 describe("the gobo law on the window page", () => {
-  it.each([1, 2, 3].flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))("the gobo page passes the gobo law: seed $seed $scheme", async ({ seed, scheme }) => {
+  it.each(seedsToRun().flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))("the gobo page passes the gobo law: seed $seed $scheme", async ({ seed, scheme }) => {
     const part = await lawOn("gobo", "test/pages/gobo", seed, scheme);
     expect(part.status, part.line).toBe("pass");
     expect(partsAt(part, "pass", "abc"), part.line).toEqual(["a", "b", "c"]);
     expect(lawStatus(part, "gobo")).toBe("pass");
-  }, 120_000);
+  });
 
   it.each(BOTH)("gobo-on-albedo (the pattern on the surface's colour) fails (b) and (c): seed 1 %s", async (scheme) => {
     const part = await lawOn("gobo", "test/faults/gobo-on-albedo", 1, scheme);
@@ -61,42 +63,42 @@ describe("the gobo law on the window page", () => {
     expect(partText(part, "b", "fail")).toMatch(/^the gobo masks the sky's fill too/);
     expect(partText(part, "c", "fail")).toMatch(/^the pattern shows with its light off/);
     expect(partsAt(part, "fail", "a"), "its pattern still slides with the light").toEqual([]);
-  }, 120_000);
+  });
 
   it.each(BOTH)("gobo-fixed (the pattern does not move with the light) fails (a): seed 1 %s", async (scheme) => {
     const part = await lawOn("gobo", "test/faults/gobo-fixed", 1, scheme);
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "a", "fail")).toMatch(/^the pattern does not slide as its height and the light's turn give/);
     expect(partsAt(part, "fail", "bc"), "it masks the key only").toEqual([]);
-  }, 120_000);
+  });
 
-  it.each([1, 2, 3].flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))("the tall turned window passes the gobo law: seed $seed $scheme", async ({ seed, scheme }) => {
+  it.each(seedsToRun().flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))("the tall turned window passes the gobo law: seed $seed $scheme", async ({ seed, scheme }) => {
     const part = await lawOn("gobo", "test/pages/gobo", seed, scheme, "window=tall");
     expect(part.status, part.line).toBe("pass");
     expect(partsAt(part, "pass", "abc"), part.line).toEqual(["a", "b", "c"]);
     expect(lawStatus(part, "gobo")).toBe("pass");
-  }, 120_000);
+  });
 
   it.each(BOTH)("gobo-tilt-slide (the slide turns with the tilt) fails (a): seed 1 %s", async (scheme) => {
     const part = await lawOn("gobo", "test/faults/gobo-tilt-slide", 1, scheme);
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "a", "fail")).toMatch(/^the pattern does not slide as its height and the light's turn give/);
     expect(partsAt(part, "fail", "bc"), "it masks the key only").toEqual([]);
-  }, 120_000);
+  });
 
-  it.each([1, 2, 3].flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))("the gobo page passes the fill law in the gobo's shadow: seed $seed $scheme", async ({ seed, scheme }) => {
+  it.each(seedsToRun().flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))("the gobo page passes the fill law in the gobo's shadow: seed $seed $scheme", async ({ seed, scheme }) => {
     const part = await lawOn("fill", "test/pages/gobo", seed, scheme);
     expect(part.status, part.line).toBe("pass");
     expect(partsAt(part, "pass", "abc"), part.line).toEqual(["a", "b", "c"]);
     expect(lawStatus(part, "fill")).toBe("pass");
     expect(part.measured["fill.bDrop"], "a warm key and a cool sky: the shadow reads lower in OKLab b").toBeGreaterThan(0);
-  }, 120_000);
+  });
 
   it.each(BOTH)("fill-gobo-shadowed (the gobo masks the sky's fill) fails the fill law's (a): seed 1 %s", async (scheme) => {
     const part = await lawOn("fill", "test/faults/fill-gobo-shadowed", 1, scheme);
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "a", "fail")).toMatch(/^the key's shadow (does not move toward the sky light's colour|is black with the sky on)/);
-  }, 120_000);
+  });
 
   it("relief on a gobo page measures the same with and without the gobo: seed 1 light", async () => {
     const withGobo = await lawOn("relief", "test/pages/gobo", 1, "light");
@@ -105,12 +107,12 @@ describe("the gobo law on the window page", () => {
     const b = without.measured["relief.diff"]!;
     expect(b, "the page without a gobo reads relief").toBeGreaterThan(0);
     expect(Math.abs(a - b) / b, `relief.diff ${a} with the gobo, ${b} without`).toBeLessThan(0.001);
-  }, 120_000);
+  });
 
   it("the leaves pattern with sway passes flash: seed 1", async () => {
     const t = targetOf("test/pages/gobo", "pattern=leaves&sway=1");
     const r = await runEntry(CHECKS.find((c) => c.name === "flash")!, { ...t, bar: { ...t.bar!, seeds: [1] } }, {});
     console.log(`${t.url} seed 1: ${r.line}`);
     expect(r.status, r.line).toBe("pass");
-  }, 120_000);
+  });
 });

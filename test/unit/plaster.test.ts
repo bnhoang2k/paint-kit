@@ -24,7 +24,7 @@ describe("fields.plaster tiling asserts", () => {
   it("writes the look into the GLSL with decimal points, wrapping the stroke cells by the lattice count", () => {
     const g = plasterGlsl({ lumps: 4, trowel: 36 });
     expect(g).toContain("0.0033");
-    expect(g).toContain("floor(mod(cell + 0.5, sc))");
+    expect(g).toContain("pkWrap(cell, sc)");
     expect(g).not.toMatch(/e-\d/);
   });
   it("with() rebuilds under the same checks", () => {

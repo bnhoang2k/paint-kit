@@ -6,9 +6,11 @@ import { CHECKS, gate } from "../../src/checks/gate.ts";
 import { closeBrowsers, openPage } from "../../src/checks/harness.ts";
 import { hideText } from "../../src/checks/frames.ts";
 import { meanAbsDiff } from "../../src/checks/image.ts";
-import { brightMask, causticAlone, lineWidth, readCaustic, type LightInfo } from "../../src/checks/relight.ts";
+import { brightMask, readCaustic } from "../../src/checks/laws/caustic.ts";
+import type { LightInfo } from "../../src/checks/laws/ctx.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
+import { SCHEMES, type CheckResult } from "../../src/checks/types.ts";
 import { lawLine, lawStatus } from "../verdict.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -52,7 +54,7 @@ function regionDiff(a: Shot, b: Shot, keep: (x: number, y: number) => boolean): 
 // The card on water.html at 960x600: centred, half-size 0.42 x 0.27 of the short side (252 x 162 px).
 const onCard = (x: number, y: number) => Math.abs(x - W / 2) < 180 && Math.abs(y - H / 2) < 120;
 // The pool floor well clear of the card (the card's edge is 228 px from the side; refraction moves it under 40 px).
-const offCard = (x: number, y: number) => x < 150 || x >= W - 150;
+const offCard = (x: number) => x < 150 || x >= W - 150;
 /** Frozen shot of water.html with these query switches at time t (seed 1, 960x600, dpr 1). */
 async function shotAt(query: string, t: number, name?: string): Promise<Shot> {
   const h = await openPage(`${server.url}/test/pages/water.html${query}`, { dpr: 1, width: W, height: H, seed: 1, t });
@@ -64,8 +66,15 @@ async function shotAt(query: string, t: number, name?: string): Promise<Shot> {
   }
 }
 
+/** A check that runs in both schemes says so in its line, and every number it measured carries its scheme. */
+function expectBothSchemes(r: CheckResult, key: string) {
+  expect(Object.keys(r.measured).filter((k) => !k.endsWith(".light") && !k.endsWith(".dark"))).toEqual([]);
+  for (const scheme of SCHEMES) expect(r.measured[`${key}.${scheme}`]).toBeTypeOf("number");
+  expect(r.line).toMatch(new RegExp(`^${r.name}: light: .*; dark: `));
+}
+
 describe("water page", () => {
-  it("water passes relight (caustic)", async () => {
+  it("water passes relight (caustic), read in both schemes", async () => {
     const r = await runChecks("test/pages/water.html", only("relight"));
     const rl = relightOf(r);
     console.log(`water\n${r.lines.join("\n")}\n${JSON.stringify(rl.measured)}`);
@@ -74,13 +83,15 @@ describe("water page", () => {
     // The law's two conditions, read from its measures: thin lines, and lines that move in half a second.
     expect(rl.measured["caustic.concentration.light"]).toBeGreaterThanOrEqual(th("relight.causticConcentration"));
     expect(rl.measured["caustic.overlap.light"]).toBeLessThan(th("relight.causticOverlap"));
-  }, 120_000);
+    expectBothSchemes(rl, "caustic.concentration");
+  });
 
-  it("water passes detail", async () => {
+  it("water passes detail, read in both schemes", async () => {
     const r = await runChecks("test/pages/water.html", only("detail"));
     console.log(`water\n${r.lines.join("\n")}`);
     expect(statusOf(r).detail).toBe("pass");
-  }, 120_000);
+    expectBothSchemes(r.results.find((c) => c.name === "detail")!, "rise");
+  });
 
   it("water passes render, palette, still and hygiene", async () => {
     // The rest of the gate holds on the page too: it is alive, follows its tokens and does not band.
@@ -88,7 +99,7 @@ describe("water page", () => {
     console.log(`water\n${r.lines.join("\n")}`);
     const st = statusOf(r);
     expect({ render: st.render, palette: st.palette, still: st.still, hygiene: st.hygiene }).toEqual({ render: "pass", palette: "pass", still: "pass", hygiene: "pass" });
-  }, 120_000);
+  });
 
   // Engine fault 'static-caustics': a caustic baked once (t = 0) and laid over the floor without the water's
   // refraction, while the surface and its refraction move on.
@@ -100,13 +111,13 @@ describe("water page", () => {
     expect(lawStatus(rl, "caustic"), rl.line).toBe("fail");
     expect(lawLine(rl, "caustic")).toMatch(/.*the caustic lines stand still/);
     expect(rl.measured["caustic.overlap.light"]).toBeGreaterThanOrEqual(th("relight.causticOverlap"));
-  }, 120_000);
+  });
 
   it("static caustics: the page itself is alive, so render passes", async () => {
     // The surface still refracts the floor, so render does not catch it.
     const r = await runChecks("test/faults/water-static-caustics/index.html", only("render"));
     expect(statusOf(r).render).toBe("pass");
-  }, 120_000);
+  });
 
   // Page fault: the floor at 0.6, well short of the waves' focus, so the light lands as soft pools that still move.
   it("soft caustics fail the thin half of relight", async () => {
@@ -118,12 +129,12 @@ describe("water page", () => {
     expect(rl.line).not.toMatch(/stand still/);
     expect(rl.measured["caustic.concentration.light"]).toBeLessThan(th("relight.causticConcentration"));
     expect(rl.measured["caustic.overlap.light"]).toBeLessThan(th("relight.causticOverlap"));
-  }, 120_000);
+  });
 
   it("soft caustics: render passes", async () => {
     const r = await runChecks("test/faults/water-soft-caustics/index.html", only("render"));
     expect(statusOf(r).render).toBe("pass");
-  }, 120_000);
+  });
 
   // Bug class "a measure that changes with exposure" (caustic fix, 2026-11-14; review-bar-05.md, Critical 1): the
   // caustic law's thin half read 1.35 px at the page's own light and 4.98 px with both lights halved, because clipped
@@ -164,43 +175,7 @@ describe("water page", () => {
     } finally {
       await h.close();
     }
-  }, 120_000);
-
-
-  it("the old caustic width moved with exposure", async () => {
-    const TOL = 0.1;
-    const spread = (xs: number[]) => (Math.max(...xs) - Math.min(...xs)) / (xs.reduce((a, b) => a + b, 0) / xs.length);
-    const h = await openPage(`${server.url}/test/pages/water.html`, { dpr: 1, width: W, height: H, seed: 1, detail: 0.5, t: 2 });
-    try {
-      await h.hook("__paint.setTime(2)");
-      await hideText(h);
-      const lights = await h.hook<LightInfo[]>("__paint.lights()");
-      const i = lights.findIndex((l) => l.id === "throughWater");
-      const scaled = async (k: number) => {
-        for (const [j, l] of lights.entries()) await h.hook(`__paint.setLight(${j}, { level: ${(l.props.level as number) * k} })`);
-        return h.hook<LightInfo[]>("__paint.lights()");
-      };
-      const restore = async () => {
-        for (const [j, l] of lights.entries()) await h.hook(`__paint.setLight(${j}, ${JSON.stringify(l.props)})`);
-      };
-      // The old measure: the page's lights x k, grain on, the brightest 5% of on over off, minus 1, as a mean line width.
-      const oldWidth = async (k: number) => {
-        await scaled(k);
-        const on = await h.shot();
-        await h.hook(`__paint.setLight(${i}, { caustic: 0 })`);
-        const off = await h.shot();
-        await restore();
-        const v = causticAlone(on, off);
-        const keep = Uint8Array.from(v, (x) => (Number.isFinite(x) ? 1 : 0));
-        return lineWidth(brightMask(v, keep).mask, on.w, on.h);
-      };
-      const old = [await oldWidth(0.5), await oldWidth(1), await oldWidth(2)];
-      console.log(`exposure guard, old width at x0.5 / x1 / x2: ${old.map((x) => x.toFixed(3)).join(" / ")} (spread ${spread(old).toFixed(3)})`);
-      expect(spread(old)).toBeGreaterThan(TOL);
-    } finally {
-      await h.close();
-    }
-  }, 120_000);
+  });
 
   // Per-pixel depth (fix round 1): a card that rises through the water must not lift the whole pool floor. The
   // rise map is the card's footprint; at rise 0.3 the card's face changes and the floor around it does not.
@@ -215,7 +190,7 @@ describe("water page", () => {
     expect(card).toBeGreaterThan(0.01);
     expect(floor).toBe(0);
     expect(none).toBe(0);
-  }, 120_000);
+  });
 
   // Bug class "the first draw differs from a redraw at the same time" (Task 15 fix round 1, Critical 1): the first
   // shade draw after a material with a picture bound the picture over the sheet. The page's first frame must equal
@@ -234,7 +209,7 @@ describe("water page", () => {
     } finally {
       await h.close();
     }
-  }, 120_000);
+  });
 
   it("a wrong first draw fails still", async () => {
     // Engine fault 'picture-on-active-unit': the first draw reads the picture as the sheet; later draws are right.
@@ -244,7 +219,7 @@ describe("water page", () => {
     expect(st.status).toBe("fail");
     expect(st.line).toMatch(/the reduced-motion frame is not the held one/);
     expect(st.measured.heldDiff).toBeGreaterThan(th("still.heldDiff"));
-  }, 120_000);
+  });
 
   // Bar 05 binding: the pool moves through uniforms. Stepping time draws new waves, a new refraction and new
   // caustics with no shader compile and no texture upload (the `under` picture is uploaded once). The test counts
@@ -285,7 +260,7 @@ describe("water page", () => {
     } finally {
       await h.close();
     }
-  }, 120_000);
+  });
 
   // Each per-frame value reaches the shade pass under its uniform name (a misspelt name would set nothing and still
   // count 0 compiles): with one value moving, the frame at t 2 differs from the plain page's. The moving rise draws
@@ -298,5 +273,5 @@ describe("water page", () => {
     console.log(`moving vs plain at t 2: ${JSON.stringify(moved)}; moving rise vs constant rise of its value at t 2: ${same.toFixed(6)}`);
     for (const k of ["floor", "shift", "rise"]) expect(moved[k], k).toBeGreaterThan(0.005);
     expect(same).toBe(0);
-  }, 120_000);
+  });
 });

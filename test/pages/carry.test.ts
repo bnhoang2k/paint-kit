@@ -156,7 +156,7 @@ describe("texture follows the surface (rest positions)", () => {
     } finally {
       await h.close();
     }
-  }, 60_000);
+  });
 
   // A rest writer that also writes coverage writes rest only where its coverage is above 0.5 (the strip case).
   it("coverage-gated rest writer (?gated=1): paper carries its texture", async () => {

@@ -45,20 +45,20 @@ describe("tile noise", () => {
     const t = await read();
     expect(worstGap(t.noise, t.w)).toBeLessThan(1e-4);
     expect(std(t.noise)).toBeGreaterThan(0.1);
-  }, 120_000);
+  });
 
   it("tile fbm repeats at its period", async () => {
     const t = await read();
     expect(worstGap(t.fbm, t.w)).toBeLessThan(1e-4);
     expect(std(t.fbm)).toBeGreaterThan(0.1);
-  }, 120_000);
+  });
 
   it("fbm is not zero at whole-number points", async () => {
     const t = await read();
     // Gradient noise is 0 at every integer p, and octave i samples 2^i p, so an fbm with no octave offset reads 0 here.
     const mean = t.fbmInt.reduce((a, b) => a + Math.abs(b), 0) / t.fbmInt.length;
     expect(mean).toBeGreaterThan(0.02);
-  }, 120_000);
+  });
 
   it("a seed changes the picture and each seeded noise still repeats", async () => {
     const t = await read();
@@ -70,5 +70,5 @@ describe("tile noise", () => {
       for (let i = 0; i < a.length; i++) diff += Math.abs(a[i]! - b[i]!);
       expect(diff / a.length).toBeGreaterThan(0.05);
     }
-  }, 120_000);
+  });
 });

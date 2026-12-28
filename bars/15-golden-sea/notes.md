@@ -29,7 +29,7 @@ Every value below was written before any check ran on this page. None was change
 | Air | `density` 0.0001956 per m, `metres` 100 | cited + builder | Koschmieder: extinction 3.912 / V for a visibility V; V 20 km (builder: clear maritime air at evening). So the far sea melts into the horizon's colour while the near sea keeps its own. |
 | Detail | 0.5 | kit default | |
 | Wind | 10 m/s, heading -pi/2 + 0.35 rad (waves run toward the eye, 20 degrees off straight on) | builder | Beaufort 5, a fresh breeze; a sea running in toward the viewer as from a shore, 20 degrees off so the crests do not lie parallel to the frame's rows. |
-| Waves | `metres` 100 | builder | The field draws 64 analytic waves from the seed. Until 2026-12-03 the page also passed `waves: "analytic"`, `patch` 300 and `chop` 1.5, which this mode never read; they went with the FFT grid. |
+| Waves | `metres` 100 | builder | The field draws 64 analytic waves from the seed, its list for 10 m/s (REFERENCE.md, "The wind"). Until 2026-12-03 the page also passed `waves: "analytic"`, `patch` 300 and `chop` 1.5, which this mode never read; they went with the FFT grid. |
 | Sky tokens | `--sky-zenith oklch(0.51 0.02 244)`, `--sky-haze oklch(0.7 0.12 48)`, `--sky-warm oklch(0.75 0.12 53)`, `--sky-sol oklch(0.9 0.11 87)` | builder | Rounded samples of the reference photograph's sky (the experiment's `fit.py`). The same in both schemes: the sky does not change with the headline's scheme. |
 | Sun token | `--sun-gold oklch(0.80 0.15 55)` | builder from a measurement | Aims the road at the photograph's hue 79 through the kit's shoulder (the experiment's hue test). It is the candidate's `--sun-gold55`. |
 | Sky strengths | zenith 0.11574, haze 0.4256, warm 0.48295, sol 0.8346 | builder | The fit (0.1929, 0.4256, 1.9318, 8.346) times the eye factors zk 0.6, warmk 0.25, solk 0.1 (the owner's eye). |
@@ -84,7 +84,7 @@ been shown to come from the lobe width and not from the wave slopes there. No va
 Decision 8 of the plan turned parity into a record. The sea's glint, filtering and mirror were reworked after the
 candidate, so no limit is set and none is judged. Read at seed 1, t 4 s, 960 x 540, text hidden, linear read, against
 the candidate's `CMB.linear.npy` (sha256 42ca92a1...5d690d5785d, confirmed with `shasum -a 256`), by
-`scripts/parity-bar15.mjs` on the tip a85265b:
+`scripts/parity-bar15.mjs` (removed 2026-12-26, in git before it) on the tip a85265b:
 
 | Region | Mean abs diff R / G / B | Max abs diff R / G / B |
 |---|---|---|
@@ -134,6 +134,8 @@ Run in parts (AGENTS.md section 4). Every part passed except the lines below.
   owner judged the page good enough by eye and shipped it with this miss. The likely fix is in the law (average over a longer
   time span, with footprint-dropped still failing), not the page. Earlier history: it read one instant, which scattered by
   0.021-0.032; the owner chose a mean over 16 instants (2c6e6b9).
+  gate.test.ts holds the page to this one miss at seed 3 and to no other: 0.0128 light and 0.0123 dark on a cloud machine
+  (2026-12-27), and 0.0146 and 0.0142 at detail 0, which the detail check forgives because the page misses at its own detail too.
 - Mirror (c): closed. It reads a share of the expected reflection's move in linear light (owner, 2026-12-02), so a pool and
   a sea meet one floor, 0.587; the old absolute limit 0.014 is superseded.
 - Look review: done live on 2026-12-02. The owner kept glitter rate 7 (now 4, see Flash) and, after seeing "random shaking in the golden

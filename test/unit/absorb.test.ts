@@ -8,7 +8,7 @@ import { water as waterField, type WaterOptions } from "../../src/engine/fields/
 import { shape } from "../../src/engine/fields/shape.ts";
 import { fieldReport, installHook, SHEET_GRID, type EngineHandle } from "../../src/engine/hook.ts";
 import { assertAbsorbMetres, water } from "../../src/engine/materials/water.ts";
-import { TEST_FAULTS } from "../../src/engine/paint.ts";
+import { TEST_FAULTS } from "../../src/engine/faults.ts";
 import { absorbLines, absorbVerdict, type AbsorbLine, type AbsorbReading } from "../../src/checks/laws/absorb.ts";
 import { fieldChunks, shadeSource } from "../../src/engine/shade.ts";
 import type { Field } from "../../src/engine/types.ts";

@@ -31,12 +31,13 @@ export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
  */
 export function pageOpts(target: Target, opts: CheckOpts, extra: OpenOpts = {}): OpenOpts {
   const o: OpenOpts = viewOf(target);
+  // A page with a bar.json or swatch.json paints. A control does not, and is given its second to draw; of a bare page it is not known.
+  if (target.bar && !target.control) o.paints = true;
   if (!target.control) {
     o.seed = opts.seed ?? target.bar?.seeds[0] ?? 1;
     if (target.bar) o.detail = target.bar.detail;
     if (opts.detail !== undefined) o.detail = opts.detail;
   }
-  if (opts.readyTimeout !== undefined) o.readyTimeout = opts.readyTimeout;
   if (opts.dark) o.dark = true;
   return Object.assign(o, extra);
 }
@@ -49,10 +50,11 @@ export const hasHook = (h: PageHandle): Promise<boolean> => h.hook<boolean>("win
 /**
  * Hides everything except canvases, so a frame shows the painted surface alone (the heading would
  * otherwise dominate a standard-deviation reading). `body` itself is hidden too, so text sitting directly in it
- * (a bare text node, which `body *` does not match) is hidden as well. Idempotent.
+ * (a bare text node, which `body *` does not match) is hidden as well. Idempotent. The result shows it again.
  */
-export async function hideText(h: PageHandle): Promise<void> {
-  await h.page.addStyleTag({ content: "body, body * { visibility: hidden !important; } canvas { visibility: visible !important; }" });
+export async function hideText(h: PageHandle): Promise<() => Promise<void>> {
+  const style = await h.page.addStyleTag({ content: "body, body * { visibility: hidden !important; } canvas { visibility: visible !important; }" });
+  return () => style.evaluate((el) => (el as Element).remove());
 }
 
 export const round = (n: number, d = 4): string => n.toFixed(d);

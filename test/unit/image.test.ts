@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boxBlur, gradientMagnitude, highPassStd, lagsAround, longestRun, longestStaircaseRun, luminance, meanAbsDiff, meanOklab, smoothMask, textureShift } from "../../src/checks/image.ts";
+import { boxBlur, gradientMagnitude, highPassStd, lagsAround, longestStaircaseRun, luminance, meanAbsDiff, meanOklab, smoothMask, textureShift } from "../../src/checks/image.ts";
 import type { Rgba } from "../../src/checks/harness.ts";
 
 const solid = (w: number, h: number, r: number, g: number, b: number): Rgba => {
@@ -9,19 +9,6 @@ const solid = (w: number, h: number, r: number, g: number, b: number): Rgba => {
 };
 
 describe("image helpers", () => {
-  it("longest run counts one level", () => {
-    // Row 0 holds 7,7,7 then 8,8 (a run of 3); row 1 holds 5 four times (a run of 4); runs never cross rows.
-    const levels = [7, 7, 7, 8, 8, 5, 5, 5, 5, 6];
-    expect(longestRun(levels, 5, 2)).toBe(4);
-    expect(longestRun([1, 1, 1, 1, 2, 2], 3, 2)).toBe(3);
-  });
-
-  it("longest run honours the mask", () => {
-    const levels = [4, 4, 4, 4, 4, 4];
-    const mask = Uint8Array.from([1, 1, 0, 1, 1, 1]);
-    expect(longestRun(levels, 6, 1, mask)).toBe(3);
-  });
-
   it("high-pass std of flat image is 0", () => {
     const lum = luminance(solid(16, 16, 120, 130, 140));
     expect(highPassStd(lum, 16, 16)).toBe(0);
@@ -73,17 +60,25 @@ describe("image helpers", () => {
   const all = (n: number) => new Uint8Array(n).fill(1);
 
   it("staircase run counts a quantised ramp: one step darker on one end, one lighter on the other", () => {
-    expect(longestStaircaseRun(row(4, 5, 5, 5, 6), all(5))).toBe(3);
+    expect(longestStaircaseRun(row(4, 5, 5, 5, 6), all(5)).across).toBe(3);
   });
 
   it("staircase run ignores a flat plateau and a run with two same-side neighbours", () => {
-    expect(longestStaircaseRun(row(9, 5, 5, 5, 5, 9), all(6))).toBe(0); // steps of 4: an edge, not a ramp
-    expect(longestStaircaseRun(row(4, 5, 5, 5, 4), all(5))).toBe(0); // both neighbours darker: a ridge
-    expect(longestStaircaseRun(row(5, 5, 5, 5, 5), all(5))).toBe(0); // no ends: a flat fill
+    expect(longestStaircaseRun(row(9, 5, 5, 5, 5, 9), all(6)).across).toBe(0); // steps of 4: an edge, not a ramp
+    expect(longestStaircaseRun(row(4, 5, 5, 5, 4), all(5)).across).toBe(0); // both neighbours darker: a ridge
+    expect(longestStaircaseRun(row(5, 5, 5, 5, 5), all(5)).across).toBe(0); // no ends: a flat fill
   });
 
   it("staircase run keeps the longest qualifying run only", () => {
-    expect(longestStaircaseRun(row(1, 2, 2, 3, 3, 3, 3, 4, 9, 9), all(10))).toBe(4);
+    expect(longestStaircaseRun(row(1, 2, 2, 3, 3, 3, 3, 4, 9, 9), all(10)).across).toBe(4);
+  });
+
+  it("staircase run reads a ramp down the page too: its rows are one level from edge to edge and end on nothing", () => {
+    // 12 x 10 px: the level rises by 1 every 3 rows.
+    const [w, h] = [12, 10];
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) data.set([0, 1, 2].map(() => 5 + Math.floor(Math.floor(i / w) / 3)).concat(255), i * 4);
+    expect(longestStaircaseRun({ w, h, data }, all(w * h))).toEqual({ across: 0, down: 3 });
   });
 });
 

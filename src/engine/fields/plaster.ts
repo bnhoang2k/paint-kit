@@ -12,7 +12,7 @@
 // Tiling: `lumps` and `trowel` are whole numbers, every noise is a tiling noise with whole cell counts, and the field sets `tiles: true`.
 // Every look number is `PLASTER_LOOK` below, each with its row in swatches/plaster/notes.md.
 import type { Field } from "../types.ts";
-import { glFloat } from "./wood.ts";
+import { glFloat, TILE_SEED, wholeFor } from "./tile.ts";
 import { shape } from "./shape.ts";
 
 export type PlasterOptions = {
@@ -57,11 +57,7 @@ export const PLASTER_LOOK = {
   fadeTo: 0.5,
 } as const;
 
-/** Throws unless `x` is a whole number: a lattice count that must divide into the tile. */
-function whole(name: string, x: number): number {
-  if (!Number.isInteger(x)) throw new RangeError(`plaster: ${name} must be a whole number so the field tiles, got ${x}`);
-  return x;
-}
+const whole = wholeFor("plaster");
 
 /** Throws unless every count that has to be whole for the field to repeat is whole and at least 1, and the look numbers are sound (checked once, when a field is built). */
 function checkLook(opts: PlasterOptions): void {
@@ -83,7 +79,7 @@ export function plasterGlsl(opts: PlasterOptions): string {
   return `
 uniform vec4 uPlaster; // not-colour: lump cells per tile, stroke cells per tile, unused, unused
 vec4 field(vec2 uv, vec2 q) {
-  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0)); // not-colour: noise seed offsets
+${TILE_SEED}
   vec2 lc = vec2(uPlaster.x); // not-colour: lump lattice cells
   vec2 tc = vec2(${F(L.patchCells)}); // not-colour: flat-patch lattice cells
   vec2 sc = vec2(uPlaster.y); // not-colour: stroke lattice cells
@@ -100,7 +96,7 @@ vec4 field(vec2 uv, vec2 q) {
   for (int j = -1; j <= 1; j++) {
     for (int i = -1; i <= 1; i++) {
       vec2 cell = c0 + vec2(float(i), float(j)); // not-colour: stroke cell
-      vec2 w = floor(mod(cell + 0.5, sc)); // not-colour: wrapped cell id
+      vec2 w = pkWrap(cell, sc); // not-colour: wrapped cell id
       vec2 r1 = hash22(w + seed * 157.0 + 11.0); // not-colour: seeded stroke place
       vec2 r2 = hash22(w + seed * 157.0 + 37.0); // not-colour: seeded stroke direction and strength
       vec2 centre = cell + 0.5 + (r1 - 0.5) * 2.0 * ${F(L.strokeJitter)}; // not-colour: stroke centre in cells

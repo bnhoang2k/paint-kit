@@ -1,7 +1,7 @@
 // PaintOptions.up (Phase 4 Task 5): the sky's direction in the sheet's frame, resolved by `worldUp`. That it changes
 // no pixel is the frame baseline's job (test/pages/frame-baseline.test.ts).
 import { describe, expect, it } from "vitest";
-import { worldUp } from "../../src/engine/paint.ts";
+import { worldUp } from "../../src/engine/options.ts";
 import { shadeSource } from "../../src/engine/shade.ts";
 import { matte } from "../../src/engine/materials/matte.ts";
 

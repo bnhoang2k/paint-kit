@@ -48,6 +48,11 @@ describe("partsVerdict: a kit-only bar holds only kit parts", () => {
     ],
   };
 
+  it("is partial, not a pass, when the page reports no part at all", () => {
+    const r = partsVerdict({ fields: [], materials: [], lights: [] });
+    expect(r.status).toBe("partial");
+    expect(r.line).toMatch(/reports no part/);
+  });
   it("passes when every part is from the kit, and names them", () => {
     const r = partsVerdict(kit);
     expect(r.status).toBe("pass");

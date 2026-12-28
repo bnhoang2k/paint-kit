@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit stray pointer</title>
+<!-- A page whose light follows the pointer, as bar 11's does: each move starts a loop of the page's own that sets the light
+     until it is there. A move comes by itself five times a second, as headless Chromium sends one now and then. The still
+     check reads what the page does with no hand on it, so no half of it may see these (test/pages/checks-basic.test.ts). -->
+<style>
+  :root { --ground: oklch(0.93 0.02 85); --ink: oklch(0.28 0.03 260); --accent: oklch(0.66 0.15 25); }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const key = (x) => [lights.key({ dir: [x, 0.5, 0.8], level: 0.9 })];
+  const painter = paint(document.querySelector("canvas"), {
+    seed: 1,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.sheet({ warp: 0.5 })],
+    materials: [materials.matte()],
+    lights: key(0.4),
+  });
+  let [at, to, raf] = [0.4, 0.4, 0];
+  const tick = () => {
+    at += (to - at) * 0.1;
+    painter.set({ lights: key(at) });
+    raf = Math.abs(to - at) > 1e-3 ? requestAnimationFrame(tick) : 0;
+  };
+  addEventListener("pointermove", (e) => {
+    to = e.clientX / innerWidth;
+    raf ||= requestAnimationFrame(tick);
+  });
+  let n = 0;
+  setInterval(() => dispatchEvent(new PointerEvent("pointermove", { clientX: ++n % 2 ? 0 : innerWidth })), 200);
+</script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 // Phase 5 Task 9: swatch-scale limits. A target whose config has `tile.metres` reads `<name>Swatch` where the table has it; a bar or a test page
 // (no `tile`) reads the plain key exactly as before.
 import { describe, expect, it } from "vitest";
-import { artThreshold, isSwatchScale, threshold } from "../../src/checks/threshold.ts";
+import { isSwatchScale, threshold } from "../../src/checks/threshold.ts";
 import type { BarConfig } from "../../src/bar.ts";
 
 const swatch = { tile: { metres: 1.5, repeat: true } } as unknown as BarConfig;
@@ -25,8 +25,5 @@ describe("swatch-scale threshold selection", () => {
   it("a swatch's own thresholds entry wins over the Swatch key", () => {
     const own = { tile: { metres: 1, repeat: true }, thresholds: { "render.blankStd": { value: 0.5, why: "x" } } } as unknown as BarConfig;
     expect(threshold("render.blankStd", own)).toBe(0.5);
-  });
-  it("artThreshold ignores the swatch scale", () => {
-    expect(artThreshold("render.blankStd", swatch)).toBe(0.024);
   });
 });

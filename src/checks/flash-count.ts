@@ -27,15 +27,8 @@
 //   enough in the same 1 s span, whatever its phase (not only when lit on the same frame), and the samples need
 //   not be contiguous. Both choices can only fail a page the text might pass, never pass one it fails.
 import type { Rgba } from "./harness.ts";
-import table from "./thresholds.json" with { type: "json" };
-
-type Entry = { value: number; why: string };
-const T = table as Record<string, Entry>;
-const v = (k: string): number => {
-  const e = T[k];
-  if (!e) throw new Error(`unknown threshold "${k}"`);
-  return e.value;
-};
+import { LIN8 } from "./image.ts";
+import { threshold, type ThresholdName } from "./threshold.ts";
 
 export type FlashRule = {
   maxPerSecond: number;
@@ -51,28 +44,30 @@ export type FlashRule = {
   stride: number;
 };
 
-/** The rule from thresholds.json (a bar may override entries through the check). */
-export const FLASH_RULE: FlashRule = {
-  maxPerSecond: v("flash.maxPerSecond"),
-  areaShare: v("flash.areaShare"),
-  window: { width: v("flash.windowWidth"), height: v("flash.windowHeight") },
-  lumaDelta: v("flash.lumaDelta"),
-  darkMax: v("flash.darkMax"),
-  redRatio: v("flash.redRatio"),
-  redChroma: v("flash.redChroma"),
-  cell: v("flash.cell"),
-  stride: v("flash.stride"),
-};
+/** The limits of thresholds.json the rule is made of. */
+export type FlashLimit = Extract<ThresholdName, `flash.${string}`>;
+
+/** The rule as `limit` gives its numbers. */
+export const flashRule = (limit: (name: FlashLimit) => number): FlashRule => ({
+  maxPerSecond: limit("flash.maxPerSecond"),
+  areaShare: limit("flash.areaShare"),
+  window: { width: limit("flash.windowWidth"), height: limit("flash.windowHeight") },
+  lumaDelta: limit("flash.lumaDelta"),
+  darkMax: limit("flash.darkMax"),
+  redRatio: limit("flash.redRatio"),
+  redChroma: limit("flash.redChroma"),
+  cell: limit("flash.cell"),
+  stride: limit("flash.stride"),
+});
+
+/** The kit's own rule, from thresholds.json. A bar may override entries through the check (flash.ts `ruleOf`). */
+export const FLASH_RULE: FlashRule = flashRule((name) => threshold(name, null));
 
 /** One frame sampled: relative luminance, R/(R+G+B), and CIE 1976 u'v' per sample (all from linear sRGB means). */
 export type Cells = { cols: number; rows: number; y: Float32Array; ratio: Float32Array; u: Float32Array; v: Float32Array };
 
-// sRGB decode, as WCAG's relative luminance definition gives it.
-const LIN = new Float32Array(256);
-for (let i = 0; i < 256; i++) {
-  const c = i / 255;
-  LIN[i] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-}
+// sRGB decode, as WCAG's relative luminance definition gives it, in the tables' own float32.
+const LIN = Float32Array.from(LIN8);
 // D65 white: the chromaticity given to a black sample, whose own is undefined.
 const D65 = { u: 0.1978, v: 0.4683 };
 

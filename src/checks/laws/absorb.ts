@@ -126,7 +126,7 @@ export function absorbVerdict(r: AbsorbReading, lim: AbsorbLimits): LawResult {
   const kept = r.lines.map((l) => round(Math.exp(l.a), 4)).join(", ");
   const bText = `at no depth the lines keep ${kept} of the floor's own light in red, green and blue, ${round(n.shallow, 4)} from the floor tone in OKLab`;
   const b = n.shallow < lim.shallow ? { status: "pass" as const, text: `${bText}, under ${lim.shallow}` } : { status: "fail" as const, text: `the floor does not show its own colour at no depth: ${bText}, not under ${lim.shallow}` };
-  return lawVerdict("absorb", [{ tag: "a", ...a }, { tag: "b", ...b }], absorbMeasured(r), { a: ["absorbFit", "absorbOrder"], b: ["absorbShallow"] });
+  return lawVerdict("absorb", [{ tag: "a", ...a }, { tag: "b", ...b }], absorbMeasured(r), { a: ["absorbFit", "absorbOrder"], b: ["absorbShallow"] }, r);
 }
 
 /** Each channel's line of `ys[k]` on `xs`, with its residual rms and the spread of `ys[k]`. */

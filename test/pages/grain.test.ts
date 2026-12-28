@@ -4,7 +4,7 @@
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { check } from "../../src/checks/banding-grain.ts";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { hideText, VIEW } from "../../src/checks/frames.ts";
 import { closeBrowsers, openPage } from "../../src/checks/harness.ts";
 import { highPassStd, luminance } from "../../src/checks/image.ts";
@@ -49,7 +49,6 @@ describe("grain measures the finish, not the material", () => {
       }
       expect(r.line).not.toMatch(/grain \((light|dark)\):/);
     },
-    120_000,
   );
 
   it("cloth with the grain doubled fails by the grain ceiling", async () => {
@@ -59,11 +58,19 @@ describe("grain measures the finish, not the material", () => {
     expect(r.status).toBe("fail");
     expect(Math.max(r.measured["grain.light"]!, r.measured["grain.dark"]!)).toBeGreaterThan(threshold("grain.ceiling", null));
     expect(r.line).toMatch(/so the grain is too loud/);
-  }, 120_000);
+  });
+
+  it("bands that run down the page fail the banding half, and the same ramp with the finish on has none", async () => {
+    const bad = await check(target("test/faults/banding-down/index.html"), {});
+    expect(bad.line).toMatch(/banding \(light\): a quantised run of \d+ px down the page/);
+    expect(bad.line).toMatch(/banding \(dark\): a quantised run of \d+ px down the page/);
+    const honest = await check(target("test/pages/ramp-down/index.html"), {});
+    expect(honest.line).not.toMatch(/banding \((light|dark)\)/);
+  });
 
   it("grain() reads 0 under the nofinish fault, which draws no finish", async () => {
     expect(await declaredGrain("test/faults/core-nofinish/index.html")).toBe(0);
-  }, 120_000);
+  });
 
   // KNOWN GAP (owner: Task 20), not a pass. Noise a page writes itself (here per-pixel hash noise in a shape field's
   // height) is in both frames of the finish-only grain, so it cancels and the grain half passes, though the whole
@@ -84,5 +91,5 @@ describe("grain measures the finish, not the material", () => {
     console.log(`core-fieldnoise\n${r.line}\nwhole-frame high-pass std (light) ${whole.toFixed(5)}`);
     expect(r.status).toBe("pass");
     expect(whole).toBeGreaterThan(threshold("grain.ceiling", null));
-  }, 120_000);
+  });
 });

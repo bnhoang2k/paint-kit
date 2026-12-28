@@ -44,9 +44,9 @@ wave 2: it needs a field roughness channel the kit lacks, and printing ink for i
 
 ## Detail scale
 
-`tile.detailScaleMm` 1 = the sand grain's period (size kind: a period, the grain fills its cell) (1500 cells on 1.5 m). The detail check opens the page with one period across 4 px:
-0.25 mm per px, a 6000 px sheet, and reads the centre 640 x 640 lit (REFERENCE.md, "detail"). Readings seed 1: light 0.0393 / 0.9455 / 1.0217
-(rise 25.02), dark 0.1158 / 0.9500 / 1.0254 (rise 7.86). The share saturates at detail 0.5: at this scale the grain is most of the fine energy.
+`tile.detailScaleMm` 1 = the sand grain's period (size kind: a period, the grain fills its cell) (1500 cells on 1.5 m). The detail check reads the page with one period across 4 px:
+0.25 mm per px, a 6000 px sheet, of which it draws and reads the centre 640 x 640 lit (REFERENCE.md, "detail"). Readings seed 1: light 0.0484 / 0.9758 / 1.0352
+(rise 20.40), dark 0.1473 / 0.9766 / 1.0369 (rise 6.04). The share saturates at detail 0.5: at this scale the grain is most of the fine energy.
 
 ## Honest readings against the floors (seed 1 unless named)
 

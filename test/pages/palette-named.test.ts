@@ -32,12 +32,12 @@ describe("the palette check on named tokens", () => {
   it("passes test/pages/artist-sky.html: the sky follows the named tokens", async () => {
     const res = await palette("test/pages/artist-sky.html");
     expect(res.status, res.line).toBe("pass");
-  }, 120_000);
+  });
 
   it("fails S3 on palette-named-stale: the sky keeps its first colours", async () => {
     const res = await palette("test/faults/palette-named-stale/index.html");
     expect(res.status, res.line).toBe("fail");
     expect(res.line).toMatch(/the frame ignores the page's tokens/);
     expect(res.measured["movedShare"]).toBeLessThan(0.493);
-  }, 120_000);
+  });
 });

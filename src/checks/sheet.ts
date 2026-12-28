@@ -2,7 +2,7 @@
 // positions. Each cell is labelled in the image. Cells are screenshots; a small 2D canvas in a blank page composes them.
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { pickViews, resolveTarget, servedRootFor, viewTarget } from "./gate.ts";
+import { pickViews, resolveTarget, servedRootFor, viewTarget } from "./target.ts";
 import { hasHook, scaledView, viewOf } from "./frames.ts";
 import { openPage } from "./harness.ts";
 import { serveRoot } from "./serve.ts";
@@ -36,7 +36,7 @@ export async function makeSheet(targetArg: string, out: string, opts: SheetOpts 
     const cells: { label: string; png: string }[] = [];
     for (const seed of SHEET_SEEDS) {
       for (const dark of [false, true]) {
-        const h = await openPage(target.url, { width: CELL.w, height: CELL.h, dpr: 1, seed, t, dark });
+        const h = await openPage(target.url, { width: CELL.w, height: CELL.h, dpr: 1, seed, t, dark, paints: true });
         try {
           if (!(await hasHook(h))) throw new Error("the page has no window.__paint hook, so detail and light cannot be set");
           // Light 0 must declare test positions for moveLight; a page whose light does not gets one cell per detail.
@@ -59,7 +59,7 @@ export async function makeSheet(targetArg: string, out: string, opts: SheetOpts 
     const rows = Math.ceil(cells.length / cols);
     const width = cols * CELL.w;
     const height = rows * (CELL.h + CELL.label);
-    const page = await openPage("about:blank", { dpr: 1, width: 400, height: 300 });
+    const page = await openPage("about:blank", { dpr: 1, width: 400, height: 300, paints: false });
     try {
       const dataUrl = await page.hook<string>(`(async () => {
         const cells = ${JSON.stringify(cells)};

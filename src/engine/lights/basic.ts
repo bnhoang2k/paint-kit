@@ -3,6 +3,7 @@
 import { kelvinToLinear, linearToOklch, oklchToLinear, tintToward, type Ramp, type Vec3 } from "../palette.ts";
 import { GOBO_PATTERNS, GOBO_WINDOW, goboOffset } from "../glsl/gobo.ts";
 import type { Light, Uniforms } from "../types.ts";
+import { scale } from "../vec.ts";
 
 export const D65 = 6504;
 /** The tint a key's colour takes toward the palette's ground by default (`KeyOptions.tint`); the studio's kelvin panels use it too. */
@@ -16,7 +17,6 @@ export function paletteLight(kelvin: number, tint: number, ramp: Ramp): Vec3 {
   return tintToward(c, oklchToLinear(L, C, h), tint);
 }
 
-const scale = (c: Vec3, k: number): number[] => c.map((v) => v * k);
 /** A light's `specular` prop as its uniform: 0..1, default 1. */
 export const specularOf = (v: number | undefined): number => Math.min(1, Math.max(0, v ?? 1));
 
@@ -253,6 +253,8 @@ export type DirectionalExtra = {
   laws: Light["laws"];
   with: (p: Record<string, unknown>) => Light;
   uniforms: Uniforms;
+  /** GLSL before every function of the light: its own uniforms' declarations that a `head` reads. */
+  decls: string;
   head: string;
   gate: string;
   tail: string;
@@ -263,6 +265,7 @@ export type DirectionalExtra = {
 
 /** The key's light, or the sun's when `extra` says so: one GLSL path, so the key's own source does not change. */
 export function directional(opts: KeyOptions, declared: KeyOptions, extra: DirectionalExtra | null): Light {
+  if (Math.hypot(...opts.dir) === 0) throw new RangeError(`paint-kit: lights.${extra?.id ?? "key"}'s dir must point somewhere, got [0, 0, 0]`);
   const kelvin = opts.kelvin ?? D65;
   const tint = opts.tint ?? KEY_DEFAULT_TINT;
   const front = (["shadow", "bounce", "gobo"] as const).filter((k) => opts[k]);
@@ -306,7 +309,7 @@ uniform vec3 u_$_dir;
 uniform vec3 u_$_specDir;
 uniform vec3 u_$_colour;
 uniform float u_$_specular;
-` + (gobo ? KEY_GOBO : "") + /* glsl */ `LightSum light_$(Surf s, MatOut m) {
+` + (extra?.decls ?? "") + (gobo ? KEY_GOBO : "") + /* glsl */ `LightSum light_$(Surf s, MatOut m) {
 ` + head + /* glsl */ `  vec3 l = normalize(u_$_dir);
 ` + lambert(behind, "l.z", (z) => `  float ref = max((${z} + m.wrap) / (1.0 + m.wrap), 0.2);\n`) + /* glsl */ `  LightSum r;
   r.diffuse = u_$_colour * (lit / ref);

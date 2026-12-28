@@ -45,7 +45,7 @@ describe("export pass", () => {
       // The picture holds a colour, not a blank.
       expect(Math.max(...channel(a.albedo, 0))).toBeGreaterThan(0.05);
     });
-  }, 120_000);
+  });
 
   it("normal is up on flat ground", async () => {
     await withPage("?flat=1", async (h) => {
@@ -53,7 +53,7 @@ describe("export pass", () => {
       const z = channel(m.normal, 2);
       expect(z.reduce((s, v) => s + v, 0) / z.length).toBeGreaterThan(0.999);
     });
-  }, 120_000);
+  });
 
   it("normal ignores tilt", async () => {
     await withPage("", async (h) => {
@@ -64,7 +64,7 @@ describe("export pass", () => {
       expect(Math.max(...x) - Math.min(...x)).toBeGreaterThan(0.01);
       expect(worstGap(flat.normal, tilted.normal)).toBeLessThan(1e-6);
     });
-  }, 120_000);
+  });
 
   it("rough matches the material", async () => {
     await withPage("", async (h) => {
@@ -72,7 +72,7 @@ describe("export pass", () => {
       // matte is fully rough (matBase: rough 1), in every colour channel.
       for (const c of [0, 1, 2]) expect(worstGap(channel(m.rough, c), channel(m.rough, c).map(() => 1))).toBeLessThan(1e-6);
     });
-  }, 120_000);
+  });
 
   it("foil slot throws", async () => {
     await withPage("?slot=foil", async (h) => {
@@ -81,14 +81,14 @@ describe("export pass", () => {
       expect(msg).toContain("foil");
       expect(msg).toBe(EXPORT_UNSUPPORTED(1, "foil"));
     });
-  }, 120_000);
+  });
 
   it("untiled field throws", async () => {
     await withPage("?tiles=0", async (h) => {
       const msg = await h.hook<string>(`(() => { try { window.__paint.exportMaps(${SIZE}); return ""; } catch (e) { return e.message; } })()`);
       expect(msg).toBe(EXPORT_NOT_TILED("shape"));
     });
-  }, 120_000);
+  });
 
   it("normal tiles without a seam", async () => {
     await withPage("?smooth=1", async (h) => {
@@ -108,7 +108,7 @@ describe("export pass", () => {
         expect(mean((i) => Math.abs(get(N - 1, i) - get(N - 2, i)))).toBeLessThan(limit);
       }
     });
-  }, 120_000);
+  });
 
   it("export draws a width x height set when asked for one, and refuses one that repeats", async () => {
     await withPage("?ramp=1", async (h) => {
@@ -119,7 +119,7 @@ describe("export pass", () => {
       const msg = await h.hook<string>(`(() => { try { window.__paint.exportMaps(64, 96); return ""; } catch (e) { return e.message; } })()`);
       expect(msg).toBe(EXPORT_NOT_SQUARE(64, 96));
     });
-  }, 120_000);
+  });
 
   it("export resolves at its own size", async () => {
     // The view is 200 px; a 512 export drawn from its sheet would repeat each texel over 2.56 px, so most neighbours would be equal.
@@ -142,7 +142,7 @@ describe("export pass", () => {
     } finally {
       await h.close();
     }
-  }, 120_000);
+  });
 
   it("normal leans away from a rising slope, +X right and +Y up", async () => {
     await withPage("?ramp=1", async (h) => {
@@ -156,7 +156,7 @@ describe("export pass", () => {
       expect(mid(1)).toBeCloseTo(0.05 / len, 2);
       expect(mid(2)).toBeCloseTo(1 / len, 2);
     });
-  }, 120_000);
+  });
 
   // The reduced model (PK_REDUCED, the reset in src/engine/shade.ts) zeroes the wrap in both of its variants. displayVariant (shade.ts) picks
   // "reduced" on a page painted with exportRepeat false and "reduced-tiled" on a repeating page (the default); since the tiled paper fibre
@@ -186,5 +186,5 @@ describe("export pass", () => {
       // The wrap is on in the full model, so the reduced picture differs; it equals the paper whose wrap is 0 by hand, in the same variant.
       expect(worst(on, off)).toBeGreaterThan(1);
       expect(worst(on, hand)).toBeLessThanOrEqual(1);
-    }, 120_000);
+    });
 });

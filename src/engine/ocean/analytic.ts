@@ -6,10 +6,36 @@
 //
 // 64 waves, log-spaced from 60 m to 3 cm (builder: the experiment's sea, kept by the owner by eye), steepness 0.035 (0.042
 // under 1 m), the heading spread about the wind mix(0.45, 1.6, u) (u 0 the longest, 1 the shortest), deep-water dispersion.
-import { GRAVITY, type Wind } from "./spectrum.ts";
+// That is the sea at 10 m/s. Another wind takes the same ladder of waves further or less far and makes the fine ones steeper
+// or flatter (`seaState`), so a wave keeps its length, heading and phase whatever the wind.
+import { GRAVITY, slopeVariance, type Wind } from "./spectrum.ts";
 
-/** How many waves, and the wavelength range in metres (longest first). */
-export const ANALYTIC = { count: 64, longest: 60, shortest: 0.03 } as const;
+/** The sea at `wind` m/s: how many waves, their lengths in metres (longest first), and their steepness over and under `fine` metres. */
+export const ANALYTIC = { count: 64, longest: 60, shortest: 0.03, steep: 0.035, steepFine: 0.042, fine: 1, wind: 10 } as const;
+
+/** What a wind does to the ladder: `first` its longest wave's place in the list (0 at 10 m/s, under 0 in more wind), `coarse` and `fine` the factors on the steepness of the waves over and under 1 m. */
+export type SeaState = { first: number; coarse: number; fine: number };
+
+/**
+ * The sea a wind raises, from three measured rules, each set so that 10 m/s is the ladder as it stands (`first` 0, both factors 1, exactly):
+ * - The longest wave grows with the square of the wind, 60 m x (U / 10)^2 to the nearest wave of the list, as a fully grown sea's peak
+ *   wave does, 2 pi g / (0.877 g / U)^2 (W. Pierson and L. Moskowitz, J. Geophys. Res. 69 (1964)).
+ * - At one wavelength the energy of the waves over 1 m grows in step with the wind (O. Phillips, J. Fluid Mech. 156 (1985): the spectrum
+ *   goes with the wind's friction speed, as Toba had found), so their steepness goes with its square root.
+ * - The whole slope variance grows along Cox and Munk's line (`slopeVariance`). The waves under 1 m make up what the longer ones leave.
+ */
+export function seaState(speed: number): SeaState {
+  const { count, longest, shortest, steep, steepFine, fine, wind } = ANALYTIC;
+  const span = Math.log(longest / shortest);
+  // The first wave under 1 m, as a place in the list, and the slope variance at 10 m/s of the waves over and under 1 m when the list starts at i.
+  const at = (count * Math.log(longest / fine)) / span;
+  const long = (i: number) => 0.5 * steep * steep * Math.max(at - i, 0);
+  const short = (i: number) => 0.5 * steepFine * steepFine * (count - Math.max(at, i));
+  const first = Math.round((count * Math.log((wind / speed) ** 2)) / span) + 0; // + 0: never -0, which would print in the shader's text
+  const share = (long(0) + short(0)) / slopeVariance(wind);
+  const left = short(0) + share * (slopeVariance(speed) - slopeVariance(wind)) - ((speed / wind) * long(first) - long(0));
+  return { first, coarse: Math.sqrt(speed / wind), fine: Math.sqrt(left / short(first)) };
+}
 
 /** One wave: its length (m), unit heading, steepness (amplitude x wavenumber), phase (rad) and angular frequency (rad/s). */
 export type Wave = { lambda: number; dir: [number, number]; steep: number; phase: number; omega: number };
@@ -27,10 +53,12 @@ export function seaHash(p: number): number {
 /** The GLSL `uSeaSeed * a + fi * b` in float32: each float and each product rounded, as the GPU's. */
 const arg = (seed: number, a: number, i: number, b: number) => f(f(f(seed) * f(a)) + f(f(i) * f(b)));
 
-/** The wave list for a seed and a wind (the wind's heading is the waves' mean heading). */
+/** The wave list for a seed and a wind (the wind's heading is the waves' mean heading): the waves that are there, 64 at 10 m/s. */
 export function analyticWaves(seed: number, wind: Wind): Wave[] {
   const n = ANALYTIC.count;
-  return Array.from({ length: n }, (_, i) => {
+  const sea = seaState(wind.speed);
+  return Array.from({ length: n - sea.first }, (_, j) => {
+    const i = sea.first + j;
     const u = (i + 0.25 + 0.5 * seaHash(arg(seed, 1.71, i, 3.13))) / n;
     const lambda = ANALYTIC.longest * Math.pow(ANALYTIC.shortest / ANALYTIC.longest, u);
     const k = (2 * Math.PI) / lambda;
@@ -39,7 +67,7 @@ export function analyticWaves(seed: number, wind: Wind): Wave[] {
     return {
       lambda,
       dir: [Math.cos(a), Math.sin(a)] as [number, number],
-      steep: lambda > 1 ? 0.035 : 0.042,
+      steep: lambda > ANALYTIC.fine ? ANALYTIC.steep * sea.coarse : ANALYTIC.steepFine * sea.fine,
       phase: seaHash(arg(seed, 1.37, i, 11.3)) * 2 * Math.PI,
       omega: Math.sqrt(GRAVITY * k),
     };

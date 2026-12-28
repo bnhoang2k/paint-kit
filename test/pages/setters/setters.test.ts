@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type PageHandle, type Rgba } from "../../../src/checks/harness.ts";
 import { hideText } from "../../../src/checks/frames.ts";
-import { restore, setField, setMaterial, type LightInfo } from "../../../src/checks/relight.ts";
+import { restore, setField, setMaterial, type LightInfo } from "../../../src/checks/laws/ctx.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import type { PageParts } from "../../../src/engine/hook.ts";
 

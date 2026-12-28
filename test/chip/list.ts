@@ -14,7 +14,7 @@ export const CHIP_TESTS: Record<string, string[]> = {
     "the haze law bar 15 passes the haze law in light, every part read: seed 1",
   ],
   "test/pages/water.test.ts": [
-    "water page water passes relight (caustic)",
+    "water page water passes relight (caustic), read in both schemes",
   ],
   "test/pages/glass.test.ts": [
     "backlit glass glass page passes every check: lit mainly from behind, the glow moves with the light, the ground stays unlit (relight)",

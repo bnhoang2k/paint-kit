@@ -16,7 +16,6 @@
 // GRATING_SPREAD, so the band spreads d x GRATING_SPREAD / m in wavelength. It is summed at GRATING_TAPS points
 // through `pk_spectrum` (unit power, so a narrow band is a spectral line), pulled toward the page's ramp
 // (`pk_bandPull`), and the visible orders add.
-import { spectrumWhite } from "./spectrum.ts";
 
 /**
  * The spread of X.(l + v) one order shows: about 3 degrees (0.05 in direction cosine), the size of a room light
@@ -28,7 +27,7 @@ export const GRATING_SPREAD = 0.05;
 /** Points summed across one order's band, at -2 to +2 spreads (Gaussian weights): builder, smooth at 5 nm steps. */
 export const GRATING_TAPS = 9;
 /**
- * The planted fault iridescence-place-hue's wavelength ramp, nm per canvas width (paint.ts TEST_FAULTS). Reason
+ * The planted fault iridescence-place-hue's wavelength ramp, nm per canvas width (faults.ts TEST_FAULTS). Reason
  * (Task 14 round 4 ruling): 20 nm between the two half-centres of one (b) group, the same "visible shift" unit the
  * law's (e) uses (U_SPAN 0.02 in u, 20 nm of first order at 1.0 um). On test/pages/foil.html (960 x 600, short side
  * 600 px) one (b) group is one groove region's flat top, half the panel: 0.42 x 600 = 252 px wide, so its
@@ -39,11 +38,8 @@ export const PLACE_HUE_SLOPE = 20 / (126 / 960);
 /** The most orders a foil sums: Stam's GPU Gems chapter 8 sums 1 to 7 (bars/10-foil-card/study.md). */
 export const GRATING_MAX_ORDERS = 7;
 
-/** The white balance a band is multiplied by: `spectrumWhite`, shared with the thin film. */
-export const gratingWhite = spectrumWhite;
-
 /**
- * GLSL ES 3.0 chunk, after `GLSL_SPECTRUM` and `GLSL_SURF` (it reads MatOut): `vec3 gratingSpec(MatOut m, vec3 n,
+ * GLSL ES 3.0 chunk, after `GLSL_SPECTRUM` and `glslSurf` (it reads MatOut): `vec3 gratingSpec(MatOut m, vec3 n,
  * vec3 l, vec3 view, float lightSpec)`, the grating's highlight from a light at unit direction `l`, before the light's
  * colour and level. MatOut's `tdir` is the groove direction, `rough` the lobe's width, `spec` its strength and
  * `grating` (x spacing in nm, y orders, z pull amount, w pull target: 0 nearest, 1 ground). The shade pass stitches
@@ -66,11 +62,11 @@ vec3 pk_gratingBand(float centre, float sigma) {
   return c / wsum * PK_SPECTRUM_WHITE;
 }
 #ifdef PK_FAULT_IRIDESCENCE_POINTER_X
-// The planted fault iridescence-pointer-x (paint.ts TEST_FAULTS): the engine pointer, in canvas fractions.
+// The planted fault iridescence-pointer-x (faults.ts TEST_FAULTS): the engine pointer, in canvas fractions.
 uniform vec2 uFaultPointer;
 #endif
 #ifdef PK_FAULT_IRIDESCENCE_PLACE_HUE
-// The planted fault iridescence-place-hue (paint.ts TEST_FAULTS): nm of wavelength offset per canvas width.
+// The planted fault iridescence-place-hue (faults.ts TEST_FAULTS): nm of wavelength offset per canvas width.
 const float PK_PLACE_HUE_SLOPE = ${PLACE_HUE_SLOPE.toFixed(4)};
 #endif
 vec3 gratingSpec(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {

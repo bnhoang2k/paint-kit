@@ -47,6 +47,8 @@
 // the sky light's new colour (along the sky colour's own change) by more than `relight.fillMove`; a fill that adds no
 // light there fails (c). (c) is partial when the zenith or the horizon is not on a token's stop, both sit on one token, or the
 // swap leaves the ramp as it was (two accents swapped: the ramp sorts accents by lightness, `accentStops`).
+import { luminance } from "../../engine/colour.ts";
+import { overKnee, yOf } from "./pixels.ts";
 import { isBare, readSheet, texelOf } from "./surface.ts";
 import { accentStops, buildRamp, linearToOklab, type Vec3 } from "../../engine/palette.ts";
 import { skyColours, skyGather } from "../../engine/lights/sky.ts";
@@ -56,7 +58,7 @@ import { round } from "../frames.ts";
 import type { Rgba } from "../harness.ts";
 import { srgbToOklab } from "../image.ts";
 import type { CheckOpts, Scheme, Target } from "../types.ts";
-import { lawVerdict, firstOf, inlineTokens, json, LIN8, MIN_SET_PX, type Ab, putTokensBack, restore, SHOULDER_KNEE, surroundLight, tokenColours, unsetLine, type Ctx, type LawResult, lawSchemeReading, type LawPart } from "./ctx.ts";
+import { lawVerdict, firstOf, inlineTokens, json, LIN8, lightBack, MIN_SET_PX, type Ab, putTokensBack, restore, surroundLight, tokenColours, unsetLine, type Ctx, type LawResult, lawSchemeReading, type LawPart } from "./ctx.ts";
 
 /** A colour as OKLab (a / L, b / L): see the header (the shared type, ctx.ts). */
 export type { Ab } from "./ctx.ts";
@@ -150,7 +152,7 @@ export function fillVerdict(r: FillReading, lim: FillLimits): LawResult {
     const t = `the sky's colour as the shadow shows it (its own light over the key's unmasked light there, times the key's colour) reads ${ab(r.fillLow!)}; with the sky's zenith and horizon tokens swapped the sky light reads ${ab(r.swap.ref)} and the shadow shows ${ab(r.swap.fill!)}: it moves ${round(n.move!)} toward the sky's new colour`;
     parts.push(n.move! > lim.move ? { tag: "c", status: "pass", text: `${t}, over ${lim.move}` } : { tag: "c", status: "fail", text: `the shadow's colour does not follow the sky's tokens: ${t}, not over ${lim.move}` });
   }
-  return lawVerdict("fill", parts, fillMeasured(r), { a: ["fillShift"], b: ["fillGone"], c: ["fillMove"] });
+  return lawVerdict("fill", parts, fillMeasured(r), { a: ["fillShift"], b: ["fillGone"], c: ["fillMove"] }, r);
 }
 
 /** A linear colour as OKLab (a / L, b / L). */
@@ -173,7 +175,6 @@ function setColour(f: Rgba, set: Int32Array): { ab: Ab | null; b: number } {
   return { ab: L > 1e-9 ? [a / L, b / L] : null, b: set.length ? b / set.length : 0 };
 }
 
-const toLinear = (v: number) => LIN8[v]!;
 
 /**
  * The sky's colour as a set of pixels shows it, with the pixels' own colour divided out (the header, (c)): per channel,
@@ -188,13 +189,13 @@ export function skyThrough(on: Rgba, dark: Rgba, bare: Rgba, off: Rgba, set: Int
   const sky: Vec3 = [0, 0, 0];
   const key: Vec3 = [0, 0, 0];
   for (const p of set) {
-    if (![0, 1, 2].every((k) => toLinear(bare.data[p * 4 + k]!) < SHOULDER_KNEE)) continue;
+    if (overKnee(bare, p)) continue;
     for (let k = 0; k < 3; k++) {
-      sky[k] = sky[k]! + toLinear(on.data[p * 4 + k]!) - toLinear(dark.data[p * 4 + k]!);
-      key[k] = key[k]! + toLinear(bare.data[p * 4 + k]!) - toLinear(off.data[p * 4 + k]!);
+      sky[k] = sky[k]! + LIN8[on.data[p * 4 + k]!]! - LIN8[dark.data[p * 4 + k]!]!;
+      key[k] = key[k]! + LIN8[bare.data[p * 4 + k]!]! - LIN8[off.data[p * 4 + k]!]!;
     }
   }
-  if (!(0.2126 * sky[0] + 0.7152 * sky[1] + 0.0722 * sky[2] > 0) || !key.every((v) => v > 0)) return null;
+  if (!(luminance(sky) > 0) || !key.every((v) => v > 0)) return null;
   const [L, a, b] = linearToOklab([0, 1, 2].map((k) => Math.max(0, (sky[k]! / key[k]!) * keyColour[k]!)) as Vec3);
   return L > 1e-9 ? [a / L, b / L] : null;
 }
@@ -207,7 +208,6 @@ function maskTerms(props: Record<string, unknown>): ("shadow" | "gobo")[] {
 /** The index of the first light that is on and masks its own light: a cast `shadow`, a `gobo`, or both. */
 const shadeLight = (c: Pick<Ctx, "lights">) => c.lights.findIndex((l) => lightOn(l) && maskTerms(l.props).length > 0);
 
-const yOf = (f: Rgba, p: number) => 0.2126 * toLinear(f.data[p * 4]!) + 0.7152 * toLinear(f.data[p * 4 + 1]!) + 0.0722 * toLinear(f.data[p * 4 + 2]!);
 const sumOf = (f: Rgba, p: number) => f.data[p * 4]! + f.data[p * 4 + 1]! + f.data[p * 4 + 2]!;
 
 /**
@@ -256,20 +256,20 @@ export async function readFill(c: Ctx): Promise<FillReading> {
     const on = await c.h.shot();
     await c.h.hook(`__paint.setLight(${key}, { level: 0 })`);
     const off = await c.h.shot();
-    await c.h.hook(`__paint.setLight(${key}, null)`);
+    await lightBack(c, key);
     // One frame per masking term with that term off (the union below), and the key's light with every term off: the
     // light the key would give each pixel unmasked, which (c) divides by.
     const unmasked: Rgba[] = [];
     for (const term of masks) {
       await c.h.hook(`__paint.setLight(${key}, ${json({ [term]: null })})`);
       unmasked.push(await c.h.shot());
-      await c.h.hook(`__paint.setLight(${key}, null)`);
+      await lightBack(c, key);
     }
     const bareProps = json(Object.fromEntries(masks.map((t) => [t, null])));
     const bareShot = async (): Promise<Rgba> => {
       await c.h.hook(`__paint.setLight(${key}, ${bareProps})`);
       const f = await c.h.shot();
-      await c.h.hook(`__paint.setLight(${key}, null)`);
+      await lightBack(c, key);
       return f;
     };
     const bare = masks.length === 1 ? unmasked[0]! : await bareShot();
@@ -339,7 +339,7 @@ export async function readFill(c: Ctx): Promise<FillReading> {
         const bareS = await bareShot();
         await c.h.hook(`__paint.setLight(${key}, { level: 0 })`);
         const offS = await c.h.shot();
-        await c.h.hook(`__paint.setLight(${key}, null)`);
+        await lightBack(c, key);
         swap = { fill: skyThrough(onS, darkS, bareS, offS, low, keyColour(cols)), ref: after };
       }
     }

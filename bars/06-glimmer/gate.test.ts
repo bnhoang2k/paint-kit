@@ -4,7 +4,9 @@ import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { CHECKS, gate } from "../../src/checks/gate.ts";
 import { closeBrowsers, openPage, type Rgba } from "../../src/checks/harness.ts";
+import { lumAt } from "../../src/engine/colour.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
+import { seedsToRun } from "../../test/pages/seeds.ts";
 
 afterAll(async () => {
   await closeBrowsers();
@@ -28,7 +30,7 @@ const meanDiff = (a: Rgba, b: Rgba, box = { x0: 0, y0: 0, x1: a.w, y1: a.h }) =>
   return s / n;
 };
 const CLUSTER = { x0: 300, y0: 100, x1: 660, y1: 460 };
-const luma = (f: Rgba, i: number) => 0.2126 * f.data[i]! + 0.7152 * f.data[i + 1]! + 0.0722 * f.data[i + 2]!;
+const luma = (f: Rgba, i: number) => lumAt(f.data, i);
 
 /**
  * Where the light behind sits: the centroid, in px, of the luma the lights behind add over `base` (the same frame
@@ -90,7 +92,7 @@ describe("06-glimmer", () => {
     ["detail", (n) => n === "detail"],
     ["the other checks", (n) => n !== "relight" && n !== "detail"],
   ];
-  for (const seed of [1, 2, 3])
+  for (const seed of seedsToRun())
     for (const [label, pick] of GROUPS)
       it(`06-glimmer ${label} pass at seed ${seed}`, async () => {
         const r = await gate(path.resolve(import.meta.dirname), { seeds: [seed] }, CHECKS.filter((c) => pick(c.name)));

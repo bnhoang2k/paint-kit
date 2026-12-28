@@ -16,7 +16,7 @@
 // so there is nothing to fade. main() applies the haze as the last step before the finish (shade.ts DISPLAY_HAZE and
 // LINEAR_HAZE): after the coverage mix, the light added after it (pkEmit) and the halftone screen, so the bare ground
 // and a surface's emitted light are hazed with the surface. Only where the ray meets the plane: a sky pixel's distance
-// is infinite, and keep 0 there would flatten the whole dome to its horizon colour. Needs uUp (shade.ts GLSL_SURF); the faults read uGround (palette.ts), pkFrag(),
+// is infinite, and keep 0 there would flatten the whole dome to its horizon colour. Needs uUp (shade.ts glslSurf); the faults read uGround (palette.ts), pkFrag(),
 // uView and PK_RAY_EPS (glsl/camera.ts).
 import type { Vec3 } from "../palette.ts";
 import type { AirOptions } from "../types.ts";

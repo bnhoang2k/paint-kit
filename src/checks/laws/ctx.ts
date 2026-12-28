@@ -1,12 +1,13 @@
 // The seam every relight law stands on: the context a law reads a page through, its result, and the helpers that move
-// lights, switch terms off and put the page back. src/checks/relight.ts (the laws written there) and each law in its own
-// file under src/checks/laws/ import it, so a law file never imports relight.ts and the two never form an import cycle.
-// relight.ts re-exports every name here, so older importers keep working.
+// lights, switch terms off and put the page back. Each law's file imports it and never relight.ts, which imports every law,
+// so the two never form an import cycle.
 import { parseCssColor, type Vec3 } from "../../engine/palette.ts";
 import { panelPixel, type StudioPanel } from "../../engine/lights/studio.ts";
 import { lightOn, type Law } from "../../engine/types.ts";
+import { worst } from "../combine.ts";
 import { hideText, open } from "../frames.ts";
 import type { PageHandle } from "../harness.ts";
+import { onlyMeasured } from "../measured.ts";
 import { threshold, type ThresholdName } from "../threshold.ts";
 import type { CheckOpts, CheckStatus, Scheme, Target } from "../types.ts";
 import type { LawCamera } from "./view.ts";
@@ -33,16 +34,21 @@ export type LawPart = { tag: string; status: LawStatus; text: string; limits?: r
 /** One law's verdict. `parts`: its named parts, for a law that has more than one test; a law with none, or one that could not read the page, leaves it out. */
 export type LawResult = { status: LawStatus; line: string; measured: Record<string, number>; parts?: LawPart[] };
 
-const WORD: Record<LawStatus, string> = { pass: "pass", fail: "FAIL", partial: "PARTIAL", skip: "skip" };
+/** A status as a verdict line says it. */
+export const WORD: Record<LawStatus, string> = { pass: "pass", fail: "FAIL", partial: "PARTIAL", skip: "skip" };
 /**
  * A law's verdict from its parts: a fail outranks a partial, which outranks a pass. The line names each part, with its
- * word when it is not a pass. `limits` names the thresholds each tag is judged by. `note` goes before the parts;
- * `atBest: "partial"` holds back a pass the reading cannot support.
+ * word when it is not a pass. `limits` names the thresholds each tag is judged by. `reading` is what the parts were judged
+ * on: a pass it does not carry is partial (measured.ts `onlyMeasured`; `answers` names the paths where 0, NaN or an empty
+ * list is an answer), and so is a verdict with every part skipped. `note` goes before the parts; `atBest: "partial"`
+ * holds back a pass the reading cannot support.
  */
-export function lawVerdict(law: Law, parts: LawPart[], measured: Record<string, number>, limits: Record<string, readonly string[]>, o: { note?: string; atBest?: "partial" | undefined } = {}): LawResult {
-  const status = parts.some((p) => p.status === "fail") ? "fail" : o.atBest === "partial" || parts.some((p) => p.status === "partial") ? "partial" : "pass";
+export function lawVerdict(law: Law, parts: LawPart[], measured: Record<string, number>, limits: Record<string, readonly string[]>, reading: object, o: { note?: string; atBest?: "partial" | undefined; answers?: RegExp } = {}): LawResult {
+  const judged = worst<LawStatus>([...(o.atBest ? [o.atBest] : []), ...parts.map((p) => p.status)]);
+  const status = judged === "skip" ? "partial" : judged;
   const line = `${law} ${WORD[status]} (${o.note ?? ""}${parts.map((p) => `(${p.tag}) ${p.status === "pass" || p.status === "skip" ? "" : `${WORD[p.status]}: `}${p.text}`).join("; ")})`;
-  return { status, line, measured, parts: parts.map((p) => ({ ...p, limits: (limits[p.tag] ?? []).map((n) => `relight.${n}`) })) };
+  const r: LawResult = { status, line, measured, parts: parts.map((p) => ({ ...p, limits: (limits[p.tag] ?? []).map((n) => `relight.${n}`) })) };
+  return onlyMeasured(law, r, reading, o.answers);
 }
 /** One material as the laws read it. */
 export type LawMaterial = { id: string; laws: Law[]; grating?: true; film?: { range: [number, number]; ior: number; base: "metal" | "dielectric" }; transmit?: true };
@@ -53,8 +59,10 @@ export type LawMaterial = { id: string; laws: Law[]; grating?: true; film?: { ra
  * restore() puts them back. `camera`: the page's camera once a law has read it (view.ts `lawCamera`). `off`: the light
  * terms the law reads without (`LAW_TERMS`), which restore() keeps off. `t`: the time the page was
  * opened at, when a reading sets it (`lawSchemeReading`); a law that reads the page's time off it takes `c.t ?? RELIGHT_T`.
+ * `turn`: the light the law reads now, when it is read for each light of a kind (`eachLight`), and `levels`: the level each
+ * light of the kind is read at then, by index, which restore() keeps.
  */
-export type Ctx = { h: PageHandle; target: Target; lights: LightInfo[]; th: (n: ThresholdName) => number; mats?: LawMaterial[]; partsChanged?: boolean; camera?: LawCamera; off?: readonly LightTerm[]; t?: number; done?: Partial<Record<Law, LawResult>> };
+export type Ctx = { h: PageHandle; target: Target; lights: LightInfo[]; th: (n: ThresholdName) => number; mats?: LawMaterial[]; partsChanged?: boolean; camera?: LawCamera; off?: readonly LightTerm[]; t?: number; done?: Partial<Record<Law, LawResult>>; turn?: number; levels?: ReadonlyMap<number, number> };
 
 /** A value as the source text a hook call takes. */
 export const json = (v: unknown) => JSON.stringify(v);
@@ -66,16 +74,10 @@ export type Ab = [number, number];
 export const SHOULDER_KNEE = 0.8;
 /** The same knee as an 8-bit sRGB code: 0.8 encodes to 0.906, code 231 (231 itself decodes to 0.799, just under it). */
 export const KNEE_8BIT = 231;
-/** An 8-bit sRGB code value (0..255) as linear light. */
-export const srgb8ToLinear = (v: number): number => {
-  const c = v / 255;
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-};
-/** `srgb8ToLinear` of every code value, by code. */
-export const LIN8 = Float64Array.from({ length: 256 }, (_, v) => srgb8ToLinear(v));
+export { LIN8, srgb8ToLinear } from "../image.ts";
 
-/** What `restore` needs: the page, its lights as declared (for an engine copy from before `setLight(i, null)`), and whether a law changed a material or a field. */
-export type RestoreCtx = Pick<Ctx, "h" | "partsChanged" | "off"> & { lights?: LightInfo[] };
+/** What `restore` needs: the page, its lights as declared (for an engine copy from before `setLight(i, null)`), what a law reads without, and whether a law changed a material or a field. */
+export type RestoreCtx = Pick<Ctx, "h" | "partsChanged" | "off" | "levels"> & { lights?: LightInfo[] };
 
 /**
  * Every law but the halo reads a light's surface light with the halo off (Task 27 driver ruling): each light in the air
@@ -132,16 +134,22 @@ export const LAW_TERMS: Record<Law, Record<LightTerm, boolean>> = {
 /** The terms `law` reads without. */
 export const termsOff = (law: Law): LightTerm[] => (Object.keys(LAW_TERMS[law]) as LightTerm[]).filter((t) => !LAW_TERMS[law][t]);
 
-/** The props that switch light `l`'s own terms off, null when it carries none of them. */
-const offProps = (l: LightInfo | undefined, off: readonly LightTerm[] = []): Record<string, null> | null => {
-  const props = { ...(l?.inAir && off.includes("halo") ? { scatter: null } : {}), ...(l?.props["gobo"] && off.includes("gobo") ? { gobo: null } : {}) };
+/** The props that keep light `j` as the law reads it: its own terms in `c.off` off, and its level while the lights of its kind take turns (`c.levels`). Null when that is as declared. */
+const offProps = (c: RestoreCtx, j: number): Record<string, null | number> | null => {
+  const l = c.lights?.[j];
+  const off = c.off ?? [];
+  const props = {
+    ...(l?.inAir && off.includes("halo") ? { scatter: null } : {}),
+    ...(l?.props["gobo"] && off.includes("gobo") ? { gobo: null } : {}),
+    ...(c.levels?.has(j) ? { level: c.levels.get(j)! } : {}),
+  };
   return Object.keys(props).length ? props : null;
 };
 
-/** Switches the terms in `c.off` off: on each light that carries one, and the page's air at density 0 (none on a page with no air). */
+/** Switches off what the law reads without: the terms in `c.off` on each light that carries one; and sets the levels of the lights that take turns. */
 async function applyTerms(c: RestoreCtx): Promise<void> {
-  for (const [j, l] of (c.lights ?? []).entries()) {
-    const props = offProps(l, c.off);
+  for (const j of (c.lights ?? []).keys()) {
+    const props = offProps(c, j);
     if (props) await c.h.hook(`__paint.setLight(${j}, ${json(props)})`);
   }
 }
@@ -185,7 +193,7 @@ export async function lawSchemeReading<R>(law: Law, target: Target, opts: CheckO
 /** Puts light `j` back as declared (`setLight(j, null)`), with the terms the law reads without kept off. */
 export const lightBack = async (c: RestoreCtx, j: number) => {
   await c.h.hook(`__paint.setLight(${j}, null)`);
-  const props = offProps(c.lights?.[j], c.off);
+  const props = offProps(c, j);
   if (props) await c.h.hook(`__paint.setLight(${j}, ${json(props)})`);
 };
 /**
@@ -213,16 +221,68 @@ export const setField = async (c: RestoreCtx, i: number, props: Record<string, u
   c.partsChanged = true;
   await c.h.hook(`__paint.setField(${i}, ${json(props)})`);
 };
-/** The first light with one of `ids` that is on. A light whose level as drawn now is exactly 0 declares nothing and is skipped; one with no `level` is never skipped. */
-export const firstOf = (c: Pick<Ctx, "lights">, ids: readonly string[]) => c.lights.findIndex((l) => ids.includes(l.id) && lightOn(l));
+/**
+ * The lights `test` picks that are on, by index. A light whose level as drawn now is exactly 0 declares nothing and is
+ * skipped; one with no `level` is never skipped.
+ */
+const lightsOn = (c: Pick<Ctx, "lights">, test: (l: LightInfo) => boolean): number[] => c.lights.flatMap((l, i) => (test(l) && lightOn(l) ? [i] : []));
+/** The first of them, or the one whose turn it is (`Ctx.turn`, which `eachLight` sets); -1 with none. */
+const lightNow = (c: Pick<Ctx, "lights" | "turn">, on: number[]): number => (c.turn !== undefined && on.includes(c.turn) ? c.turn : (on[0] ?? -1));
+/**
+ * The lights with one of `ids` that are on, on the front of the sheet, by index. A light behind it (`behind`) declares the
+ * transmit law alone and lights nothing on the front, so no other law may read it (`litBehind` picks those).
+ */
+export const allOf = (c: Pick<Ctx, "lights">, ids: readonly string[]) => lightsOn(c, (l) => ids.includes(l.id) && l.props["behind"] !== true);
+/** The first of them, or the one whose turn it is (`eachLight`). */
+export const firstOf = (c: Pick<Ctx, "lights" | "turn">, ids: readonly string[]) => lightNow(c, allOf(c, ids));
 /** The lights behind the sheet that are on, by index. A light behind at level 0 lights nothing, so no law judges it. */
 export const litBehind = (c: Pick<Ctx, "lights">): number[] => c.lights.flatMap((l, i) => (l.props["behind"] === true && lightOn(l) ? [i] : []));
 /** The index of the ember light, if it is on. */
 export const emberLight = (c: Pick<Ctx, "lights">) => c.lights.findIndex((l) => l.id === "ember" && lightOn(l));
-/** The index of the first light that declares tint and is on (a glow on the front, or an ember). */
-export const tintLight = (c: Pick<Ctx, "lights">) => c.lights.findIndex((l) => l.laws.includes("tint") && lightOn(l));
+/** The lights that declare tint and are on (a glow on the front, or an ember), by index. */
+export const tintLights = (c: Pick<Ctx, "lights">) => lightsOn(c, (l) => l.laws.includes("tint"));
+/** The first of them, or the one whose turn it is (`eachLight`). */
+export const tintLight = (c: Pick<Ctx, "lights" | "turn">) => lightNow(c, tintLights(c));
 /** The index of the first light that casts a shadow (has a `shadow` option) and is on. */
 export const shadowLight = (c: Pick<Ctx, "lights">) => c.lights.findIndex((l) => typeof l.props["shadow"] === "object" && l.props["shadow"] !== null && lightOn(l));
+
+/**
+ * A law that reads one light, read for every light of its kind that is on (`lights`), each in its turn: reading only the
+ * first would let an honest light in slot 0 hide a wrong one behind it. The worst verdict decides, and the line names
+ * each light. The first light keeps the law's own measured keys; a later one's carry its index (`falloff.exponent.2`).
+ * Each is read at the level of the brightest of them, with the others at 0: a law judges what a light does, not how bright
+ * the page has it, and a dim fill light at its own level is under what a frame resolves. One light, or none, is the law's own result unchanged.
+ */
+export async function eachLight(c: Ctx, lights: number[], law: (c: Ctx) => Promise<LawResult>): Promise<LawResult> {
+  const results: LawResult[] = [];
+  const declared = c.lights;
+  const levelOf = (i: number) => (typeof declared[i]!.props["level"] === "number" ? declared[i]!.props["level"] : 0);
+  const top = Math.max(...lights.map(levelOf));
+  try {
+    for (const i of lights) {
+      c.turn = i;
+      if (lights.length > 1) {
+        const level = levelOf(i) ? top : null;
+        c.levels = new Map(lights.flatMap((j) => (j !== i ? [[j, 0]] : level !== null ? [[j, level]] : [])));
+        c.lights = declared.map((l, j) => (j === i && level !== null ? { ...l, props: { ...l.props, level } } : l));
+        await restore(c);
+      }
+      results.push(await law(c));
+    }
+  } finally {
+    c.lights = declared;
+    delete c.turn;
+    delete c.levels;
+  }
+  if (!results.length) return law(c);
+  if (results.length === 1) return results[0]!;
+  return {
+    status: worst(results.map((r) => r.status)),
+    line: results.map((r, k) => `${c.lights[lights[k]!]!.id} ${lights[k]}: ${r.line}`).join("; "),
+    measured: Object.assign({}, ...results.map((r, k) => (k === 0 ? r.measured : Object.fromEntries(Object.entries(r.measured).map(([n, v]) => [`${n}.${lights[k]}`, v]))))),
+    ...(results.some((r) => r.parts) ? { parts: results.flatMap((r) => r.parts ?? []) } : {}),
+  };
+}
 /** The index of the first surround (`lights.sky`) that is on. */
 export const surroundLight = (c: Pick<Ctx, "lights">) => c.lights.findIndex((l) => l.surround === true && lightOn(l));
 
@@ -442,3 +502,15 @@ export function peakShift(a: Float32Array, b: Float32Array, w: number, h: number
   };
   return [bx + vertex(at(bx - 1, by), best, at(bx + 1, by)), by + vertex(at(bx, by - 1), best, at(bx, by + 1))];
 }
+
+/**
+ * The directional lights a key-reading law moves (Phase 4 Task 25): `lights.key`, and `lights.sun`, a key of its own kind
+ * (the same GLSL, props and test positions, lights/sun.ts). relief, highlight, iridescence and the film branch read the
+ * first of them that is on, in page order.
+ */
+export const KEY_KINDS: readonly string[] = ["key", "sun"];
+
+export const shot = (c: Ctx) => c.h.shot();
+
+/** The materials as the laws read them: `c.mats` (custom materials' implied laws added) or the page's own report. */
+export const materialsOf = async (c: Ctx): Promise<LawMaterial[]> => c.mats ?? (await c.h.hook<LawMaterial[]>("__paint.materials()"));

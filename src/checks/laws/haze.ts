@@ -191,7 +191,6 @@ export type HazeReading =
 /** The limits: `relight.hazeFit` (a line fit holds when its misfit is under it) and `relight.hazeMove` (b1). */
 export type HazeLimits = { fit: number; move: number };
 
-const WORD = { pass: "pass", fail: "FAIL", partial: "PARTIAL" } as const;
 const slots = (s: SlotFit[]) => s.filter((x) => x.fit);
 const worst = (s: SlotFit[], pick: (x: SlotFit) => number | undefined, max = true) => {
   const v = s.map(pick).filter((x): x is number => typeof x === "number" && Number.isFinite(x));
@@ -282,7 +281,7 @@ export function hazeVerdict(r: HazeReading, lim: HazeLimits): LawResult {
     const why = [off.length ? `the fit against distance does not hold for slot ${off.map((x) => x.slot).join(", ")} (not under ${lim.fit})` : "", screen.length ? `the fit against the screen row holds for slot ${screen.map((x) => x.slot).join(", ")} (under ${lim.fit})` : ""].filter(Boolean);
     parts.push(!why.length && !noFit(s).length && sh.length ? { tag: "c", status: "partial", text: `${shortText(sh)}: ${t}` } : why.length || noFit(s).length ? { tag: "c", status: "fail", text: `the haze does not move with the distance when the camera tips: ${t}; ${why.join("; ") || "a slot has no spread"}` } : { tag: "c", status: "pass", text: `${t}: distance under ${lim.fit}, row at or over it` });
   }
-  return lawVerdict("haze", parts, hazeMeasured(r), { a: ["hazeFit"], b: ["hazeMove", "hazeFit"], c: ["hazeFit"] });
+  return lawVerdict("haze", parts, hazeMeasured(r), { a: ["hazeFit"], b: ["hazeMove", "hazeFit"], c: ["hazeFit"] }, r);
 }
 
 type Grid = { slot: number[]; ink: number[]; coverage: number[]; w: number; h: number };
@@ -348,28 +347,6 @@ export function hazePixels(v: LawView, grid: Grid, full: number, unbounded = fal
       e.row.push(y);
     }
   return [...by].sort((a, b) => a[0] - b[0]).map(([slot, e]) => ({ slot, p: Int32Array.from(e.p), d: Float32Array.from(e.d), row: Float32Array.from(e.row) }));
-}
-
-/**
- * ln of each pixel's linear RGB distance to `to`, with the distances and rows of the pixels where it is above 0. `to` is
- * one colour (three numbers: the same haze light at every pixel) or one per pixel (`3 x s.p.length` numbers, in the slot's
- * pixel order: an artist sky's haze light differs by the pixel's view direction, `hazeLightFn`).
- */
-export function lnTo(data: ArrayLike<number>, s: SlotPixels, to: ArrayLike<number>): { d: number[]; row: number[]; ln: number[] } {
-  const d: number[] = [];
-  const row: number[] = [];
-  const ln: number[] = [];
-  const per = to.length > 3;
-  for (let i = 0; i < s.p.length; i++) {
-    const k = 4 * s.p[i]!;
-    const j = per ? 3 * i : 0;
-    const e = Math.hypot(data[k]! - to[j]!, data[k + 1]! - to[j + 1]!, data[k + 2]! - to[j + 2]!);
-    if (!(e > 0)) continue;
-    d.push(s.d[i]!);
-    row.push(s.row[i]!);
-    ln.push(Math.log(e));
-  }
-  return { d, row, ln };
 }
 
 /**
@@ -495,18 +472,8 @@ export function moveOfAir(raw: number, dist: ArrayLike<number>, air: AirOptions 
   return { share: raw / predicted, raw, predicted };
 }
 
-/**
- * The whole frame's linear RGBA (`__paint.linear`, rows top down), sent from the page as base64 bytes, as the harness's
- * `linearLuminance` sends its luminance and `PageHandle.linear` now sends its floats. (A plain number array was about
- * seven times slower for a frame: 45 s a scheme for this law's six frames in the first measured run.)
- */
-export async function linearRgba(c: Pick<Ctx, "h">, w: number, h: number): Promise<Float32Array> {
-  const b64 = await c.h.hook<string>(
-    `(() => { const l = __paint.linear(0, 0, ${w}, ${h}); const b = new Uint8Array(l.data.buffer, l.data.byteOffset, l.data.byteLength); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return btoa(s); })()`,
-  );
-  const buf = Buffer.from(b64, "base64");
-  return new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
-}
+/** The whole frame's linear RGBA (`PageHandle.linear`, rows top down). */
+export const linearRgba = async (c: Pick<Ctx, "h">, w: number, h: number): Promise<Float32Array> => (await c.h.linear(0, 0, w, h)).data;
 
 const grid = (c: Ctx) => readSheet(c.h);
 

@@ -16,7 +16,7 @@ let page: Awaited<ReturnType<typeof openPage>>;
 beforeAll(async () => {
   server = await serveRoot(ROOT);
   page = await openPage(`${server.url}/test/pages/water-rain/index.html`, { dpr: 1, width: 320, height: 200, seed: 1, t: 1 });
-}, 120_000);
+});
 
 afterAll(async () => {
   await page?.close();
@@ -96,14 +96,14 @@ describe("raindrop rings", () => {
     console.log(`rain slope miss: honest ${honest}, fault ${fault}`);
     expect(honest).toBeLessThan(0.02);
     expect(fault).toBeGreaterThan(0.04);
-  }, 60_000);
+  });
 
   it("their second derivatives are the slope's", async () => {
     const v = await run(CURVE, 0.7, 4);
     const miss = rms(channel(v, 0)) / rms(channel(v, 1));
     console.log(`rain curve miss: ${miss}`);
     expect(miss).toBeLessThan(0.04);
-  }, 60_000);
+  });
 
   it("WATER_RAIN_VAR is the slope variance a layer of rings holds, per axis", async () => {
     const stated = Number(/WATER_RAIN_VAR = ([\d.]+);/.exec(GLSL_WATER_RAIN)![1]);
@@ -115,7 +115,7 @@ describe("raindrop rings", () => {
     const mean = vars.reduce((a, b) => a + b, 0) / vars.length;
     console.log(`rain slope variance per layer per axis: ${mean}`);
     expect(Math.abs(stated / mean - 1)).toBeLessThan(0.1);
-  }, 120_000);
+  });
 
   it("they move and never pop: the surface changes over a tenth of a second and barely over a 240th", async () => {
     const H = (dt: string) => `o = vec4(rainAt(q, t + ${dt}).h - rainAt(q, t).h, rainAt(q, t).h, 0.0, 0.0);`;
@@ -125,7 +125,7 @@ describe("raindrop rings", () => {
     console.log(`rain change: 1/240 s ${rel(slow)}, 1/10 s ${rel(fast)}`);
     expect(rel(slow)).toBeLessThan(0.25);
     expect(rel(fast)).toBeGreaterThan(0.5);
-  }, 60_000);
+  });
 });
 
 describe("soft water", () => {
@@ -150,7 +150,7 @@ describe("soft water", () => {
     console.log(`lamp middle tones: sharp ${JSON.stringify(sharp)}, soft ${JSON.stringify(soft)}`);
     expect(sharp.lit).toBeGreaterThan(1000);
     expect(soft.middle).toBeGreaterThan(1.5 * sharp.middle);
-  }, 60_000);
+  });
 });
 
 describe("a touch", () => {
@@ -194,15 +194,15 @@ describe("a touch", () => {
       expect(b.compiled).toBe(0);
       expect(b.far).toBeLessThan(EDGE);
     }
-  }, 120_000);
+  });
   it("lands elsewhere when the press is not taken through the camera (the planted fault)", async () => {
     const b = await change("rain=0", press("", "null"), 1.4);
     console.log(`touch, no camera: ${JSON.stringify(b)}, edge ${EDGE}`);
     expect(b.far).toBeGreaterThan(1.2 * EDGE);
-  }, 60_000);
+  });
   it("draws nothing before its start, after its life, or with a bad number", async () => {
     expect((await change("rain=0", press(), 0.9)).n).toBe(0);
     expect((await change("rain=0", press(), 2.2)).n).toBe(0);
     expect((await change("rain=0", press(", strength: NaN"), 1.4)).n).toBe(0);
-  }, 120_000);
+  });
 });

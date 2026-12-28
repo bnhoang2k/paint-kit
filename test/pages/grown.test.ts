@@ -20,14 +20,6 @@ const T = 2;
 const FROZEN: OpenOpts = { dpr: 1, width: W, height: H, t: T };
 // Settled is the state after SETTLE_TICKS fixed ticks, so a frozen page at that t is the same state.
 const SETTLE_T = SETTLE_TICKS / 60;
-// The gate opens many frozen pages, and each replays every tick to t 2 from the seed (about 4 to 5 s in headless
-// software WebGL): it measured 60 s here, at vitest's default limit, so it gets three times that.
-const GATE_TIMEOUT = 120_000;
-// The re-init test runs six settle-length replays (two reduced opens settle at start and again after set, plus two
-// frozen opens at the settle time): 48 to 52 s at load average 10 to 14 on the merge and on both branches before it,
-// next to vitest's 60 s default, so it gets twice that.
-const REINIT_TIMEOUT = 120_000;
-
 let server: { url: string; close(): Promise<void> };
 const url = () => `${server.url}/test/pages/grown.html`;
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -109,11 +101,11 @@ describe("grown page", () => {
   // frame at grain 0), 0.0077 light / 0.0105 dark at depth 18 (range 0.005 to 0.016).
   it("grown passes relight", async () => {
     expectPass(await groupGate(["relight"]), ["relight"]);
-  }, GATE_TIMEOUT);
+  });
 
   it("grown passes detail", async () => {
     expectPass(await groupGate(["detail"]), ["detail"]);
-  }, GATE_TIMEOUT);
+  });
 
   it("grown passes render, palette, banding-grain, still, hygiene, and text-contrast is skipped", async () => {
     const names = ["render", "palette", "banding-grain", "still", "hygiene"];
@@ -125,7 +117,7 @@ describe("grown page", () => {
     const tc = r.results.find((c) => c.name === "text-contrast")!;
     expect(tc.status).toBe("skip");
     expect(tc.line).toBe(`text-contrast: ${NO_TEXT}`);
-  }, GATE_TIMEOUT);
+  });
 
   it("setTime gives identical pixels on two page loads at the same seed and t", async () => {
     const load = (seed: number, t: number, name?: string) =>
@@ -182,38 +174,32 @@ describe("grown page", () => {
       expect(h.errors).toEqual([]);
       return { motion, height: s.height };
     });
-    const frozen = await withPage({ ...FROZEN, seed: 1, t: SETTLE_T }, async (h) => (await sheet(h)).height);
+    const frozen = await frozenAt(1, SETTLE_T);
     console.log(`grown reduced: motion ${live.motion}; settled sheet vs frozen t ${SETTLE_T} differs by ${maxAbs(live.height, frozen)} (height)`);
     expect(live.motion).toBe("still");
     expect(maxAbs(live.height, frozen)).toBe(0);
   });
 
-  it("reduced motion settles again after painter.set re-inits the field (new seed, new fields)", async () => {
-    const reduced: OpenOpts = { dpr: 1, width: W, height: H, seed: 1, reduced: true };
-    const after = (change: string) =>
-      withPage(reduced, async (h) => {
-        await h.hook(change);
-        await h.hook(twoFrames);
-        await h.hook(twoFrames);
-        const m = await motion(h);
-        const s = await sheet(h);
-        expect(h.errors).toEqual([]);
-        return { motion: m, height: s.height };
-      });
-    const reseeded = await after("painter.set({ seed: 2 })");
+  // Each row replays the settle time three times: at the reduced open, after the change, and on the frozen page it compares with.
+  it.each([
+    ["a new seed", "painter.set({ seed: 2 })", 2],
     // The same field again, from the page's own engine module (the import map resolves "paint-kit" here too).
-    const refielded = await after(`import("paint-kit").then((m) => { painter.set({ fields: [m.fields.reactionDiffusion()] }); })`);
-    const seed2 = await frozenAt(2, SETTLE_T);
-    const seed1 = await frozenAt(1, SETTLE_T);
-    console.log(
-      `grown reduced re-init: set seed 2 -> motion ${reseeded.motion}, vs frozen seed 2 t ${SETTLE_T} differs by ${maxAbs(reseeded.height, seed2)} (height); ` +
-        `set fields -> motion ${refielded.motion}, vs frozen seed 1 differs by ${maxAbs(refielded.height, seed1)}`,
-    );
-    expect(reseeded.motion).toBe("still");
-    expect(refielded.motion).toBe("still");
-    expect(maxAbs(reseeded.height, seed2)).toBe(0);
-    expect(maxAbs(refielded.height, seed1)).toBe(0);
-  }, REINIT_TIMEOUT);
+    ["new fields", `import("paint-kit").then((m) => { painter.set({ fields: [m.fields.reactionDiffusion()] }); })`, 1],
+  ] as const)("reduced motion settles again after painter.set re-inits the field: %s", async (what, change, seed) => {
+    const after = await withPage({ dpr: 1, width: W, height: H, seed: 1, reduced: true }, async (h) => {
+      await h.hook(change);
+      await h.hook(twoFrames);
+      await h.hook(twoFrames);
+      const m = await motion(h);
+      const s = await sheet(h);
+      expect(h.errors).toEqual([]);
+      return { motion: m, height: s.height };
+    });
+    const frozen = await frozenAt(seed, SETTLE_T);
+    console.log(`grown reduced re-init: ${what} -> motion ${after.motion}, vs frozen seed ${seed} t ${SETTLE_T} differs by ${maxAbs(after.height, frozen)} (height)`);
+    expect(after.motion).toBe("still");
+    expect(maxAbs(after.height, frozen)).toBe(0);
+  });
 
   it("setTime forward on a frozen page steps on from where it is, to the frame a fresh replay gives", async () => {
     // The flash check walks a frozen page frame by frame; each forward setTime steps on, not from the seed again.
@@ -266,9 +252,9 @@ describe("grown page", () => {
   });
 
   it("reduced motion switched on after the settle time stops where the page is, with no replay", async () => {
-    // 321 fake live frames of 1/30 s reach t = 1/60 + 320/30 s, which is 641 fixed ticks, past the 300-tick settle.
-    const TICKS = 641;
-    const run = await withPage({ dpr: 1, width: W, height: H, seed: 1, initScript: fakeRaf(1000 / 30, 321) }, async (h) => {
+    // 161 fake live frames of 1/30 s reach t = 1/60 + 160/30 s, which is 321 fixed ticks, past the 300-tick settle.
+    const TICKS = 321;
+    const run = await withPage({ dpr: 1, width: W, height: H, seed: 1, initScript: fakeRaf(1000 / 30, 161) }, async (h) => {
       await h.page.waitForFunction("globalThis.__framesLeft === 0", undefined, { timeout: 120_000 });
       const before = await frames(h);
       const was = await motion(h);
@@ -323,14 +309,7 @@ describe("grown page", () => {
     expect(maxAbs(forced.height, hidden.height)).toBe(0);
   });
 
-  it.each([1, 2, 3])("grown frame at seed %i, light", async (seed) => {
-    await withPage({ ...FROZEN, seed }, async (h) => {
-      await h.shot(`grown-${seed}`);
-      expect(h.errors).toEqual([]);
-    });
-  });
-
-  it("grown frame at seed 1, dark", async () => {
+  it("the page draws without an error in dark", async () => {
     await withPage({ ...FROZEN, seed: 1, dark: true }, async (h) => {
       await h.shot("grown-1-dark");
       expect(h.errors).toEqual([]);

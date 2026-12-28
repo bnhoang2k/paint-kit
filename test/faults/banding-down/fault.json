@@ -1,0 +1,5 @@
+{
+  "page": "test/pages/ramp-down",
+  "switch": "nofinish",
+  "why": "No finish, so no grain and no dither: the ramp shows its 8-bit steps, as bands that run across the page. A reading along the rows meets none of them; the banding check's reading down the columns should fail on it (test/pages/grain.test.ts)."
+}

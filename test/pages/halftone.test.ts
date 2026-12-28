@@ -8,7 +8,9 @@ import { serveRoot } from "../../src/checks/serve.ts";
 import { meanAbsDiff } from "../../src/checks/image.ts";
 import { NO_TEXT } from "../../src/checks/text-contrast.ts";
 import { threshold } from "../../src/checks/threshold.ts";
+import { lumAt } from "../../src/engine/colour.ts";
 import { MIN_CELL } from "../../src/engine/fields/halftone.ts";
+import { seedsToRun } from "./seeds.ts";
 
 type SheetSample = { height: number[]; coverage: number[]; ink: number[]; slot: number[] };
 
@@ -85,7 +87,7 @@ function countBlobs(ink: number[], w: number, h: number): number {
 
 describe("halftone page", () => {
   it("halftone passes render, palette, banding-grain, still", async () => {
-    const r = await gate(path.join(ROOT, "test/pages/halftone.html"), { baseUrl: server.url });
+    const r = await gate(path.join(ROOT, "test/pages/halftone.html"), { baseUrl: server.url, checks: ["render", "palette", "banding-grain", "still", "text-contrast"] });
     console.log(r.lines.join("\n"));
     const status = Object.fromEntries(r.results.map((c) => [c.name, c.status]));
     expect({ render: status.render, palette: status.palette, still: status.still }).toEqual({ render: "pass", palette: "pass", still: "pass" });
@@ -149,7 +151,7 @@ describe("halftone page", () => {
       expect(await ink(Number.NaN)).toEqual(atMin);
       expect(h.errors).toEqual([]);
     });
-  }, 120_000);
+  });
 
   it("a cell never falls under one sheet pixel", async () => {
     await withPage(SMALL, async (h) => {
@@ -166,7 +168,7 @@ describe("halftone page", () => {
       expect(await ink(MIN_CELL)).toEqual(two);
       expect(h.errors).toEqual([]);
     });
-  }, 120_000);
+  });
 
   // Check-fix (b) round 3, fix round 1 (I1): the picture function source is called again when the palette changes,
   // so the frame after a token swap is the frame a fresh re-run with the new tokens draws. The re-run is
@@ -225,14 +227,14 @@ describe("halftone page", () => {
       expect(r.moved.mean).toBeGreaterThan(0.01);
       expect(r.gap.max).toBeLessThanOrEqual(SAME_LEVEL);
     }
-  }, 120_000);
+  });
 
   it("a planted fault that skips the picture's re-upload keeps the old tone after a swap", async () => {
     // test/faults/halftone-stale-picture: engine fault 'stale-picture', the palette hook is not called.
     const r = await swapAgainstRerun("test/faults/halftone-stale-picture/index.html", swapToken);
     console.log(`halftone-stale-picture: swap vs re-run mean ${r.gap.mean.toFixed(4)}, max ${r.gap.max} levels`);
     expect(r.gap.max).toBeGreaterThan(SAME_LEVEL);
-  }, 120_000);
+  });
 
   // Bar 03 review I3: a picture that arrives (cell steps coarse to fine, dots grow) changes `cell` and `grow` each
   // frame through uniforms, as functions of t. Across a whole arrival no program compiles and no texture uploads:
@@ -299,7 +301,7 @@ describe("halftone page", () => {
       await stepped.close();
       await fresh.close();
     }
-  }, 120_000);
+  });
 
   it("a planted fault that makes the halftone again at each state change compiles and uploads every arrival frame", async () => {
     // test/faults/halftone-rebuild-per-frame: bar 03 with the plate it had before fix round 1.
@@ -307,7 +309,7 @@ describe("halftone page", () => {
     console.log(`halftone-rebuild-per-frame arrivals: ${workLine(w)}`);
     expect(w.compiles).toBeGreaterThan(0);
     expect(w.uploads).toBeGreaterThan(0);
-  }, 120_000);
+  });
 
   // check-fix (f) fix round 1: test/pages/halftone-caption.html, a caption printed by the text field over the dots.
   const captionUrl = () => `${server.url}/test/pages/halftone-caption.html`;
@@ -344,7 +346,7 @@ describe("halftone page", () => {
   });
 
   it("the caption page's range floor reads the dots, and the caption is scored against them", async () => {
-    const r = await gate(path.join(ROOT, "test/pages/halftone-caption.html"), { baseUrl: server.url });
+    const r = await gate(path.join(ROOT, "test/pages/halftone-caption.html"), { baseUrl: server.url, checks: ["text-contrast"] });
     const tc = r.results.find((c) => c.name === "text-contrast")!;
     console.log(tc.line);
     // Before (floor on the frame with all ink off): 0.0410 light / 0.0361 dark, a fail on bare paper.
@@ -353,19 +355,19 @@ describe("halftone page", () => {
       expect(tc.measured[`${scheme}.range`]!).toBeGreaterThanOrEqual(threshold("text.rangeFloor", null));
       expect(tc.measured[`${scheme}.always0.pixels`]!).toBeGreaterThan(0);
     }
-  }, 120_000);
+  });
 
   it("a caption over dense dots fails by its glyphs: they are scored against the dots, not bare paper", async () => {
     // check-fix (f) fix round 2: test/faults/halftone-caption-dense, the caption over the sphere's shadow. Against
     // the dots it reads about 1:1; against an all-ink-off frame it would read about 12:1 and pass.
-    const r = await gate(path.join(ROOT, "test/faults/halftone-caption-dense/index.html"), { baseUrl: server.url });
+    const r = await gate(path.join(ROOT, "test/faults/halftone-caption-dense/index.html"), { baseUrl: server.url, checks: ["text-contrast"] });
     const tc = r.results.find((c) => c.name === "text-contrast")!;
     console.log(tc.line);
     expect(tc.status).toBe("fail");
     expect(tc.line).toMatch(/always p "Fig\. 1: a sphere in one " \(ink\) reaches [0-9.]+:1 at its worst tenth, needs 3/);
     expect(tc.line).not.toMatch(/is under the floor/);
     for (const scheme of ["light", "dark"]) expect(tc.measured[`${scheme}.range`]!).toBeGreaterThanOrEqual(threshold("text.rangeFloor", null));
-  }, 120_000);
+  });
 });
 
 // Phase 2 Task 8: halftone after light. `finish.halftone` screens the lit colour after shading: each cell prints
@@ -428,9 +430,9 @@ describe("halftone after light", () => {
           den += d * d;
         }
         const cover = den > 1e-9 ? Math.min(1, Math.max(0, num / den)) : 1;
-        const lit = (0.2126 * c.data[i * 4]! + 0.7152 * c.data[i * 4 + 1]! + 0.0722 * c.data[i * 4 + 2]!) / 255;
+        const lit = lumAt(c.data, i * 4) / 255;
         // The dot is the lighter of the two where the lit colour is lighter than the bed (linear luminance).
-        const lumC = 0.2126 * C[i * 4]! + 0.7152 * C[i * 4 + 1]! + 0.0722 * C[i * 4 + 2]!;
+        const lumC = lumAt(C, i * 4);
         const e = cells.get(id) ?? { n: 0, cover: 0, light: 0, lit: 0 };
         e.n++;
         e.cover += cover;
@@ -497,7 +499,7 @@ describe("halftone after light", () => {
       await h.close();
     }
   }
-  const ROWS = (["light", "dark"] as const).flatMap((scheme) => [1, 2, 3].map((seed) => [scheme, seed] as const));
+  const ROWS = (["light", "dark"] as const).flatMap((scheme) => seedsToRun().map((seed) => [scheme, seed] as const));
 
   it.each(ROWS)("halftone lit: brighter lit areas print more light (%s, seed %i)", async (scheme, seed) => {
     const r = await readScreen("test/pages/halftone-lit.html", seed, scheme === "dark");
@@ -508,7 +510,7 @@ describe("halftone after light", () => {
     expect(r.splitB).toBeGreaterThan(threshold("halftone.litSplit", null));
     // Moving the key changes which cells show the most light: the cells it brightens gain light coverage.
     expect(r.move).toBeGreaterThan(threshold("halftone.litSplit", null));
-  }, 120_000);
+  });
 
   it.each(ROWS)("a planted fault that sizes the dots before light fails halftone lit (%s, seed %i)", async (scheme, seed) => {
     // test/faults/halftone-lit-fixed: engine fault 'halftone-lit-fixed', the dots' area reads the unlit albedo.
@@ -517,7 +519,7 @@ describe("halftone after light", () => {
     expect(r.split).toBeLessThanOrEqual(threshold("halftone.litSplit", null));
     expect(r.splitB).toBeLessThanOrEqual(threshold("halftone.litSplit", null));
     expect(r.move).toBeLessThanOrEqual(threshold("halftone.litSplit", null));
-  }, 120_000);
+  });
 });
 
 describe("halftone screen on some slots", () => {
@@ -563,9 +565,10 @@ describe("halftone screen on some slots", () => {
   // accent) every cell prints the bed around its dot. One 8-bit level of mean change is far under that and over the
   // dither (which is the same in both frames, so an unscreened area reads exactly 0).
   const SCREENED = 1;
-  // Solid ink: where the sheet's ink is 1, the screen draws the lit colour itself. 0.99 leaves out the glyphs'
-  // anti-aliased rims, whose partial ink is blended with the screen.
-  const SOLID_INK = 0.99;
+  // Solid ink: where the sheet's ink is 1, the screen draws the lit colour itself. Half an 8-bit level under 1 leaves out
+  // the glyphs' anti-aliased rims, whose partial ink is blended with the screen (at 0.99 a font whose rims reach 0.992,
+  // two levels under full, moved by up to 5 levels: the row passed only with a font that has no such pixel).
+  const SOLID_INK = 1 - 0.5 / 255;
 
   it.each(["light", "dark"] as const)("slots [1]: the card is screened, the desk is not, and the word's solid ink is not (%s)", async (scheme) => {
     const r = await onOff("seed=1", scheme === "dark");

@@ -13,12 +13,13 @@
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/paper-back/paper-back.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { open } from "../../../src/checks/frames.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import { lawLine, lawStatus, partText, partsAt } from "../../verdict.ts";
+import { seedsToRun } from "../seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 let server: { url: string; close(): Promise<void> };
@@ -48,7 +49,7 @@ const PAGES = [
 ];
 
 describe("the transmit law's paper branch", () => {
-  it.each(PAGES.flatMap(({ page }) => [1, 2, 3].flatMap((seed) => BOTH.map((scheme) => ({ page, seed, scheme })))))(
+  it.each(PAGES.flatMap(({ page }) => seedsToRun().flatMap((seed) => BOTH.map((scheme) => ({ page, seed, scheme })))))(
     "$page passes transmit by the paper branch: seed $seed $scheme",
     async ({ page, seed, scheme }) => {
       const part = await transmitOn(page, seed, scheme);
@@ -56,7 +57,6 @@ describe("the transmit law's paper branch", () => {
       expect(lawStatus(part, "transmit"), part.line).toBe("pass");
       expect(lawLine(part, "transmit")).toMatch(/paper, read at .*: \(a\) .*; \(b\) .*; \(c\) .*; \(d\) .*\)$/);
     },
-    120_000,
   );
 
   it.each(PAGES.flatMap(({ suffix }) => BOTH.map((scheme) => ({ fault: `backlight-through-ink${suffix}`, scheme }))))(
@@ -67,7 +67,6 @@ describe("the transmit law's paper branch", () => {
       expect(partText(part, "b", "fail")).toMatch(/^printed ink passes the light as bare paper does/);
       expect(partsAt(part, "fail", "acd"), "bare paper still passes the light behind, and only it").toEqual([]);
     },
-    120_000,
   );
 
   it.each(PAGES.flatMap(({ suffix }) => BOTH.map((scheme) => ({ fault: `backlight-painted${suffix}`, scheme }))))(
@@ -79,7 +78,6 @@ describe("the transmit law's paper branch", () => {
       expect(partText(part, "a", "fail")).toMatch(/^the paper does not brighten with the light behind/);
       expect(partsAt(part, "fail", "d"), "the ground stays unlit").toEqual([]);
     },
-    120_000,
   );
 
   it.each(PAGES.flatMap(({ suffix }) => BOTH.map((scheme) => ({ fault: `backlight-untoned${suffix}`, scheme }))))(
@@ -90,7 +88,6 @@ describe("the transmit law's paper branch", () => {
       expect(partText(part, "a", "fail")).toMatch(/^the light behind does not come through in the paper's tone/);
       expect(partsAt(part, "fail", "bcd"), "it still brightens, ink still blocks it, the ground stays unlit").toEqual([]);
     },
-    120_000,
   );
 
   // On paper-back only: the lamp's cone on paper-back-lamp does not reach its ground, so a spill there adds nothing.
@@ -99,7 +96,7 @@ describe("the transmit law's paper branch", () => {
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "d", "fail")).toMatch(/^the light behind lights the bare ground/);
     expect(partsAt(part, "fail", "abc"), "the paper itself is honest").toEqual([]);
-  }, 120_000);
+  });
 
   it("paper with no light behind declares no transmit: test/pages/paper.html", async () => {
     const h = await open(targetOf("test/pages/paper.html"), {}, { t: 2, dark: false });
@@ -112,5 +109,5 @@ describe("the transmit law's paper branch", () => {
     } finally {
       await h.close();
     }
-  }, 120_000);
+  });
 });

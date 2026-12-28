@@ -9,7 +9,7 @@
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/ocean-law.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers } from "../../src/checks/harness.ts";
 import { checkScheme } from "../../src/checks/relight.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
@@ -26,10 +26,13 @@ afterAll(async () => {
   await closeBrowsers();
 });
 
-async function lawOn(law: Law, rel: string, seed: number, scheme: "light" | "dark", detail?: number) {
+const PAGE = "test/pages/ocean-analytic.html";
+
+async function lawOn(law: Law, rel: string, seed: number, scheme: "light" | "dark", detail?: number, query = "") {
   const t = Date.now();
-  const part = await checkScheme(resolveTarget(path.join(ROOT, rel), {}, server.url), { seed, ...(detail === undefined ? {} : { detail }) }, scheme, [law]);
-  console.log(`${rel} ${law} seed ${seed} ${scheme}${detail === undefined ? "" : ` detail ${detail}`} (${Date.now() - t} ms): ${part.line}`);
+  const page = resolveTarget(path.join(ROOT, rel), {}, server.url);
+  const part = await checkScheme({ ...page, url: page.url + query }, { seed, ...(detail === undefined ? {} : { detail }) }, scheme, [law]);
+  console.log(`${rel}${query} ${law} seed ${seed} ${scheme}${detail === undefined ? "" : ` detail ${detail}`} (${Date.now() - t} ms): ${part.line}`);
   return part;
 }
 
@@ -39,7 +42,6 @@ async function lawOn(law: Law, rel: string, seed: number, scheme: "light" | "dar
 // detail 0 rows are the state the gate's `detail` check reads the page in (src/checks/detail.ts), where the first version read
 // the honest sea at 0.73 to 0.86 rad in band 3 and failed; seed 6 at detail 0.5 read 1.40 there.
 describe("the ocean law on the analytic sea", () => {
-  const PAGE = "test/pages/ocean-analytic.html";
   const rows = [
     ...[1, 2, 3].flatMap((seed) => (["light", "dark"] as const).map((scheme) => ({ seed, scheme, detail: 0.5 }))),
     ...[1, 2, 5, 6].map((seed) => ({ seed, scheme: "light" as const, detail: 0 })),
@@ -55,6 +57,22 @@ describe("the ocean law on the analytic sea", () => {
     expect(part.status, part.line).toBe("pass");
     expect(part.line).toMatch(/\(d\) printed, not judged: the analytic waves have no patch/);
     expect(part.measured["ocean.dispersion"]).toBeGreaterThan(0);
+  });
+
+  // The law's limits were set at 10 m/s and hold as they are. 81 readings at 1, 2, 3, 5, 7, 10, 12, 13 and 14 m/s (seeds 1 to 3, detail 0,
+  // 0.5 and 1) and 84 at 1, 1.5, 12 and 14 (seeds 4 to 12, and 22, 30 and 171, detail 0 and 1) all pass. The nearest to their limits, in
+  // the 81: band 3's phase 0.30 of 0.407 at 14 m/s, a wave's own share against its heading 0.064 of 0.118 at 12, the spectrum's
+  // |ln| 0.54 of 1.43 at 14.
+  it.each([[1, 1, 0.5], [1, 2, 0], [3, 1, 0], [3, 2, 0.5], [14, 1, 0.5], [14, 2, 0], [14, 2, 1]] as const)("the sea of another wind passes the ocean law: %s m/s, seed %s, detail %s", async (wind, seed, detail) => {
+    const part = await lawOn("ocean", PAGE, seed, "light", detail, `?wind=${wind}`);
+    expect(part.status, part.line).toBe("pass");
+  });
+  it("ocean-wind-ignored (the page declares 3 m/s and draws the 10 m/s sea) fails (c)'s spectrum: seeds 1 to 3, detail 0.5", async () => {
+    for (const seed of [1, 2, 3]) {
+      const part = await lawOn("ocean", "test/faults/ocean-wind-ignored", seed, "light", 0.5);
+      expect(part.status, part.line).toBe("fail");
+      expect(partText(part, "c", "fail")).toMatch(/^the band energies leave the spectrum/);
+    }
   });
 
   it("ocean-analytic-slow (every phase at 0.5 omega) fails (a) in every band, and not the spectrum: seeds 1 to 3, detail 0 and 0.5", async () => {
@@ -107,6 +125,16 @@ describe("the relief law on a sea", () => {
     const part = await lawOn("relief", "bars/15-golden-sea", seed, "light", detail);
     expect(part.status, part.line).toBe("pass");
     expect(part.line).toMatch(/sheet height range 0\.0+ but the sea's rms slope 0\.1\d+/);
+  });
+  // A calm sea is flatter than the 10 m/s limit, so the floor goes with the declared wind (laws/sea-slope.ts seaSlopeFloor).
+  it.each([[1, 0], [1, 0.5], [3, 0], [14, 0]] as const)("the sea of another wind passes relief: %s m/s, detail %s", async (wind, detail) => {
+    const part = await lawOn("relief", PAGE, 1, "light", detail, `?wind=${wind}`);
+    expect(part.status, part.line).toBe("pass");
+  });
+  it.each([1, 3])("a sea with no waves still fails relief in a light wind: %s m/s", async (wind) => {
+    const part = await lawOn("relief", PAGE, 1, "light", 0, `?wind=${wind}&fault=sea-flat`);
+    expect(part.status, part.line).toBe("fail");
+    expect(part.line).toMatch(/the sea is flat: rms slope 0\.0+, at or under 0\.0(0548|2363)/);
   });
   it.each([
     ["test/faults/sea-flat", /the sea is flat: rms slope 0\.0+, at or under 0\.064/],

@@ -6,6 +6,7 @@ import { CHECKS, gate } from "../../src/checks/gate.ts";
 import { closeBrowsers, openPage } from "../../src/checks/harness.ts";
 import { meanAbsDiff } from "../../src/checks/image.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
+import { seedsToRun } from "../../test/pages/seeds.ts";
 
 afterAll(async () => {
   await closeBrowsers();
@@ -21,7 +22,7 @@ describe("07-light-stamp", () => {
     ["detail", (n) => n === "detail"],
     ["the other checks", (n) => n !== "relight" && n !== "detail"],
   ];
-  for (const seed of [1, 2, 3])
+  for (const seed of seedsToRun())
     for (const [label, pick] of GROUPS)
       it(`07-light-stamp ${label} pass at seed ${seed}`, async () => {
         const r = await gate(path.resolve(import.meta.dirname), { seeds: [seed] }, CHECKS.filter((c) => pick(c.name)));

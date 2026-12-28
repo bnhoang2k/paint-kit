@@ -5,19 +5,18 @@
 //
 // - the share read (text hidden, ink off, finish off: `prepareRead`) at detail 0.5 and 1, on a page opened at detail 0 with
 //   the dial set in place, against a page opened fresh at that detail and set up the same way; read as the check reads it
-//   (the close view's centre crop on a swatch that has one, `frameOf`);
+//   (at the close view on a swatch that has one, `showClose`);
 // - relight's start at detail 0: the reused page after the levels and `restoreRead`, against a fresh open at detail 0 with
-//   its text hidden, and the hook's dial, grain and screen as a fresh open reports them. A close-view page is not reused for
-//   relight (another size), so it has no such row.
+//   its text hidden, and the hook's dial, grain and screen as a fresh open reports them.
 //
 // Every channel of every pixel must match: the change must not move a pixel. One test per page, each well under 120 s
 // (bar 15's sea is the slowest open).
 import { readdirSync, existsSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { closeViewOf, frameOf, prepareRead, restoreRead, type CloseView } from "../../src/checks/detail.ts";
+import { closeViewOf, prepareRead, restoreRead, showClose, type CloseView } from "../../src/checks/detail.ts";
 import { hideText, open } from "../../src/checks/frames.ts";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold } from "../../src/checks/threshold.ts";
@@ -50,15 +49,15 @@ function diffChannels(a: Rgba, b: Rgba): number {
   return n;
 }
 
-const opener = (target: Target, close: CloseView | null) => (detail: number) =>
-  open(target, { seed: 1 }, { t: T, detail, ...(close ? { width: close.width, height: close.height } : {}) });
+const opener = (target: Target) => (detail: number) => open(target, { seed: 1 }, { t: T, detail });
 
 /** A fresh page at `detail`, set up for the share read, and its frame. */
 async function freshShare(openAt: (d: number) => Promise<PageHandle>, detail: number, close: CloseView | null): Promise<Rgba> {
   const h = await openAt(detail);
   try {
     expect(await prepareRead(h)).not.toBeNull();
-    return await frameOf(h, close);
+    if (close) await showClose(h, close);
+    return await h.shot();
   } finally {
     await h.close();
   }
@@ -73,29 +72,28 @@ it("detail reuse: there is a page to test", () => {
 it.each(PAGES)("detail reuse: setDetail draws what a fresh open draws, %s", async (rel) => {
   const target = resolveTarget(path.join(ROOT, rel), {}, server.url);
   const close = closeViewOf(target, threshold("detail.closeScalePx", target.bar), threshold("detail.maxSheetPx", target.bar));
-  const openAt = opener(target, close);
+  const openAt = opener(target);
   const rows: string[] = [];
   const h = await openAt(0);
   try {
     const p = await prepareRead(h);
     expect(p).not.toBeNull();
+    if (close) await showClose(h, close);
     for (const d of [0.5, 1]) {
       await h.hook(`__paint.setDetail(${d})`);
-      const n = diffChannels(await frameOf(h, close), await freshShare(openAt, d, close));
+      const n = diffChannels(await h.shot(), await freshShare(openAt, d, close));
       rows.push(`share read at detail ${d}: ${n} channels differ`);
     }
-    if (!close) {
-      await restoreRead(h, p!, 0);
-      const reused = await h.shot();
-      const reusedState = await state(h);
-      const f = await openAt(0);
-      try {
-        await hideText(f);
-        rows.push(`relight start at detail 0: ${diffChannels(reused, await f.shot())} channels differ`);
-        expect(reusedState, `${rel}: hook state after restoreRead`).toEqual(await state(f));
-      } finally {
-        await f.close();
-      }
+    await restoreRead(h, p!, 0, close);
+    const reused = await h.shot();
+    const reusedState = await state(h);
+    const f = await openAt(0);
+    try {
+      await hideText(f);
+      rows.push(`relight start at detail 0: ${diffChannels(reused, await f.shot())} channels differ`);
+      expect(reusedState, `${rel}: hook state after restoreRead`).toEqual(await state(f));
+    } finally {
+      await f.close();
     }
   } finally {
     await h.close();

@@ -1,7 +1,8 @@
 // The headroom law's pure parts (src/checks/laws/headroom.ts): the verdict on readings, and the three readings' maths
 // on small made-up frames (a ceiling, a shoulder, an encode, and the true finish).
 import { describe, expect, it } from "vitest";
-import { brightestPatch, encode, finish8, finishDiff, headroomLight, headroomVerdict, halfStep, linearReadError, litFloor, litFloors, litSteps, readHeadroom, PATCH, ratioOf, shoulder, type HeadroomReading } from "../../src/checks/laws/headroom.ts";
+import { linearToSrgb } from "../../src/engine/colour.ts";
+import { brightestPatch, finish8, finishDiff, headroomLight, headroomVerdict, halfStep, linearReadError, litFloor, litFloors, litSteps, readHeadroom, PATCH, ratioOf, shoulder, type HeadroomReading } from "../../src/checks/laws/headroom.ts";
 import type { PageHandle, Rgba } from "../../src/checks/harness.ts";
 import type { Ctx } from "../../src/checks/laws/ctx.ts";
 import { threshold } from "../../src/checks/threshold.ts";
@@ -198,9 +199,9 @@ describe("ratioOf", () => {
     expect(r.ratio).toBeGreaterThan(0.95);
   });
   it("reads the encode's bend: about 2 - 2^(1 / 2.4) on bright pixels", () => {
-    const e0 = y0.map(encode);
-    const e1 = lit.map(encode);
-    const e2 = y2Of(lit).map(encode);
+    const e0 = y0.map(linearToSrgb);
+    const e1 = lit.map(linearToSrgb);
+    const e2 = y2Of(lit).map(linearToSrgb);
     const r = ratioOf(e0, e1, e2, floorsOf(e0, e1, e2));
     expect(r.ratio).toBeGreaterThan(0.5);
   });
@@ -226,7 +227,7 @@ describe("finishDiff", () => {
     expect(d).toBeLessThanOrEqual(0.5);
   });
   it("reads far over the bound when the linear frame holds the encode", () => {
-    const d = finishDiff(frame(vals.map(encode)), shotOf(vals.map((v) => Math.round(finish8(v)))), [0, 0, 0], false);
+    const d = finishDiff(frame(vals.map(linearToSrgb)), shotOf(vals.map((v) => Math.round(finish8(v)))), [0, 0, 0], false);
     expect(d).toBeGreaterThan(10 * FINISH_BOUND);
   });
   it("lays a transparent pixel over the ground first, and skips it when only covered pixels count", () => {

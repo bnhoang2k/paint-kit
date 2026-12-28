@@ -21,10 +21,8 @@ const ORIGIN = "uniform vec2 uOrigin; // not-colour: the rect's corner in buffer
 /** Own-target programs that may read raw gl_FragCoord: "file:constant", files relative to src/. */
 // Phase 4 Task 28 part D1 adds two, each drawing into a sheet-sized target of its own at viewport (0, 0), under a
 // perspective camera only: sheet.ts SHARE (the warp share, into the direction image's alpha through its spare) and
-// derive.ts deriveSource (a material's derived image, `Material.derive`), whose fragment centre is its texel's. Part D2
-// adds derive.ts MOMENTS (the opt-in slope moments, `Material.moments`, float sheet only): it draws into its own
-// RGBA16F image of the sheet's size at viewport (0, 0), so its fragment is the texel whose slope it stores.
-const OWN_TARGET = ["engine/sheet.ts:COMMIT", "engine/sheet.ts:PROBE", "engine/sheet.ts:GLSL_SHEET_PASS", "engine/sheet.ts:SHARE", "engine/derive.ts:deriveSource", "engine/derive.ts:MOMENTS", "engine/fields/reaction-diffusion.ts:SIM", "engine/fields/text.ts:FS"];
+// derive.ts deriveSource (a material's derived image, `Material.derive`), whose fragment centre is its texel's.
+const OWN_TARGET = ["engine/sheet.ts:COMMIT", "engine/sheet.ts:PROBE", "engine/sheet.ts:GLSL_SHEET_PASS", "engine/sheet.ts:SHARE", "engine/derive.ts:deriveSource", "engine/fields/reaction-diffusion.ts:SIM", "engine/fields/text.ts:FS"];
 
 /** The text with its block and line comments taken out (GLSL and TypeScript share both forms). */
 const code = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");

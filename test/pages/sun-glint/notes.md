@@ -9,7 +9,9 @@ its laws, not a look. Every value was chosen before any check read this page; no
 - The source (picked before any reading): test/pages/islands.html, a test page that passes the highlight law today
   (test/pages/relight.test.ts, "glossy islands on a brighter bare ground pass highlight: the ground is not read").
 - Copied verbatim from it: the tokens (light and dark), the disc field (5 x 3 grid, pitch 0.2, radius 0.07, dome 0.03),
-  `materials.sheen({ roughness: 0.3 })`, `detail: 0.6`, seed 1, and `lights.ambient(0.3)`.
+  `materials.sheen({ roughness: 0.15 })`, `detail: 0.6`, seed 1, and `lights.ambient(0.3)`.
+  Both pages wrote the roughness 0.3 until sheen took one width scale at every anisotropy (ANISO_ROUND,
+  shade.ts): the number changed so that the highlight's width did not (sigma 0.104 before, 0.106 now).
 - The light: islands' `lights.key({ dir: [-0.45, 0.55, 0.7], level: 0.6 })` replaced by `lights.sun` with the same
   props. Its kelvin is the default (D65) in both, as islands declares none. `disc` is the default, 0.27 degrees, and
   draws nothing here: under the ortho camera no ray misses the plane, so the disc and glow do not compile.

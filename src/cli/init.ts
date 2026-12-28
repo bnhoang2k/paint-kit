@@ -1,8 +1,7 @@
 // `paint-kit init <folder>`: copies the kit's built engine into a project, so a page there loads it the way a bar does.
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { ENGINE_ENTRY, UsageError } from "../checks/gate.ts";
-import { REPO_ROOT } from "../checks/root.ts";
+import { ENGINE_ENTRY, UsageError, REPO_ROOT } from "../checks/root.ts";
 
 /** The stamp init writes beside the copy. Its presence is what lets a later init replace the copy. */
 export const STAMP = path.join("dist", "paint-kit.json");

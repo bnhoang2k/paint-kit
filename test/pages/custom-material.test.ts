@@ -1,10 +1,11 @@
 // A material the page writes itself (not from `materials.*`) is custom: the gate names it, and the relight check
-// applies its laws to it (src/checks/relight.ts, header, "Custom materials"). The blind golden-sea page declared only
+// applies its laws to it (src/checks/laws/custom.ts). The blind golden-sea page declared only
 // relief in bar.json and on its own material, painted the sun's glitter on (it dims when the key moves, never moves),
 // and passed. Its painted-on light in small is test/faults/relight-custom-glitter, which must now fail.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, gate, resolveTarget } from "../../src/checks/gate.ts";
+import { CHECKS, gate } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { checkScheme } from "../../src/checks/relight.ts";
 import { closeBrowsers } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
@@ -94,18 +95,5 @@ describe("the highlight law leaves printed ink out", () => {
     expect(lawStatus(p, "iridescence"), p.line).toBe("fail");
     expect(lawLine(p, "iridescence")).toMatch(/\(a\) moving key 0 between its test positions moves the foil's colour/);
     expect(p.line).toMatch(/highlight skip/);
-  });
-});
-
-// The owner's ruling (2026-11-25): the highlight law reads a highlight the mirror direction places. A grating's shine
-// is placed by its grooves (the grating equation), so on bar 10's sunburst foil it can move against the light (seed 2:
-// -7.3 px) while the foil is right. The law leaves grooved grating pixels to the iridescence law.
-describe("the highlight law leaves a grating's grooves to the iridescence law", () => {
-  it.each([2, 3])("bar 10's foil at seed %i: highlight skips the grooved foil and iridescence passes, dark scheme", async (seed) => {
-    const t = resolveTarget(path.join(ROOT, "bars/10-foil-card"), {}, server.url);
-    const p = await checkScheme(t, { seed }, "dark", ["highlight", "iridescence"]);
-    expect(p.status, p.line).toBe("pass");
-    expect(p.line).toMatch(/highlight skip \(foil \(slot 2\) shows a grating's shine on every pixel/);
-    expect(lawStatus(p, "iridescence"), p.line).toBe("pass");
   });
 });

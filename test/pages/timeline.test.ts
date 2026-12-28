@@ -9,7 +9,7 @@ import { closeBrowsers, openPage, type OpenOpts, type PageHandle } from "../../s
 import { serveRoot } from "../../src/checks/serve.ts";
 import { check as still } from "../../src/checks/still.ts";
 import { threshold } from "../../src/checks/threshold.ts";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 
 type Sheet = { w: number; h: number; height: number[] };
 
@@ -196,12 +196,12 @@ describe("still holds a bar to its declared settle time", () => {
     // Both halves see it: the reported time is not the declared one, and the rested frame is not the frame there.
     expect(bad.line).toMatch(/the engine settles at 0\.733 s, but bar\.json declares 0\.750 s/);
     expect(bad.measured.heldDiff).toBeGreaterThan(threshold("still.heldDiff", null));
-  }, 120_000);
+  });
 
   it("the stateless-settle-ignored engine fault fails still: the engine reports no settle time, bar.json declares 1 s", async () => {
     const bad = await still(target("test/faults/timeline-settle-ignored"), { seed: 1 });
     console.log(`timeline-settle-ignored: ${bad.status} ${bad.line}`);
     expect(bad.status).toBe("fail");
     expect(bad.line).toMatch(/the engine settles at 0\.000 s, but bar\.json declares 1\.000 s/);
-  }, 120_000);
+  });
 });

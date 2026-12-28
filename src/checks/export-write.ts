@@ -3,21 +3,20 @@
 // JPEG and PNG encoders), and writes `<name>_color.jpg`, `<name>_normal.png`, `<name>_rough.png` and `<name>.json`.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { UsageError, resolveTarget, servedRootFor } from "./gate.ts";
+import { linearToSrgb } from "../engine/colour.ts";
+import { UsageError, REPO_ROOT } from "./root.ts";
+import { resolveTarget, servedRootFor } from "./target.ts";
 import { openPage } from "./harness.ts";
-import { EXPORT_NOT_SQUARE, exportDims } from "../engine/export.ts";
-import { KEY_KINDS } from "./relight.ts";
-import { REPO_ROOT } from "./root.ts";
+import { EXPORT_NOT_SQUARE, exportDims, encodeNormal } from "../engine/export.ts";
+import { KEY_KINDS } from "./laws/ctx.ts";
 import { serveRoot } from "./serve.ts";
-import type { SwatchConfig } from "../swatch.ts";
+import { JPEG_QUALITY, type SwatchConfig } from "../swatch.ts";
 
 export { exportDims };
 export const EXPORT_MIN_SIZE = 64;
 export const EXPORT_MAX_SIZE = 4096;
 // Builder number: a tile big enough for a close-up on a wall, small enough to encode in a few seconds.
 export const EXPORT_DEFAULT_SIZE = 1024;
-// Builder number: the colour picture is a JPEG at quality 0.92, high enough that its blocks do not show on a smooth material.
-const JPEG_QUALITY = 0.92;
 
 /**
  * The colour picture's file: JPEG by default, PNG when the swatch declares `export.colorFormat: "png"` (swatch.ts; only a sheet that does
@@ -54,7 +53,7 @@ export function seedOf(v: string): number {
  * (1 for a square tile; the pictures' other side is round(size x aspect) px, `exportDims`).
  */
 export function sidecarOf(s: SwatchConfig, seed: number, size: number, kit: string): Record<string, unknown> {
-  const view = s.view ?? { width: 640, height: 640 };
+  const view = s.view;
   // `color` only when the colour picture is not the default JPEG, so a JPEG swatch's sidecar is as it was.
   const color = colorFileOf(s).ext === "png" ? { color: "png" } : {};
   return { name: s.name, metres: s.tile.metres, repeat: s.tile.repeat, seed, size, aspect: exportDims(size, view).aspect, ...color, kit };
@@ -76,7 +75,8 @@ const MOVE_KEY = `(() => { const i = __paint.lights().findIndex((l) => ${JSON.st
 const ENCODE = (width: number, height: number, quality: number, colorType: "image/jpeg" | "image/png" = "image/jpeg") => `(async () => {
   const m = window.__paint.exportMaps(${width}, ${height});
   const W = m.width, H = m.height;
-  const srgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055); // linearToSrgb, src/engine/export.ts
+  const srgb = ${linearToSrgb.toString()};
+  const unit = ${encodeNormal.toString()};
   const byte = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
   const encode = async (kind, type, q) => {
     const px = new Uint8ClampedArray(W * H * 4);
@@ -85,7 +85,7 @@ const ENCODE = (width: number, height: number, quality: number, colorType: "imag
       for (let x = 0; x < W; x++) {
         const i = src + x * 4, o = (y * W + x) * 4;
         if (kind === "albedo") { px[o] = byte(srgb(m.albedo[i])); px[o + 1] = byte(srgb(m.albedo[i + 1])); px[o + 2] = byte(srgb(m.albedo[i + 2])); }
-        else if (kind === "normal") { px[o] = byte(m.normal[i] * 0.5 + 0.5); px[o + 1] = byte(m.normal[i + 1] * 0.5 + 0.5); px[o + 2] = byte(m.normal[i + 2] * 0.5 + 0.5); }
+        else if (kind === "normal") { px[o] = byte(unit(m.normal[i])); px[o + 1] = byte(unit(m.normal[i + 1])); px[o + 2] = byte(unit(m.normal[i + 2])); }
         else { const r = byte(m.rough[i]); px[o] = r; px[o + 1] = r; px[o + 2] = r; } // three.js reads roughness from green
         px[o + 3] = 255;
       }
@@ -110,11 +110,11 @@ export async function exportSwatch(targetArg: string, out: string, opts: ExportO
     const swatch = target.swatch;
     if (swatch === undefined) throw new UsageError(`export: ${targetArg} has no swatch.json, so it is not a swatch`);
     const seed = opts.seed ?? swatch.seeds[0]!;
-    const view = swatch.view ?? { width: 640, height: 640 };
+    const view = swatch.view;
     const dims = exportDims(size, view);
     if (swatch.tile.repeat && dims.width !== dims.height) throw new Error(EXPORT_NOT_SQUARE(dims.width, dims.height).replace(/^paint-kit: /, ""));
     // The light scheme, whatever the caller's context: the export holds no light, but a page may read the scheme for its palette.
-    const h = await openPage(target.url, { width: view.width, height: view.height, dpr: 1, seed, detail: opts.detail ?? swatch.detail, dark: false });
+    const h = await openPage(target.url, { width: view.width, height: view.height, dpr: 1, seed, detail: opts.detail ?? swatch.detail, dark: false, paints: true });
     try {
       let r: { size: number; color: string; normal: string; rough: string };
       try {

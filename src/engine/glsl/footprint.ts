@@ -3,7 +3,7 @@
 // spread its caller keeps (glsl/water.ts `waterUndrawn`), so its light is not lost. Stitched into the shade source only
 // on a page with a perspective camera (`shadeSource`'s `camera`, after glsl/camera.ts and GLSL_QUALITY): the ortho camera
 // compiles none of it, so nothing is filtered there (paper's pulp grain has a period near 2 pixels, and a filter under
-// the ortho camera would take it off every kept paper bar). Needs pkCameraHit, pkFootAxes (glsl/camera.ts).
+// the ortho camera would take it off every kept paper bar). Needs pkFootNow (glsl/camera.ts).
 
 /** The edges, in pixels of footprint per period (builder, cited below). The CPU twin is test/unit/footprint.test.ts's. */
 export const DRAWN = {
@@ -14,6 +14,21 @@ export const DRAWN = {
   /** The lower edge at quality 0 (host mode's `quality`); between, it moves linearly with the quality. */
   loLeast: 5,
 } as const;
+
+/**
+ * The lines that widen a material's round highlight (`m`, shade.ts specLobe) by the slopes a pixel was too big to draw,
+ * with its light kept: `lost` is GLSL for their mean square, summed over both axes. The round lobe is Blinn-Phong with
+ * exponent e = mix(8, 128, 1 - rough); read as a Gaussian of the half vector's slope its mean square is about
+ * alpha^2 = 2 / (e + 2) (the Blinn-Phong to Beckmann match). A surface whose slopes spread by `lost` more gives the lobe
+ * convolved with that spread: alpha^2 grows by it, so e' = 2 / alpha'^2 - 2, never under the lobe's widest, 8 (rough 1).
+ * m.spec is scaled by (e' + 2) / (e + 2), so the lobe's integral, the light the lost detail carried, is kept as it widens
+ * (builder: the integral over the half vector's slope is about 2 pi / (e + 2)). Water and glass take it; sheen widens its
+ * streaked lobe itself, one axis at a time.
+ */
+export const roundSpreadGlsl = (lost: string): string => `    float e = mix(8.0, 128.0, 1.0 - m.rough);
+    float e2 = max(2.0 / (2.0 / (e + 2.0) + ${lost}) - 2.0, 8.0);
+    m.rough = 1.0 - (e2 - 8.0) / 120.0;
+    m.spec *= (e2 + 2.0) / (e + 2.0);`;
 
 /**
  * `float pkDrawn(float period, vec2 foot, vec2 along)`: how much of a feature of this period (short-side units) is drawn,
@@ -35,7 +50,7 @@ export const DRAWN = {
  * - The test fault 'footprint-none' draws every feature at every distance: it returns 1.
  *
  * `mat2 pkFootprint()`: this pixel's footprint as two vectors on the plane (short-side units), one pixel's step along the
- * screen's x and y (glsl/camera.ts `pkFootAxes`; their lengths are `Surf.foot`); 0 where the ray misses the plane.
+ * screen's x and y (glsl/camera.ts `pkFootNow`; their lengths are `Surf.foot`); 0 where the ray misses the plane.
  * `float pkDrawnOn(float period, mat2 foot, vec2 dir)`: `pkDrawn` for a feature heading along unit `dir` in the sheet's
  * plane, under that footprint.
  * `float pkDrawnRound(float period, mat2 foot)`: `pkDrawn` for a feature with no heading (round noise: paper's pulp,
@@ -71,10 +86,7 @@ float pkDrawn(float period, vec2 foot, vec2 along) {
   return u * u * (3.0 - 2.0 * u);
 #endif
 }
-mat2 pkFootprint() {
-  PkHit h = pkCameraHit();
-  return h.sky > 0.5 ? mat2(0.0) : pkFootAxes(h);
-}
+mat2 pkFootprint() { return pkFootNow; }
 float pkDrawnOn(float period, mat2 foot, vec2 dir) {
   vec2 len = vec2(length(foot[0]), length(foot[1]));
   vec2 along = vec2(dot(dir, foot[0]), dot(dir, foot[1])) / max(len, vec2(1e-20));

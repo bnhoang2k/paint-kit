@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { colourLedReasons } from "../../src/checks/colour-led.ts";
 import { NO_SCALE_REASON, closeMmPerPx, closeViewOf, readHooks } from "../../src/checks/detail.ts";
-import { plainRelief, reliefVerdict } from "../../src/checks/relight.ts";
+import { plainRelief, reliefVerdict } from "../../src/checks/laws/relief.ts";
 import type { Target } from "../../src/checks/types.ts";
 import { materialReport } from "../../src/engine/hook.ts";
 import { key } from "../../src/engine/lights/basic.ts";

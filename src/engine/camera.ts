@@ -5,6 +5,7 @@
 import type { Vec3 } from "./palette.ts";
 import { followsPointer } from "./surface.ts";
 import type { Camera, Field, HostCamera, Light, TiltOptions } from "./types.ts";
+import { cross, dot, len, sub, unit } from "./vec.ts";
 
 export const TEXT_NEEDS_ORTHO = "paint-kit: fields.text needs the ortho camera";
 export const POINTER_LIGHT_NEEDS_ORTHO = "paint-kit: a pointer-following light needs the ortho camera";
@@ -37,14 +38,6 @@ const NEAR = 1;
 const FAR = 2;
 
 type M4 = number[]; // 16 numbers, column order (GL's)
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const len = (a: Vec3) => Math.hypot(a[0], a[1], a[2]);
-const unit = (a: Vec3): Vec3 => {
-  const l = len(a);
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
 /** a x b, both column order. */
 const mul = (a: M4, b: M4): M4 => {
   const o: number[] = [];
@@ -231,9 +224,11 @@ function affineInverse(m: M4): M4 | null {
 /**
  * A host's world camera (`HostDraw.camera`) in the surface's sheet frame: the shade pass's two uniforms, as
  * `cameraMatrices` gives them for a standalone camera. The model matrix takes the sheet's frame to the world, so its
- * inverse takes the world's eye and the world's unprojected points back to the sheet's frame: the eye is
- * model^-1 x eye and the inverse view-projection is model^-1 x invViewProj (clip space to the world, then to the sheet).
- * With the identity model both come back unchanged, so a world camera with the identity model draws the frame the same
+ * inverse takes the world's unprojected points back to the sheet's frame: the inverse view-projection is
+ * model^-1 x invViewProj (clip space to the world, then to the sheet). The eye is that matrix's own centre of projection
+ * (`checkFloat32Pinhole`). `h.eye` says the same point, so a host that moves one of the two a frame late still draws one
+ * camera's picture: the rays' directions are the matrix's, and rays from another point would slide it over the sheet.
+ * With the identity model they come back unchanged, so a world camera with the identity model draws the frame the same
  * camera draws standalone. Throws a named error (each starting "paint-kit: camera") on an eye that is not three finite
  * numbers, a matrix that is not 16 finite numbers, a model that is not affine or is singular, and on uniforms the shade
  * pass cannot cast in float32 or that are not a pinhole camera's (`checkFloat32Pinhole`: a near-singular model, an
@@ -249,10 +244,14 @@ export function sheetCamera(h: HostCamera): { eye: Vec3; invViewProj: number[] }
   if (model[3] !== 0 || model[7] !== 0 || model[11] !== 0 || model[15] !== 1) throw new RangeError(HOST_MODEL_NOT_AFFINE);
   const inv = affineInverse(model);
   if (!inv) throw new RangeError(HOST_MODEL_SINGULAR);
-  const e = apply(inv, [h.eye[0], h.eye[1], h.eye[2], 1]);
-  const out = { eye: [e[0], e[1], e[2]] as Vec3, invViewProj: mul(inv, h.invViewProj) };
-  checkFloat32Pinhole(out);
-  return out;
+  const invViewProj = mul(inv, h.invViewProj);
+  checkFloat32Pinhole(invViewProj);
+  const [x, y, z] = apply(inv, [h.eye[0], h.eye[1], h.eye[2], 1]);
+  const w = invViewProj[11]!;
+  const centre: Vec3 = [invViewProj[8]! / w, invViewProj[9]! / w, invViewProj[10]! / w];
+  // One point but for rounding: the host's own number holds less of it.
+  const same = len(sub([x, y, z], centre)) <= RAY_EPS * len(centre);
+  return { eye: same ? [x, y, z] : centre, invViewProj };
 }
 
 const f32 = Math.fround;
@@ -264,7 +263,7 @@ const apply32 = (m: M4, v: [number, number, number, number]): [number, number, n
 /**
  * The shade pass's two uniforms as the GPU holds and uses them, in float32 (glsl/camera.ts `pkRayAt`: each pixel's ray is
  * the unit difference of its near and far unprojections, cast from `uEye`). Throws `HOST_CAMERA_NOT_FLOAT32` when an
- * entry or the eye is not finite in float32, when the unprojection's w at a depth (ndc z = -1, then 1) is 0 or changes
+ * entry is not finite in float32, when the unprojection's w at a depth (ndc z = -1, then 1) is 0 or changes
  * sign over the rect's four corners (ndc x, y = +-1), or when a corner's near and far points, their difference or its
  * squared length is not finite in float32, or that length is 0. w is affine in ndc x and y at one depth, so a w of one
  * sign at the four corners is that sign at every pixel between them. A near-singular model (its inverse overflows
@@ -275,9 +274,9 @@ const apply32 = (m: M4, v: [number, number, number, number]): [number, number, n
  * camera's centre is a point (its w is not 0, and float32 holds it); an orthographic one's w is 0 (its rays are parallel,
  * meeting at infinity), so casting them all from one eye draws one point of the plane at every pixel.
  */
-function checkFloat32Pinhole(m: { eye: Vec3; invViewProj: number[] }): void {
-  const M = m.invViewProj.map(f32);
-  if (![...M, ...m.eye.map(f32)].every(Number.isFinite)) throw new RangeError(HOST_CAMERA_NOT_FLOAT32);
+function checkFloat32Pinhole(invViewProj: number[]): void {
+  const M = invViewProj.map(f32);
+  if (!M.every(Number.isFinite)) throw new RangeError(HOST_CAMERA_NOT_FLOAT32);
   const w = M[11]!;
   if (w === 0 || ![M[8]!, M[9]!, M[10]!].every((x) => Number.isFinite(f32(x / w)))) throw new RangeError(HOST_CAMERA_NOT_PINHOLE);
   const corners = [-1, 1].flatMap((x) => [-1, 1].map((y) => ({ a: apply32(M, [x, y, -1, 1]), b: apply32(M, [x, y, 1, 1]) })));

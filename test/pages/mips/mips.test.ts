@@ -8,16 +8,14 @@
 //       sheet, the direction image with the warp share in its alpha, denim's derived cavity and crest);
 //   (c) on the ortho page nothing is derived or mipped, at load or after ortho draws; the first perspective draw derives
 //       once (lazily), and switching back to ortho and to perspective again over the same sheet derives no more;
-//   (d) part D2's allocation row: paper and denim do not opt in to slope moments (Material.moments), so under the
-//       perspective camera their page runs no moments pass, allocates no moments image and builds no moments chain
-//       (HO-1: "Paper and denim must not allocate, generate or sample slope-moment textures"; the sampling side is
-//       test/unit/moments.test.ts). Its planted fault (denim opting in) is shown red then restored in the D2 report.
+//   (d) under the camera the 8-bit sheet (nofloat=1) draws the float sheet's picture; without its mip chains it does not (the row's own planted fault).
 // The planted fault for (a) is a temporary edit of derive.ts (prepare ignores its cache), shown red then restored, in
 // the part D1 report.
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/mips/mips.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle } from "../../../src/checks/harness.ts";
+import { meanAbsDiff } from "../../../src/checks/image.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import type { Camera } from "../../../src/engine/types.ts";
 
@@ -26,7 +24,12 @@ const FROZEN: OpenOpts = { dpr: 1, width: 960, height: 600, t: 1, seed: 1 };
 // The sky page's camera (notes.md), and the same eye shifted on x by k * 0.001 short-side units (builder, notes.md).
 const SKY: Camera = { kind: "perspective", eye: [0, -0.72596, 0.13211], target: [0, 0, 0], up: [0, 0, 1], fovY: 40 };
 const moved = (k: number): Camera => ({ ...SKY, eye: [k * 0.001, -0.72596, 0.13211] }) as Camera;
-type Prep = { fieldDraws: number; derives: number; mipGens: number; moments: number };
+/**
+ * (d)'s limit on the mean difference of the 8-bit sheet's frame from the float sheet's (0..1), by the gap rule: over seeds 1 to 3, light and
+ * dark, the honest page reads 0.0076 to 0.0099 (the 8-bit sheet's dither) and the page with no mips 0.077 to 0.164: sqrt(0.0099 x 0.077).
+ */
+const EIGHT_BIT = 0.028;
+type Prep = { fieldDraws: number; derives: number; mipGens: number };
 type Info = { frames: number; prep: Prep };
 let server: { url: string; close(): Promise<void> };
 
@@ -89,8 +92,7 @@ describe("mips: derived data follows the sheet, never the camera (test/pages/mip
       expect((await info(h)).prep).toMatchObject({ derives: 0, mipGens: 0 });
       await setCamera(h, SKY);
       const first = await info(h);
-      // `moments: 0` joined the counts with part D2 (no material here opts in); the row stays exact.
-      expect(first.prep).toEqual({ fieldDraws: load.prep.fieldDraws, derives: 1, mipGens: 3, moments: 0 });
+      expect(first.prep).toEqual({ fieldDraws: load.prep.fieldDraws, derives: 1, mipGens: 3 });
       await setCamera(h, { kind: "ortho" });
       await setCamera(h, moved(3));
       await setCamera(h, SKY);
@@ -98,19 +100,24 @@ describe("mips: derived data follows the sheet, never the camera (test/pages/mip
     });
   });
 
-  it("(d) paper and denim run no moments pass, allocate no moments image and build no moments chain", async () => {
-    await withPage("test/pages/mips/index.html", async (h) => {
-      const at = await info(h);
-      expect(at.prep.derives).toBeGreaterThanOrEqual(1);
-      expect(at.prep.moments).toBe(0);
-      // Three chains a prepare (the sheet, the direction image, denim's derived image): none for moments.
-      expect(at.prep.mipGens).toBe(3 * at.prep.derives);
-      expect(await h.hook("__paint.slopeMoments(0)")).toBeNull();
-      await h.hook("__paint.setDetail(0.5)");
-      const changed = await info(h);
-      expect(changed.prep.derives).toBe(at.prep.derives + 1);
-      expect(changed.prep.moments).toBe(0);
-      expect(await h.hook("__paint.slopeMoments(0)")).toBeNull();
-    });
+  it("(d) the 8-bit sheet (nofloat=1) is derived, mipped and drawn as the float one; with its mips never built it is not", async () => {
+    const open = async (query: string, initScript?: string) => {
+      const h = await openPage(`${server.url}/test/pages/mips/index.html${query}`, { ...FROZEN, ...(initScript ? { initScript } : {}) });
+      try {
+        const { prep } = await info(h);
+        const frame = await h.shot();
+        expect(h.errors).toEqual([]);
+        return { prep, frame };
+      } finally {
+        await h.close();
+      }
+    };
+    const float = await open("");
+    const bytes = await open("?nofloat=1");
+    expect(bytes.prep.mipGens).toBe(3 * bytes.prep.derives);
+    expect(meanAbsDiff(float.frame, bytes.frame)).toBeLessThan(EIGHT_BIT);
+    // The planted fault: no chain is ever built, so the camera's trilinear read finds an incomplete texture.
+    const bare = await open("?nofloat=1", "WebGL2RenderingContext.prototype.generateMipmap = function () {};");
+    expect(meanAbsDiff(float.frame, bare.frame)).toBeGreaterThan(EIGHT_BIT);
   });
 });

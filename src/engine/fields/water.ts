@@ -223,7 +223,9 @@ ${rain ? "  waterRain(w, q, uTime, uSeed, uRain.x, uRain.y);\n" : ""}${touch ? "
   const textures: Record<string, TexImageSource> = { ...(rise ? { uWaterRiseMap: rise.map } : {}), ...(layer ? { uWaterLayer: layer.picture } : {}) };
   return {
     ...base,
-    props: { ...opts },
+    // The page's own list, which it goes on pushing to, is reported as it is at the time asked for. A touch in it that no ring
+    // can be drawn for is passed over at each draw (`touchUniforms`), so it is no fault of the options.
+    props: { ...opts, ...(Array.isArray(touch) ? { touch: () => touch } : {}) },
     with: (p) => water({ ...opts, ...p } as WaterOptions),
     init(gl, ctx) {
       return { ...base.init(gl, ctx), settleTicks, stateful: false };

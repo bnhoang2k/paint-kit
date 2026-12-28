@@ -23,7 +23,7 @@ describe("fields.weave tiling asserts", () => {
   it("writes the look into the GLSL with decimal points, wrapping thread ids by the count", () => {
     const g = weaveGlsl({ threads: 64 });
     expect(g).toContain("0.0055");
-    expect(g).toContain("floor(mod(ia + 0.5, n))");
+    expect(g).toContain("pkWrap(ia, n)");
     expect(g).not.toMatch(/e-\d/);
   });
   it("with() rebuilds under the same checks", () => {
@@ -53,10 +53,10 @@ describe("fields.weave colour setts", () => {
   });
   it("writes each run's edge into the slot lookup, wrapped by the repeat", () => {
     const g = weaveGlsl({ threads: 48, warp: PLAID, weft: [[1, 24], [2, 24]] });
-    expect(g).toContain("float k = mod(id, 48.0);");
+    expect(g).toContain("float k = pkWrap(id, 48.0);");
     expect(g).toContain("if (k < 10.0) return 3.0;");
     expect(g).toContain("if (k < 42.0) return 3.0;");
-    expect(g).toMatch(/float weaveWeftSlot\(float id\) \{\n  float k = mod\(id, 48.0\);[^\n]*\n  if \(k < 24.0\) return 1.0;\n  return 2.0;/);
+    expect(g).toMatch(/float weaveWeftSlot\(float id\) \{\n  float k = pkWrap\(id, 48.0\);[^\n]*\n  if \(k < 24.0\) return 1.0;\n  return 2.0;/);
   });
   it("with() rebuilds under the sett checks", () => {
     expect(() => weave({ threads: 48, warp: PLAID }).with!({ threads: 50 })).toThrow(/does not divide/);
@@ -113,7 +113,7 @@ describe("fields.weave yarn look (round 2: float shape, colour in the yarn, ragg
     expect(g).toContain("float hatch = 0.5 + 0.5 * cos(6.2831853 * turn);");
     expect(g).toMatch(/float wander = pkTileNoise\(vec2\(b \* 16\.0,/); // 48 / 3 pitches
     expect(g).toMatch(/vec2 cu = uv \+ 0\.00177083333333333\d+ \* jit;/); // half of 0.17 pitch at 48 threads
-    expect(g).toContain("weaveWarpSlot(floor(mod(floor(cu.x * n) + 0.5, n)))");
+    expect(g).toContain("weaveWarpSlot(pkWrap(floor(cu.x * n), n))");
     expect(g).not.toMatch(/e-\d/);
   });
   it("an undyed named yarn still writes no slot channel", () => {

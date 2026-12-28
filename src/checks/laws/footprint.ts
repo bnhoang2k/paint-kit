@@ -51,14 +51,17 @@
 // Verdict (`footprintVerdict`): (a) the larger shift's reading (the page's change over the reference's) is under
 // `relight.footprintShimmer`; (b) the mean's reading is under `relight.footprintMean`. Where a sun path is declared,
 // the line prints the width as information; it never moves the status. A fail outranks a partial.
+import { lumAt } from "../../engine/colour.ts";
 import type { Vec3 } from "../../engine/palette.ts";
 import type { Camera } from "../../engine/types.ts";
+import { cross, sub, unit } from "../../engine/vec.ts";
 import { hideText, round } from "../frames.ts";
 import { openPage, type PageHandle, type Rgba } from "../harness.ts";
 import type { CheckOpts, Scheme, Target } from "../types.ts";
 import { lawVerdict, airLightsOff, json, lawSchemeReading, MIN_SET_PX, RELIGHT_T, restore, type Ctx, type LawResult, type LightInfo, type LawPart } from "./ctx.ts";
 import { linearRgba } from "./haze.ts";
 import { linearReadError } from "./headroom.ts";
+import { SHEET_READ } from "./surface.ts";
 import { frameToPage, lawCamera, type LawView } from "./view.ts";
 import type { ThresholdName } from "../threshold.ts";
 
@@ -84,12 +87,6 @@ export const footprintInstants = (t0: number): number[] => Array.from({ length: 
 
 type Perspective = Extract<Camera, { kind: "perspective" }>;
 
-const sub = (a: readonly number[], b: readonly number[]): Vec3 => [a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!];
-const cross = (a: readonly number[], b: readonly number[]): Vec3 => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
-const unit = (a: Vec3): Vec3 => {
-  const l = Math.hypot(a[0], a[1], a[2]);
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
 
 /**
  * The camera turned about its eye so the image moves by (dx, dy) px (x right, y down) at the frame's centre, in a
@@ -253,8 +250,13 @@ export type FootprintReading =
 /** The limits: `relight.footprintShimmer` (8-bit levels) and `relight.footprintMean` (relative). The width has none (header). */
 export type FootprintLimits = { shimmer: number; mean: number };
 
-const WORD = { pass: "pass", fail: "FAIL", partial: "PARTIAL" } as const;
 const rel = (a: number, b: number) => Math.abs(a / b - 1);
+
+/** How far the instants' means lie apart, over their mean: 0 when nothing moved, or when the time was not stepped. */
+const spreadOf = (v: readonly number[]) => (Math.max(...v) - Math.min(...v)) / (v.reduce((a, b) => a + b, 0) / v.length);
+
+/** How many instants a reading holds on the page and on the reference: what was read, not what was planned. */
+const instantsRead = (r: Extract<FootprintReading, { px: number }>) => Math.min(r.mean.pageEach.length, r.mean.refEach.length);
 
 /** The measured keys of a reading (none when it was not read). */
 export function footprintMeasured(r: FootprintReading): Record<string, number> {
@@ -273,7 +275,9 @@ export function footprintMeasured(r: FootprintReading): Record<string, number> {
     "footprint.px": r.px,
     "footprint.refScale": r.ref.scale,
     "footprint.refMs": r.ref.ms,
-    "footprint.instants": r.mean.instants.length,
+    "footprint.instants": instantsRead(r),
+    "footprint.pageSpread": spreadOf(r.mean.pageEach),
+    "footprint.refSpread": spreadOf(r.mean.refEach),
   };
   if (r.readMs !== undefined) m["footprint.readMs"] = r.readMs;
   if (r.width && !("notRead" in r.width)) {
@@ -298,7 +302,7 @@ export function footprintVerdict(r: FootprintReading, lim: FootprintLimits): Law
   }
   {
     const m = rel(r.mean.page, r.mean.ref);
-    const mt = `the mean luminance over ${r.mean.instants.length} instants is ${round(r.mean.page, 5)} against the ${r.ref.scale}x reference's ${round(r.mean.ref, 5)}, off by ${round(m, 4)}`;
+    const mt = `the mean luminance over ${instantsRead(r)} instants is ${round(r.mean.page, 5)} against the ${r.ref.scale}x reference's ${round(r.mean.ref, 5)}, off by ${round(m, 4)}`;
     const mOk = m < lim.mean;
     // The width is information only (header): printed where a sun path is declared, never judged.
     let wt = "";
@@ -307,19 +311,32 @@ export function footprintVerdict(r: FootprintReading, lim: FootprintLimits): Law
     else wt = `; the sun's path is ${round(r.width.page.width, 2)} px wide at half height against the reference's ${round(r.width.ref.width, 2)} px, off by ${round(rel(r.width.page.width, r.width.ref.width), 4)} (reported, not judged)`;
     parts.push(mOk ? { tag: "b", status: "pass", text: `${where} ${mt}, under ${lim.mean}${wt}` } : { tag: "b", status: "fail", text: `the far mean departs from the reference (${mt}, not under ${lim.mean})${wt}` });
   }
-  return lawVerdict("footprint", parts, footprintMeasured(r), { a: ["footprintShimmer"], b: ["footprintMean"] });
+  return lawVerdict("footprint", parts, footprintMeasured(r), { a: ["footprintShimmer"], b: ["footprintMean"] }, r);
+}
+
+/** Rows of the page's frame, top down: from `top`, up to but not with `end`. */
+export type Rows = { top: number; end: number };
+
+/** The rows the far third's pixels lie in: the only part of a frame the law reads once it has them. */
+export const farRows = (far: FarThird): Rows => ({ top: far.top, end: Math.ceil(far.cut) });
+
+/** A frame `w` x `h` px of `n` values a pixel, 0 outside `rows`: a band's values where the far third's indices look for them. */
+export function inFrame(band: ArrayLike<number>, w: number, h: number, rows: Rows, n: number): Float32Array {
+  const out = new Float32Array(w * h * n);
+  out.set(band, rows.top * w * n);
+  return out;
 }
 
 /**
- * The linear luminance of the open page's whole frame, box-averaged `k` x `k` down, rows top down: reduced in the page,
- * so a reference frame of REF_SCALE^2 times the pixels sends only the page's frame's worth back.
+ * The linear luminance of `rows` of the open page's frame, box-averaged `k` x `k` down (`rows` counts averaged rows): only
+ * those rows are drawn and read, and they are reduced in the page, so a reference frame of REF_SCALE^2 times the pixels
+ * sends only the page's frame's worth back. `w` and `h` are the whole averaged frame's; `y` is 0 outside `rows`.
  */
-export async function linearLumDown(h: PageHandle, k: number): Promise<{ w: number; h: number; y: Float32Array }> {
-  const r = await h.hook<{ w: number; h: number; b64: string }>(
-    `(() => { const W = innerWidth, H = innerHeight, k = ${k}, w = Math.floor(W / k), h = Math.floor(H / k); const out = new Float32Array(w * h); const l = __paint.linear(0, 0, W, H); const d = l.data; for (let y = 0; y < h * k; y++) { const row = Math.floor(y / k) * w; for (let x = 0; x < w * k; x++) { const i = (y * W + x) * 4; out[row + Math.floor(x / k)] += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / (k * k); } } const b = new Uint8Array(out.buffer); let s = ""; for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000)); return { w, h, b64: btoa(s) }; })()`,
+export async function linearLumDown(h: PageHandle, k: number, rows: Rows): Promise<{ w: number; h: number; y: Float32Array }> {
+  const r = await h.hookPacked<{ w: number; h: number; y: number[] }>(
+    `(() => { const W = innerWidth, k = ${k}, w = Math.floor(W / k), n = ${rows.end - rows.top}; const out = new Float32Array(w * n); const l = __paint.linear(0, ${rows.top * k}, W, n * k); const d = l.data; for (let y = 0; y < n * k; y++) { const row = Math.floor(y / k) * w; for (let x = 0; x < w * k; x++) { const i = (y * W + x) * 4; out[row + Math.floor(x / k)] += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / (k * k); } } return { w, h: Math.floor(innerHeight / k), y: Array.from(out) }; })()`,
   );
-  const buf = Buffer.from(r.b64, "base64");
-  return { w: r.w, h: r.h, y: new Float32Array(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)) };
+  return { w: r.w, h: r.h, y: inFrame(r.y, r.w, r.h, rows, 1) };
 }
 
 /** The footprint law's reading on an open page (header). Puts the camera and every light back. */
@@ -329,13 +346,13 @@ export async function readFootprint(c: Ctx, scale = REF_SCALE): Promise<Footprin
   const tStart = Date.now();
   try {
     const [w, h] = await c.h.hook<[number, number]>("[innerWidth, innerHeight]");
-    const grid = await c.h.hookPacked<SlotGrid>("(() => { const s = __paint.stats(); const r = __paint.sheetRegion(0, 0, innerWidth, innerHeight); return { slot: r.slot, w: s.sheetW, h: s.sheetH }; })()");
+    const grid = await c.h.hookPacked<SlotGrid>(`(() => { const { slot, w, h } = ${SHEET_READ}; return { slot, w, h }; })()`);
     const lin = await linearRgba(c, w, h);
     const full = c.th("relight.fullCoverage");
     const far = farThird({ camera: cam, w, h }, grid, (p) => lin[p * 4 + 3]! >= full);
     if (!far || far.px.length < MIN_SET_PX) return { notRead: `the far third holds ${far?.px.length ?? 0} px whose ray meets the plane on a fully covered surface, ${FOOT_ERODE} px inside its slot, under ${MIN_SET_PX}` };
     const lum = new Float32Array(w * h);
-    for (let p = 0; p < lum.length; p++) lum[p] = 0.2126 * lin[p * 4]! + 0.7152 * lin[p * 4 + 1]! + 0.0722 * lin[p * 4 + 2]!;
+    for (let p = 0; p < lum.length; p++) lum[p] = lumAt(lin, p * 4);
     // (a), the page's frames
     const base = await c.h.shot();
     const camX = footShifted(cam, 0.5, 0, h);
@@ -345,26 +362,24 @@ export async function readFootprint(c: Ctx, scale = REF_SCALE): Promise<Footprin
     await c.h.hook(`__paint.setCamera(${json(camY)})`);
     const sy = await c.h.shot();
     await c.h.hook(`__paint.setCamera(${json(cam)})`);
-    // (b) and (a)'s reference
-    const tRef = Date.now();
-    const ref = await reference(c, cam, w, h, scale, far.px);
-    const ms = Date.now() - tRef;
-    const shimmer = { x: meanAbsRgb(base, sx, far.px), y: meanAbsRgb(base, sy, far.px), refX: meanAbsRgb(ref.base, ref.x, far.px), refY: meanAbsRgb(ref.base, ref.y, far.px) };
     // (b) over the instants: k = 0 is the law's time (read above); the rest step the open page's time.
+    const rows = farRows(far);
     const t0 = c.t ?? RELIGHT_T;
     const instants = footprintInstants(t0);
     const pageEach = [meanOver(lum, far.px)];
     try {
       for (const t of instants.slice(1)) {
         await c.h.hook(`__paint.setTime(${t})`);
-        const l = await linearRgba(c, w, h);
-        const y = new Float32Array(w * h);
-        for (const p of far.px) y[p] = 0.2126 * l[p * 4]! + 0.7152 * l[p * 4 + 1]! + 0.0722 * l[p * 4 + 2]!;
-        pageEach.push(meanOver(y, far.px));
+        pageEach.push(meanOver((await linearLumDown(c.h, 1, rows)).y, far.px));
       }
     } finally {
       await c.h.hook(`__paint.setTime(${t0})`);
     }
+    // (b) and (a)'s reference
+    const tRef = Date.now();
+    const ref = await reference(c, cam, w, h, scale, far);
+    const ms = Date.now() - tRef;
+    const shimmer = { x: meanAbsRgb(base, sx, far.px), y: meanAbsRgb(base, sy, far.px), refX: meanAbsRgb(ref.base, ref.x, far.px), refY: meanAbsRgb(ref.base, ref.y, far.px) };
     const refEach = [meanOver(ref.lum, far.px), ...ref.later];
     const avg = (v: readonly number[]) => v.reduce((a, b) => a + b, 0) / v.length;
     const mean = { page: avg(pageEach), ref: avg(refEach), instants, pageEach, refEach };
@@ -383,25 +398,26 @@ export async function readFootprint(c: Ctx, scale = REF_SCALE): Promise<Footprin
   }
 }
 
-/** The reference's frames: its linear luminance and its three display frames (unmoved, turned sideways, turned down), each box-averaged down to the page's frame. */
+/** The reference's far rows: their linear luminance and their three display frames (unmoved, turned sideways, turned down), each box-averaged down to the page's frame, and the far third's mean at each later instant. */
 type Reference = { lum: Float32Array; later: number[]; base: { data: Float32Array }; x: { data: Float32Array }; y: { data: Float32Array } };
 
-/** The reference (header): the page's URL opened at `scale` times the frame, the same scheme, its luminance and display frames box-averaged down. */
-async function reference(c: Ctx, cam: Perspective, w: number, h: number, scale: number, far: Int32Array): Promise<Reference> {
+/** The reference (header): the page's URL opened at `scale` times the frame, the same scheme, its luminance and display frames box-averaged down, in the far third's rows. */
+async function reference(c: Ctx, cam: Perspective, w: number, h: number, scale: number, far: FarThird): Promise<Reference> {
+  const rows = farRows(far);
   const dark = await c.h.hook<boolean>("matchMedia('(prefers-color-scheme: dark)').matches");
-  const r = await openPage(c.h.url, { width: w * scale, height: h * scale, dpr: 1, dark, readyTimeout: 120_000 });
+  const r = await openPage(c.h.url, { width: w * scale, height: h * scale, dpr: 1, dark, readyTimeout: 120_000, hold: true, paints: true });
   try {
     await hideText(r);
     await airLightsOff({ h: r, lights: await r.hook<LightInfo[]>("__paint.lights()") });
     // The law's camera first, so the luminance and the display frames read the same view even where the page's own
     // paint-time camera differs from the one the law read.
     await r.hook(`__paint.setCamera(${json(cam)})`);
-    const down = await linearLumDown(r, scale);
+    const down = await linearLumDown(r, scale, rows);
     if (down.w !== w || down.h !== h) throw new Error(`footprint: the reference reads ${down.w} x ${down.h} after averaging down, not the page's ${w} x ${h}`);
     const frame = async () => {
-      const f = boxDownRgb(await r.shot(), scale);
-      if (f.w !== w || f.h !== h) throw new Error(`footprint: the reference's display frame reads ${f.w} x ${f.h} after averaging down, not the page's ${w} x ${h}`);
-      return f;
+      const f = boxDownRgb(await r.shot(undefined, { x: 0, y: rows.top * scale, width: w * scale, height: (rows.end - rows.top) * scale }), scale);
+      if (f.w !== w || f.h !== rows.end - rows.top) throw new Error(`footprint: the reference's display frame reads ${f.w} x ${f.h} after averaging down, not the ${w} x ${rows.end - rows.top} of the page's far rows`);
+      return { data: inFrame(f.data, w, h, rows, 4) };
     };
     const base = await frame();
     await r.hook(`__paint.setCamera(${json(footShifted(cam, 0.5 * scale, 0, h * scale))})`);
@@ -413,7 +429,7 @@ async function reference(c: Ctx, cam: Perspective, w: number, h: number, scale: 
     const later: number[] = [];
     for (const t of footprintInstants(c.t ?? RELIGHT_T).slice(1)) {
       await r.hook(`__paint.setTime(${t})`);
-      later.push(meanOver((await linearLumDown(r, scale)).y, far));
+      later.push(meanOver((await linearLumDown(r, scale, rows)).y, far.px));
     }
     return { lum: down.y, later, base, x, y };
   } finally {

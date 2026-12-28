@@ -28,12 +28,15 @@
 // there). The border is named in the line.
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import path from "node:path";
-import { exportDims } from "../engine/export.ts";
+import { linearToSrgb } from "../engine/colour.ts";
+import { exportDims, encodeNormal } from "../engine/export.ts";
+import { colorFileOf, exportSwatch } from "./export-write.ts";
 import { hasHook, hideText, open } from "./frames.ts";
 import { openPage, type Rgba } from "./harness.ts";
 import { srgbToOklab } from "./image.ts";
-import { RELIGHT_T } from "./laws/ctx.ts";
-import { checkScheme, KEY_KINDS } from "./relight.ts";
+import { KEY_KINDS, RELIGHT_T } from "./laws/ctx.ts";
+import { onlyMeasured } from "./measured.ts";
+import { checkScheme } from "./relight.ts";
 import { plainOf } from "./colour-led.ts";
 import { REPO_ROOT } from "./root.ts";
 import { serveRoot } from "./serve.ts";
@@ -79,14 +82,6 @@ export function worstTenth(v: ArrayLike<number>): number {
   return s / k;
 }
 
-/** The median of `v`; NaN for none. */
-export function median(v: ArrayLike<number>): number {
-  const n = v.length;
-  if (n === 0) return NaN;
-  const sorted = Float64Array.from(v as ArrayLike<number>).sort();
-  return n % 2 ? sorted[(n - 1) / 2]! : (sorted[n / 2 - 1]! + sorted[n / 2]!) / 2;
-}
-
 /**
  * The per-pixel OKLab distance x 100 between two same-size frames, over the pixels `border` px or more from every edge:
  * `mean`, `worstTenth` and the pixel count. A frame size mismatch throws.
@@ -110,7 +105,7 @@ export function frameDistance(a: Rgba, b: Rgba, border = 0): { mean: number; wor
 /** The largest absolute difference of two same-size RGBA byte pictures over R, G and B (8-bit levels). */
 export function maxAbsDiff(a: ArrayLike<number>, b: ArrayLike<number>): number {
   if (a.length !== b.length) throw new Error(`export: pictures differ in size: ${a.length} vs ${b.length} bytes`);
-  let m = 0;
+  let m = a.length ? 0 : NaN; // two empty pictures do not agree
   for (let i = 0; i < a.length; i++) {
     if (i % 4 === 3) continue;
     m = Math.max(m, Math.abs(a[i]! - b[i]!));
@@ -142,6 +137,7 @@ export const PERIODICITY_SRC = `
     if (col[k] / n > level) { level = col[k] / n; axis = "x"; at = k; }
     if (row[k] / n > level) { level = row[k] / n; axis = "y"; at = k; }
   }
+  if (!n || col.some(Number.isNaN)) level = NaN; // no picture, or a level that is not a number: neither is a tile
   return { level, axis, at };
 `;
 
@@ -151,12 +147,13 @@ export const periodicityOf = new Function("a", "b", "n", PERIODICITY_SRC) as (a:
 /** Runs in the page: draws the swatch as it is and shifted by half a tile, and reads each picture's periodicity on the raw maps. */
 const PERIODICITY = (size: number) => `(() => {
   const periodicity = (a, b, n) => { ${PERIODICITY_SRC} };
-  const srgb = (c) => (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055); // linearToSrgb, src/engine/export.ts
+  const srgb = ${linearToSrgb.toString()};
+  const unit = ${encodeNormal.toString()};
   const levels = (m, kind) => {
     const n = m.size, out = new Float32Array(n * n * 3);
     for (let p = 0; p < n * n; p++) for (let c = 0; c < 3; c++) {
       const v = m[kind][p * 4 + (kind === "rough" ? 1 : c)];
-      out[p * 3 + c] = 255 * (kind === "albedo" ? srgb(v) : kind === "normal" ? v * 0.5 + 0.5 : v);
+      out[p * 3 + c] = 255 * (kind === "albedo" ? srgb(v) : kind === "normal" ? unit(v) : v);
     }
     return out;
   };
@@ -180,7 +177,8 @@ const REBUILDABLE_LIGHTS: readonly string[] = ["key", "lamp", "glow", "sky", "su
 export type ExportReading = {
   meanDE: number;
   worstTenthDE: number;
-  keyDrift: number;
+  /** Null when the swatch has no key light to move. */
+  keyDrift: number | null;
   /** One reading per picture; null when `tile.repeat` is false (the swatch does not promise a tile). */
   seams: { name: SeamPicture; reading: SeamReading }[] | null;
   /** The `relight` relief law read on the relit page (a plain-paint swatch: `plainSlopeRelief`). */
@@ -217,14 +215,12 @@ const DECODE = (urls: string[]) => `(async () => {
  * when the export refuses the swatch (the gate turns a throw into a partial).
  */
 export async function readExport(target: Target, opts: CheckOpts): Promise<ExportReading> {
-  // Loaded here, not at the top: export-write imports the gate, which imports this file (the registry), so a top-level import would make a cycle.
-  const { exportSwatch, colorFileOf } = await import("./export-write.ts");
   const swatch = target.swatch;
   if (swatch === undefined || target.file === undefined) throw new Error("export: the target is not a swatch folder");
   const seed = opts.seed ?? swatch.seeds[0] ?? 1;
-  const view = swatch.view ?? { width: 640, height: 640 };
+  const view = swatch.view;
   // The pictures are the view's own width x height (its aspect, `exportDims`), unless the short side passes CHECK_MAX_SIZE: then they are scaled down to it.
-  const { size, dims, border } = checkPictureSize(view);
+  const { size, border } = checkPictureSize(view);
 
   // (1) The live swatch in the reduced model, light scheme, at each key position. Read and closed before any export.
   const live = await open(target, { ...opts, seed, dark: false }, { t: RELIGHT_T, hold: true });
@@ -286,7 +282,7 @@ export async function readExport(target: Target, opts: CheckOpts): Promise<Expor
     const urls = [file("a", color), file("a", "normal.png"), file("a", "rough.png"), ...(key >= 0 ? [file("b", color)] : [])];
 
     // The pictures as written, decoded (what three.js reads).
-    const dec = await openPage(`${server!.url}/package.json`, { width: 64, height: 64, dpr: 1 });
+    const dec = await openPage(`${server!.url}/package.json`, { width: 64, height: 64, dpr: 1, paints: false });
     let pics: { w: number; h: number; px: Buffer }[];
     try {
       const r = await dec.hook<{ w: number; h: number; data: string }[]>(DECODE(urls));
@@ -294,7 +290,7 @@ export async function readExport(target: Target, opts: CheckOpts): Promise<Expor
     } finally {
       await dec.close();
     }
-    const keyDrift = key >= 0 ? maxAbsDiff(pics[0]!.px, pics[3]!.px) : 0;
+    const keyDrift = key >= 0 ? maxAbsDiff(pics[0]!.px, pics[3]!.px) : null;
     let seams: ExportReading["seams"] = null;
     if (swatch.tile.repeat !== false) {
       const pg = await open(target, { ...opts, seed, dark: false }, { t: RELIGHT_T, hold: true });
@@ -309,7 +305,7 @@ export async function readExport(target: Target, opts: CheckOpts): Promise<Expor
     // (3) The relit page: the swatch's own lights and tokens on the exported pictures.
     const cfg = { color: urls[0], normal: urls[1], rough: urls[2], metres: swatch.tile.metres, lights, tokens, detail: swatch.detail, seed };
     const relitUrl = `${server!.url}/src/checks/export-relit.html?cfg=${encodeURIComponent(JSON.stringify(cfg))}`;
-    const relit = await openPage(relitUrl, { width: view.width, height: view.height, dpr: 1, seed, detail: swatch.detail, t: RELIGHT_T, dark: false });
+    const relit = await openPage(relitUrl, { width: view.width, height: view.height, dpr: 1, seed, detail: swatch.detail, t: RELIGHT_T, dark: false, paints: true });
     const relitFrames: Rgba[] = [];
     try {
       await hideText(relit);
@@ -374,7 +370,7 @@ export function exportVerdict(r: ExportReading, lim: ExportLimits): CheckResult 
   const problems: string[] = [];
   if (!(r.meanDE <= lim.meanDE)) problems.push(`the relit swatch is off the live one: mean OKLab distance x100 ${f(r.meanDE)} over ${lim.meanDE}`);
   if (!(r.worstTenthDE <= lim.worstTenthDE)) problems.push(`the worst tenth of its pixels is off: ${f(r.worstTenthDE)} over ${lim.worstTenthDE}`);
-  if (!(r.keyDrift <= lim.keyDrift)) problems.push(`the colour picture follows the light: it differs by ${f(r.keyDrift, 0)} levels between the key's two positions, over ${lim.keyDrift}`);
+  if (r.keyDrift !== null && !(r.keyDrift <= lim.keyDrift)) problems.push(`the colour picture follows the light: it differs by ${f(r.keyDrift, 0)} levels between the key's two positions, over ${lim.keyDrift}`);
   if (r.relief.status === "fail") problems.push(`the relit swatch lost its relief: ${r.relief.line}`);
   for (const s of r.seams ?? []) {
     const k = s.reading;
@@ -382,18 +378,18 @@ export function exportVerdict(r: ExportReading, lim: ExportLimits): CheckResult 
       problems.push(`the ${s.name} picture has a seam: drawn shifted by half a tile it differs from itself rolled by half a tile by ${f(k.level)} levels (summed over R, G, B, the mean along ${k.axis} ${k.at}), over ${lim.seam[s.name]}`);
     }
   }
-  const measured: Record<string, number> = { meanDE: r.meanDE, worstTenthDE: r.worstTenthDE, keyDrift: r.keyDrift, size: r.size, px: r.px };
+  const measured: Record<string, number> = { meanDE: r.meanDE, worstTenthDE: r.worstTenthDE, ...(r.keyDrift === null ? {} : { keyDrift: r.keyDrift }), size: r.size, px: r.px };
   for (const s of r.seams ?? []) {
     measured[`seam.${s.name}`] = s.reading.level;
     measured[`seam.${s.name}.at`] = s.reading.at;
   }
   const seamText = r.seams ? `seams ${r.seams.map((s) => `${s.name} ${f(s.reading.level)}`).join(", ")} levels` : "seams not read (tile.repeat is false)";
-  const read = `${r.size} px pictures, ${r.positions} key position${r.positions > 1 ? "s" : ""}${r.border ? `, ${r.border} px border left out` : ""}; meanDE ${f(r.meanDE)}, worstTenthDE ${f(r.worstTenthDE)}, keyDrift ${f(r.keyDrift, 0)}; relief ${r.relief.status}; ${seamText}`;
+  const read = `${r.size} px pictures, ${r.positions} key position${r.positions > 1 ? "s" : ""}${r.border ? `, ${r.border} px border left out` : ""}; meanDE ${f(r.meanDE)}, worstTenthDE ${f(r.worstTenthDE)}, keyDrift ${r.keyDrift === null ? "not read (no key light to move)" : f(r.keyDrift, 0)}; relief ${r.relief.status}; ${seamText}`;
   if (problems.length > 0) return { name: "export", status: "fail", line: `export FAIL (${problems.join("; ")}; ${read})`, measured };
-  const status = r.relief.status === "pass" ? "pass" : "partial";
+  const status = r.relief.status === "pass" && r.keyDrift !== null ? "pass" : "partial";
   // A plain-paint swatch prints its skip (the reason) on the pass line.
   const tail = status !== "pass" || r.relief.measured["relief.plain"] ? `; ${r.relief.line}` : "";
-  return { name: "export", status, line: `export ${status === "pass" ? "pass" : "PARTIAL"} (${read}${tail})`, measured };
+  return onlyMeasured("export", { name: "export", status, line: `export ${status === "pass" ? "pass" : "PARTIAL"} (${read}${tail})`, measured }, r);
 }
 
 /** The `export` check: reads the swatch (`readExport`) and judges it against its thresholds. PARTIAL when the relit page cannot rebuild the swatch. */

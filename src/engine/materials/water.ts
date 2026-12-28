@@ -27,7 +27,7 @@
 // absorption, and the page compiles none of it.
 //
 // `glint` (Phase 4 Task 6; `body` only): the sea's own sun glint in place of the kit's round highlight, ported from the
-// experiment's lobe (glsl/ocean.ts GLSL_SEA_GLINT: Gaussian slopes, Smith masking, Schlick Fresnel, no cap). `scale` is its
+// experiment's lobe (glsl/ocean.ts glslSeaGlint: Gaussian slopes, Smith masking, Schlick Fresnel, no cap). `scale` is its
 // overall level (the owner's value by eye, never a default); `glitter` breaks the glint into cells of the footprint's size
 // that flicker at `rate` cycles a second and travel downwind at `drift` m/s (default 0), with `density` the coverage at a footprint of 0.006 m^2 and the floor of it, 0.035 density (builder: 15 Hz
 // is half of 30 fps, the most a frame rate shows). It compiles only under a perspective camera (the footprint's spread is
@@ -45,6 +45,7 @@
 // lights/sky.ts `pkSurroundSpread` reads it). Under the ortho camera none of it compiles.
 import type { Field, Material } from "../types.ts";
 import type { PullTarget } from "../spectrum.ts";
+import { roundSpreadGlsl } from "../glsl/footprint.ts";
 
 export type WaterMaterialOptions = {
   /** The floor, a tone map (see the header); exactly one of `under` and `body`. */
@@ -73,19 +74,11 @@ export type WaterMaterialOptions = {
 export const GLITTER_MAX_RATE = 15;
 
 // Under a perspective camera (Phase 4 Task 28): the slope spread of the waves the footprint did not draw (Water.v,
-// glsl/water.ts waterUndrawn) widens the highlight. The round lobe (shade.ts specLobe) is Blinn-Phong with exponent
-// e = mix(8, 128, 1 - rough); read as a Gaussian of the half vector's slope, its variance along each axis is about
-// 1 / (e + 2) (the Blinn-Phong to Beckmann match, alpha^2 = 2 / (e + 2), alpha^2 the mean squared slope over both axes).
-// A surface whose slopes spread by v.x + v.y more mean squared slope gives the lobe convolved with that spread:
-// alpha^2 grows by v.x + v.y, so e' = 2 / alpha'^2 - 2, never under the lobe's widest, 8 (rough 1). m.spec is scaled by
-// (e' + 2) / (e + 2), so the lobe's integral, the light the far waves carried, is kept as it widens (builder: the lobe's
-// integral over the half vector's slope is about 2 pi / (e + 2)). Round, not streaked: the lobe takes one rough, so the
-// spread's two axes are summed. With no spread (every wave drawn, or a still pool) the lobe is left exactly as it was.
+// glsl/water.ts waterUndrawn) widens the round highlight with its light kept (glsl/footprint.ts roundSpreadGlsl). Round,
+// not streaked: the lobe takes one rough, so the spread's two axes are summed. With no spread (every wave drawn, or a
+// still pool) the lobe is left exactly as it was.
 const SPREAD_GLSL = `  if (w.spread.x + w.spread.y > 0.0) {
-    float e = mix(8.0, 128.0, 1.0 - m.rough);
-    float e2 = max(2.0 / (2.0 / (e + 2.0) + w.spread.x + w.spread.y) - 2.0, 8.0);
-    m.rough = 1.0 - (e2 - 8.0) / 120.0;
-    m.spec *= (e2 + 2.0) / (e + 2.0);
+${roundSpreadGlsl("w.spread.x + w.spread.y")}
   }`;
 
 const bad = (what: string, v: unknown): never => {
@@ -137,8 +130,6 @@ const GLINT_GLSL = `
 
 export function water(opts: WaterMaterialOptions): Material {
   if ((opts.under === undefined) === (opts.body === undefined)) bad("takes exactly one of under (a floor) and body (a ramp position)", opts.under === undefined ? "neither" : "both");
-  // Foam was removed on 2026-12-03 (no bar ran it): a page that still passes it is told, not silently ignored.
-  if ("foam" in opts) bad("has no foam option (removed: no bar ran it)", JSON.stringify((opts as { foam?: unknown }).foam));
   if (opts.glint != null && opts.body === undefined) bad("glint reads the sea: give body, not under", JSON.stringify(opts.glint));
   if (opts.body !== undefined) return deep(opts);
   const absorb = opts.absorb ?? null;
@@ -252,7 +243,7 @@ ${SPREAD_GLSL}
 /**
  * Throws a RangeError when a material on the paint absorbs (`absorb` set) and the water field declares no `metres`:
  * the path through the water is in metres, and the field's depths are in short-side units. It runs where both are
- * known: `paint()` and `Painter.set` (through paint.ts `check`) and the hook's `setField` (`EngineHandle.setFields`).
+ * known: `paint()` and `Painter.set` (through options.ts `check`) and the hook's `setField` (`EngineHandle.setFields`).
  * The water field is the one whose shade chunk defines `waterAt` (as `shadeSource` finds it); with none, the shade
  * pass's own error names `fields.water`.
  */

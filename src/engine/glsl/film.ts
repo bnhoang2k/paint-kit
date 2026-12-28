@@ -30,6 +30,7 @@
 // nothing here comes from its code); the glTF KHR_materials_iridescence README (OPD, Schlick, the 1.5 base index);
 // Wikipedia, "Fresnel equations" (r = (n1 - n2) / (n1 + n2) at normal incidence, and the e^(-i omega t) convention);
 // Johnson and Christy, Phys. Rev. B 9, 5056, 1974 (iron).
+import { luminance } from "../colour.ts";
 import { spectrumLut } from "../spectrum.ts";
 import { spectrumWhite } from "./spectrum.ts";
 
@@ -51,7 +52,7 @@ export function filmLineSum(): number {
   let sum = 0;
   for (let i = 0; i < FILM_TAPS; i++) {
     const j = i * 2 * 3;
-    sum += 0.2126 * lut[j]! * white[0] + 0.7152 * lut[j + 1]! * white[1] + 0.0722 * lut[j + 2]! * white[2];
+    sum += luminance([lut[j]! * white[0], lut[j + 1]! * white[1], lut[j + 2]! * white[2]]);
   }
   return sum;
 }
@@ -80,7 +81,7 @@ export function filmPhase(ior: number, base: "metal" | "dielectric", nm: number)
 }
 
 /**
- * The planted fault film-place-hue (paint.ts TEST_FAULTS): nm of first-order bright wavelength between one bin's two
+ * The planted fault film-place-hue (faults.ts TEST_FAULTS): nm of first-order bright wavelength between one bin's two
  * halves, Task 14's unit for a visible shift (glsl/grating.ts PLACE_HUE_SLOPE).
  */
 export const FILM_PLACE_HUE_NM = 20;
@@ -89,17 +90,10 @@ export const FILM_PLACE_HUE_APART = 288 / 960;
 /** The wavelength at which film-place-hue reads the base phase: iron's middle row, the design note's check value. */
 export const FILM_PLACE_HUE_AT = FILM_IRON[1].nm;
 
-/**
- * The planted fault film-place-hue's OPD offset, nm per canvas width. The first-order bright wavelength is
- * OPD / (1 - phi / 2 pi), so 20 nm of it is 20 (1 - phi / 2 pi) nm of OPD, over the panels' distance.
- */
-export const filmPlaceHueSlope = (ior: number, base: "metal" | "dielectric"): number =>
-  (FILM_PLACE_HUE_NM * (1 - filmPhase(ior, base, FILM_PLACE_HUE_AT) / (2 * Math.PI))) / FILM_PLACE_HUE_APART;
-
 const f = (v: number) => v.toFixed(4);
 
 /**
- * GLSL ES 3.0 chunk, after `GLSL_SPECTRUM` and `GLSL_SURF` (it reads MatOut and `specLobe`):
+ * GLSL ES 3.0 chunk, after `GLSL_SPECTRUM` and `glslSurf` (it reads MatOut and `specLobe`):
  * `vec3 filmSpec(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec)`, the film's highlight from a light at unit
  * direction `l`, before the light's colour and level. MatOut's `film` holds x the thickness in nm, y the film's index,
  * z the pull amount and w the pull target (0 nearest, 1 ground); `filmBase` is 0 dielectric, 1 metal. The shade pass
@@ -155,7 +149,7 @@ vec3 filmSpec(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
   opd += 120.0 * uTime;
 #endif
 #ifdef PK_FAULT_FILM_PLACE_HUE
-  // The planted fault film-place-hue: the OPD gains an offset that ramps with the pixel's x (filmPlaceHueSlope), read
+  // The planted fault film-place-hue: the OPD gains an offset that ramps with the pixel's x (FILM_PLACE_HUE_NM of the first-order bright wavelength over the panels' distance; that wavelength is OPD / (1 - phi / 2 pi)), read
   // through this page's own base phase, so film of one thickness and angle shows another colour at another place.
   opd += ${f(FILM_PLACE_HUE_NM)} * (1.0 - pk_filmBase(ior, m.filmBase, ${f(FILM_PLACE_HUE_AT)}).y / PK_FILM_TAU) / ${f(FILM_PLACE_HUE_APART)} * pkFrag().x / uView.x;
 #endif

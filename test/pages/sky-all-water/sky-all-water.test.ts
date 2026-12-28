@@ -14,7 +14,7 @@
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/sky-all-water/sky-all-water.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { threshold } from "../../../src/checks/threshold.ts";
@@ -59,7 +59,7 @@ describe("the sky law on an all-water page", () => {
     expect(partsAt(part, "pass", "c"), part.line).toEqual(["c"]);
     expect(part.measured["sky.matte"], "no matte reading").toBeUndefined();
     expect(part.measured["sky.others"], "no (b) reading").toBeUndefined();
-  }, 120_000);
+  });
 
   // Task 7b fix round 1: a frozen disc fails at the shrunk swing. The reviewer measured 587.97 px off (limit 8) at
   // "swung 25.5" with the centre-only search; re-read after the whole-disc rule: 575.33 px off at "swung 25" (limit 8 then; relight.sunPlace now).
@@ -67,7 +67,7 @@ describe("the sky law on an all-water page", () => {
     const part = await on(["sky"], "fault=sun-fixed", 1, scheme);
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "c", "fail")).toMatch(new RegExp(`^the sun's disc is not where its light is: .* px off; key B: swung \\d+(\\.5)? degrees to keep the sun in view, not within ${threshold("relight.sunPlace", null)}`));
-  }, 120_000);
+  });
 
   it.each(BOTH)("sky-mirror-unscaled (the sky the water mirrors ignores its level) fails the pool patch's (a): seed 1 %s", async (scheme) => {
     const t = resolveTarget(path.join(ROOT, "test/faults/sky-mirror-unscaled"), {}, server.url);
@@ -76,7 +76,7 @@ describe("the sky law on an all-water page", () => {
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "a", "fail")).toMatch(/^pool does not scale with the sky/);
     expect(partText(part, "a", "fail"), "the dome holds").not.toMatch(/^dome|; dome/);
-  }, 120_000);
+  });
 
   // sky-albedo cannot fail here: it lights the painted dome with the page's ambient lights, of which this page has none, so
   // the pool's reflection (the surround's own radiance) is untouched. (Its `pkSkyAmbient` is declared in lights/surround.ts
@@ -88,18 +88,18 @@ describe("the sky law on an all-water page", () => {
     expect(partText(part, "a", "partial")).toMatch(/^matte: \d+ px, under 400/);
     expect(part.line).not.toContain("(a) matte: not applicable");
     expect(part.status, part.line).not.toBe("pass");
-  }, 120_000);
+  });
 });
 
 describe("the mirror law on an all-water page", () => {
   it("takes the sea's index (f0 from ior 1.33) and passes: the expected curve is Schlick over the sea's normals, the air held off (Task 2d)", async () => {
     const part = await on(["mirror"], "", 1, "light");
     expect(part.status, part.line).toBe("pass");
-  }, 120_000);
+  });
 
   it("reads the water's index from the ocean field's report, so it reads the page and does not stop at no water field", async () => {
     const part = await on(["mirror"], "", 1, "light");
     expect(part.line).not.toMatch(/no water field/);
     expect(part.line).toMatch(/f0 0\.0201 from ior 1\.330/);
-  }, 120_000);
+  });
 });

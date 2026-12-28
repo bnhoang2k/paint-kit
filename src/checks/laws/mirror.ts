@@ -104,6 +104,8 @@
 // over 1 on (c) and fails (a)), and a ceiling would need its own fault. A reflection that is black fails (c). (c) is
 // partial when the swap does not reach the sky (fill.ts's rules) or the expected move is under the noise floor
 // (MOVE_STEPS times the dither noise u).
+import { luminance } from "../../engine/colour.ts";
+import { overKnee, yOf } from "./pixels.ts";
 import { isBare, readSheet, texelOf } from "./surface.ts";
 import { buildRamp, type Vec3 } from "../../engine/palette.ts";
 import { f0OfIor, schlick } from "../../engine/glsl/fresnel.ts";
@@ -113,7 +115,7 @@ import { round } from "../frames.ts";
 import type { Rgba } from "../harness.ts";
 import type { CheckOpts, Scheme, Target } from "../types.ts";
 import { frameRay, frameToPage, cameraWhy, lawCamera, type LawView } from "./view.ts";
-import { lawVerdict, allTokenNames, RELIGHT_T, inlineTokens, json, KNEE_8BIT, LIN8, MIN_SET_PX, putTokensBack, restore, surroundLight, tokenColours, turnOfTilt, unsetLine, type Ctx, type LawResult, lawSchemeReading, type LawPart } from "./ctx.ts";
+import { lawVerdict, allTokenNames, RELIGHT_T, inlineTokens, json, LIN8, MIN_SET_PX, putTokensBack, restore, surroundLight, tokenColours, turnOfTilt, unsetLine, type Ctx, type LawResult, lawSchemeReading, type LawPart } from "./ctx.ts";
 import { tokenAt } from "./fill.ts";
 
 /**
@@ -139,9 +141,8 @@ export type MirrorTilt = {
   u: number;
   /** The sky's radiance in the mirror direction, from the tokens (linear). */
   sky: Vec3;
-  /** The set's mean of A - B (the reflection alone) and of B (the sky's mirror at 0), linear. */
+  /** The set's mean of A - B (the reflection alone) linear. */
   reflection: Vec3;
-  rest: Vec3;
   /** (b): the sum over the set of |Y_B - Y_C|, the sum of Y_C, and the set pixels C lights (C: the sky at level 0). */
   left: { diff: number; base: number; lit: number };
 };
@@ -167,8 +168,6 @@ export type MirrorReading =
 
 export type MirrorLimits = { fit: number; gone: number; move: number };
 
-const W709 = [0.2126, 0.7152, 0.0722] as const;
-const lum = (c: Vec3) => W709[0] * c[0] + W709[1] * c[1] + W709[2] * c[2];
 
 /**
  * (c)'s noise floor (header): (c) is partial when the expected move |E' - E| is under MOVE_STEPS times the dither noise
@@ -191,7 +190,7 @@ export type MoveInput = { R: Vec3; R2: Vec3; E: Vec3; E2: Vec3; noiseVar: Vec3 }
 export function moveShare(m: MoveInput): { share: number | null; read: number; raw: number; want: number; kappa: number; noise: number; dark: boolean } {
   const dE: Vec3 = [m.E2[0] - m.E[0], m.E2[1] - m.E[1], m.E2[2] - m.E[2]];
   const want = Math.hypot(...dE);
-  const kappa = lum(m.R) / lum(m.E);
+  const kappa = luminance(m.R) / luminance(m.E);
   if (!(kappa > 0) || !Number.isFinite(kappa)) return { share: null, read: NaN, raw: 0, want, kappa, noise: NaN, dark: true };
   const noise = Math.sqrt(Math.max(...m.noiseVar)) / kappa;
   const raw = want > 0 ? ((m.R2[0] - m.R[0]) * dE[0] + (m.R2[1] - m.R[1]) * dE[1] + (m.R2[2] - m.R[2]) * dE[2]) / kappa / want : 0;
@@ -205,7 +204,7 @@ export function moveShare(m: MoveInput): { share: number | null; read: number; r
  * move (null: not read; `dark`: the reflection is black at the last tilt, before or after).
  */
 export function mirrorNumbers(r: Exclude<MirrorReading, { notRead: string }>): { shares: number[]; wants: number[]; fit: number; gone: number | null; lit: number; move: number | null; moveRaw: number | null; moveWant: number | null; moveNoise: number | null; moveKappa: number | null; moveRead: number | null; dark: boolean } {
-  const shares = r.tilts.map((t) => lum(t.reflection) / lum(t.sky));
+  const shares = r.tilts.map((t) => luminance(t.reflection) / luminance(t.sky));
   const wants = r.tilts.map((t) => t.want ?? schlick(r.f0, t.c));
   const fit = Math.max(...shares.map((s, k) => (s > 0 ? Math.abs(Math.log(s / wants[k]!)) : Infinity)));
   const last = r.tilts.at(-1)!;
@@ -273,7 +272,7 @@ export function mirrorVerdict(r: MirrorReading, lim: MirrorLimits): LawResult {
     const t = `with the surround's two tokens swapped (a sky's zenith and horizon, a studio's walls and hue panel) the reflection at ${r.tilts.at(-1)!.b} deg, divided by its (a) factor ${round(n.moveKappa!, 4)}, moves ${round(n.moveRaw!, 5)} along the expected reflection's change of ${round(n.moveWant!, 5)} (linear RGB; dither noise ${round(n.moveNoise!, 7)}): ${round(n.move, 4)} of it`;
     parts.push(n.move > lim.move ? { tag: "c", status: "pass", text: `${t}, over ${lim.move}` } : { tag: "c", status: "fail", text: `the reflection does not follow the sky's tokens: ${t}, not over ${lim.move}` });
   }
-  return lawVerdict("mirror", parts, mirrorMeasured(r), { a: ["mirrorFit"], b: ["mirrorGone"], c: ["mirrorMove"] });
+  return lawVerdict("mirror", parts, mirrorMeasured(r), { a: ["mirrorFit"], b: ["mirrorGone"], c: ["mirrorMove"] }, r);
 }
 
 /** A tilt [0, b]'s turned normal's cosine to the view (+z), its mirror direction r and r's cosine to `up`. */
@@ -318,7 +317,7 @@ function swapPositions(light: SurroundInfo): { a: number; b: number; names: [str
 }
 
 /** The props that turn the surround off for C (header): level 0, for every surround (a studio's level scales the whole room). */
-const surroundOff = (): Record<string, unknown> => ({ level: 0 });
+const SURROUND_OFF = { level: 0 };
 
 /**
  * A perspective page's pixel: its index, row, view cosine c, its mirror direction r (unit) and that direction's cosine
@@ -355,24 +354,18 @@ export function bandSky(pix: readonly CameraPixel[], sky: (q: CameraPixel) => Ve
       m[k] = m[k]! + L[k]! / pix.length;
       fm[k] = fm[k]! + (f * L[k]!) / pix.length;
     }
-    y += lum(L);
-    fy += f * lum(L);
+    y += luminance(L);
+    fy += f * luminance(L);
   }
   return { sky: m, want: y > 0 ? fy / y : 0, refl: fm };
 }
 
-/** The set's means of A - B and of B, linear. */
-function means(a: Rgba, b: Rgba, set: Int32Array): { reflection: Vec3; rest: Vec3 } {
+/** The set's mean of A - B (the reflection alone), linear. */
+function reflectionOf(a: Rgba, b: Rgba, set: Int32Array): Vec3 {
   const d: Vec3 = [0, 0, 0];
-  const o: Vec3 = [0, 0, 0];
-  for (const p of set)
-    for (let k = 0; k < 3; k++) {
-      const vb = LIN8[b.data[p * 4 + k]!]!;
-      d[k] = d[k]! + LIN8[a.data[p * 4 + k]!]! - vb;
-      o[k] = o[k]! + vb;
-    }
+  for (const p of set) for (let k = 0; k < 3; k++) d[k] = d[k]! + LIN8[a.data[p * 4 + k]!]! - LIN8[b.data[p * 4 + k]!]!;
   const n = set.length || 1;
-  return { reflection: d.map((v) => v / n) as Vec3, rest: o.map((v) => v / n) as Vec3 };
+  return d.map((v) => v / n) as Vec3;
 }
 
 /**
@@ -402,8 +395,8 @@ function leftOver(b: Rgba, c: Rgba, set: Int32Array): { diff: number; base: numb
   let base = 0;
   let lit = 0;
   for (const p of set) {
-    const yb = W709[0] * LIN8[b.data[p * 4]!]! + W709[1] * LIN8[b.data[p * 4 + 1]!]! + W709[2] * LIN8[b.data[p * 4 + 2]!]!;
-    const yc = W709[0] * LIN8[c.data[p * 4]!]! + W709[1] * LIN8[c.data[p * 4 + 1]!]! + W709[2] * LIN8[c.data[p * 4 + 2]!]!;
+    const yb = yOf(b, p);
+    const yc = yOf(c, p);
     diff += Math.abs(yb - yc);
     base += yc;
     if (c.data[p * 4]! > 0 || c.data[p * 4 + 1]! > 0 || c.data[p * 4 + 2]! > 0) lit++;
@@ -449,7 +442,7 @@ async function swapReading(c: Ctx, tok: Tokens, light: SurroundInfo, expectWith:
     mark();
     await c.h.hook(`__paint.setPalette(${json({ [tok.namedNames[ka]!]: tok.namedCss[kb], [tok.namedNames[kb]!]: tok.namedCss[ka] })})`);
     const s = await pair();
-    return { reflection: means(s.a, s.b, set).reflection, expected: { before, after }, noiseVar: noiseOf([before0.a, before0.b, s.a, s.b], set) };
+    return { reflection: reflectionOf(s.a, s.b, set), expected: { before, after }, noiseVar: noiseOf([before0.a, before0.b, s.a, s.b], set) };
   }
   const zt = tokenAt(tok.colours, pos.a);
   const ht = tokenAt(tok.colours, pos.b);
@@ -462,7 +455,7 @@ async function swapReading(c: Ctx, tok: Tokens, light: SurroundInfo, expectWith:
   mark();
   await c.h.hook(`__paint.setPalette(${json({ [tok.names[zt]!]: tok.css[ht], [tok.names[ht]!]: tok.css[zt] })})`);
   const s = await pair();
-  return { reflection: means(s.a, s.b, set).reflection, expected: { before, after }, noiseVar: noiseOf([before0.a, before0.b, s.a, s.b], set) };
+  return { reflection: reflectionOf(s.a, s.b, set), expected: { before, after }, noiseVar: noiseOf([before0.a, before0.b, s.a, s.b], set) };
 }
 
 /**
@@ -649,7 +642,7 @@ export async function readMirror(c: Ctx): Promise<MirrorReading> {
       // One set of frames: the view turns along the frame's columns, not by a tilt (header).
       const ab = await pair();
       await c.h.hook(`__paint.setLight(${sky}, null)`);
-      await c.h.hook(`__paint.setLight(${sky}, ${json(surroundOff())})`);
+      await c.h.hook(`__paint.setLight(${sky}, ${json(SURROUND_OFF)})`);
       const C = await c.h.shot();
       await c.h.hook(`__paint.setLight(${sky}, null)`);
       const { a: A, b: B } = ab;
@@ -669,7 +662,7 @@ export async function readMirror(c: Ctx): Promise<MirrorReading> {
           const t = ty * grid.w + tx;
           if (!isBare(grid, t, full) || Math.round(grid.slot[t]!) !== mi) continue;
           const p = y * A.w + x;
-          if (!(A.data[p * 4]! <= KNEE_8BIT && A.data[p * 4 + 1]! <= KNEE_8BIT && A.data[p * 4 + 2]! <= KNEE_8BIT)) continue;
+          if (overKnee(A, p)) continue;
           const d = ray.dir;
           const u = d[0] * up[0] + d[1] * up[1] - d[2] * up[2];
           if (!(u > 0)) {
@@ -704,7 +697,7 @@ export async function readMirror(c: Ctx): Promise<MirrorReading> {
         const L0 = surroundWith(tok.colours, tok.named, light, up);
         const tilts: MirrorTilt[] = bands.map((band, k) => {
           const m = seaMeans(seaBands[k]!.facets, seaBands[k]!.qs, L0);
-          return { b: angle(band), c: band.c, u: band.u, sky: m.sky, want: lum(m.sky) > 0 ? lum(m.refl) / lum(m.sky) : 0, ...means(A, B, band.set), left: leftOver(B, C, band.set) };
+          return { b: angle(band), c: band.c, u: band.u, sky: m.sky, want: luminance(m.sky) > 0 ? luminance(m.refl) / luminance(m.sky) : 0, reflection: reflectionOf(A, B, band.set), left: leftOver(B, C, band.set) };
         });
         const lastBand = seaBands.at(-1)!;
         const swap = await swapReading(c, tok, light, (cols, nm) => seaMeans(lastBand.facets, lastBand.qs, surroundWith(cols, nm, light, up)).refl, bands.at(-1)!.set, { a: A, b: B }, pair, () => (swapped = true));
@@ -712,7 +705,7 @@ export async function readMirror(c: Ctx): Promise<MirrorReading> {
       }
       const tilts: MirrorTilt[] = bands.map((band) => {
         const s = bandSky(band.pix, skyNow, f0);
-        return { b: angle(band), c: band.c, u: band.u, sky: s.sky, want: s.want, ...means(A, B, band.set), left: leftOver(B, C, band.set) };
+        return { b: angle(band), c: band.c, u: band.u, sky: s.sky, want: s.want, reflection: reflectionOf(A, B, band.set), left: leftOver(B, C, band.set) };
       });
       const last = bands.at(-1)!;
       const swap = await swapReading(c, tok, light, (cols, nm) => bandSky(last.pix, along(surroundWith(cols, nm, light, up)), f0).refl, last.set, { a: A, b: B }, pair, () => (swapped = true));
@@ -723,7 +716,7 @@ export async function readMirror(c: Ctx): Promise<MirrorReading> {
       await c.h.hook(`__paint.setTilt([0, ${g.b}])`);
       const ab = await pair();
       await c.h.hook(`__paint.setLight(${sky}, null)`);
-      await c.h.hook(`__paint.setLight(${sky}, ${json(surroundOff())})`);
+      await c.h.hook(`__paint.setLight(${sky}, ${json(SURROUND_OFF)})`);
       frames.push({ ...ab, c: await c.h.shot() });
     }
     await c.h.hook(`__paint.setLight(${sky}, null)`);
@@ -734,7 +727,7 @@ export async function readMirror(c: Ctx): Promise<MirrorReading> {
     for (let p = 0; p < f0.w * f0.h; p++) {
       const t = texel(p);
       if (!isBare(grid, t, full) || Math.round(grid.slot[t]!) !== mi) continue;
-      if (frames.every(({ a }) => a.data[p * 4]! <= KNEE_8BIT && a.data[p * 4 + 1]! <= KNEE_8BIT && a.data[p * 4 + 2]! <= KNEE_8BIT)) list.push(p);
+      if (!frames.some(({ a }) => overKnee(a, p))) list.push(p);
     }
     if (list.length < MIN_SET_PX) return { notRead: `${list.length} px of the water are read (fully covered, no ink, every channel under the finish's shoulder at every tilt), under ${MIN_SET_PX}` };
     const set = Int32Array.from(list);
@@ -742,7 +735,7 @@ export async function readMirror(c: Ctx): Promise<MirrorReading> {
     const side = Math.min(f0.w, f0.h);
     const ps: Vec3[] = list.map((p) => [((p % f0.w) + 0.5 - f0.w / 2) / side, (f0.h / 2 - (Math.floor(p / f0.w) + 0.5)) / side, 0]);
     const skyNow = surroundWith(tok.colours, tok.named, light, up);
-    const tilts: MirrorTilt[] = geo.map((g, k) => ({ b: g.b, c: g.c, u: g.u, sky: meanAlong(skyNow, ps, g.r), ...means(frames[k]!.a, frames[k]!.b, set), left: leftOver(frames[k]!.b, frames[k]!.c, set) }));
+    const tilts: MirrorTilt[] = geo.map((g, k) => ({ b: g.b, c: g.c, u: g.u, sky: meanAlong(skyNow, ps, g.r), reflection: reflectionOf(frames[k]!.a, frames[k]!.b, set), left: leftOver(frames[k]!.b, frames[k]!.c, set) }));
     // (c): the surround's two tokens, swapped, at the last tilt (where the tilt is still held).
     const last = geo.at(-1)!;
     const lastF = schlick(f0OfIor(pool.ior), last.c);

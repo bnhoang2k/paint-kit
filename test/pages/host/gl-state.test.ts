@@ -25,8 +25,10 @@
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../../src/checks/harness.ts";
+import { shoulder } from "../../../src/checks/laws/headroom.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import { HOST_CAMERA_SET } from "../../../src/engine/camera.ts";
+import { linearToSrgb } from "../../../src/engine/colour.ts";
 import { parseCssColor } from "../../../src/engine/palette.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -234,12 +236,8 @@ const toCss = (region: number[], q: [number, number], n: number) => {
   return px;
 };
 
-/** sRGB encode and the finish's shoulder (src/engine/finish.ts `srgbEncode`, `_shoulder`), as test/pages/linear/linear.test.ts. */
-const encode = (c: number) => (c < 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
-const KNEE = 0.8;
-const shoulder = (c: number) => Math.min(c, KNEE) + (1 - KNEE) * (1 - Math.exp(-Math.max(c - KNEE, 0) / (1 - KNEE)));
 /** RGBA16F keeps 11 significant bits: one rounding of a value is at most 2^-11 of it. Its largest effect in 8-bit levels after the finish. */
-const halfLevels = (c: number) => 255 * Math.abs(encode(shoulder(c * (1 + 2 ** -11))) - encode(shoulder(c)));
+const halfLevels = (c: number) => 255 * Math.abs(linearToSrgb(shoulder(c * (1 + 2 ** -11))) - linearToSrgb(shoulder(c)));
 
 /**
  * (d) ground shadow: shadow.html?bare=1&ground=1's call drawn in linear output over a float target filled with that
@@ -283,9 +281,9 @@ const readShadow = async (page: string) => {
         const shot = alone.shot.data[(y * alone.shot.w + x) * 4 + k]!;
         // One 8-bit level: the display's dither (half a level) plus its 8-bit rounding (half a level), the plan's
         // bound. Less two RGBA16F roundings of the host's target: the fill stored in it, and the blended result.
-        patchWorst = Math.max(patchWorst, Math.abs(255 * encode(shoulder(v[k]!)) - shot) - 2 * halfLevels(v[k]!));
+        patchWorst = Math.max(patchWorst, Math.abs(255 * linearToSrgb(shoulder(v[k]!)) - shot) - 2 * halfLevels(v[k]!));
         // Reported only: the same with no half-float term.
-        raw = Math.max(raw, Math.abs(255 * encode(shoulder(v[k]!)) - shot));
+        raw = Math.max(raw, Math.abs(255 * linearToSrgb(shoulder(v[k]!)) - shot));
         darkest[name] = Math.min(darkest[name]!, v[k]! / filled[i]!.v[k]!);
         keptFill[name] = Math.max(keptFill[name]!, Math.abs(v[k]! - filled[i]!.v[k]!));
       }

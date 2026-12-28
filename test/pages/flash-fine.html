@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit fine flash</title>
+<!-- A checkerboard of 1 CSS px squares whose light and dark squares swap at 5 Hz. No eye sees it flash, and nor does the
+     flash check at full size: each 4 px box holds as many light squares as dark ones. At half size one square in four is
+     drawn, all of one kind, so the whole view flashes. The check must read such a seed again whole. Like flash-2hz.html it
+     does not use the engine: a minimal `window.__paint` hook draws the frame for `setTime(t)`. -->
+<style>
+  :root { --light: oklch(0.97 0 0); --dark: oklch(0.2 0 0); }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  canvas { display: block; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<canvas></canvas>
+<script>
+  const HZ = 5;
+  const canvas = document.querySelector("canvas");
+  const [w, h] = [(canvas.width = innerWidth), (canvas.height = innerHeight)];
+  const css = getComputedStyle(document.documentElement);
+  // The two phases, drawn once each.
+  const phases = [0, 1].map((phase) => {
+    const c = new OffscreenCanvas(w, h);
+    const g = c.getContext("2d");
+    g.fillStyle = css.getPropertyValue("--dark");
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = css.getPropertyValue("--light");
+    for (let y = 0; y < h; y++) for (let x = (y + phase) % 2; x < w; x += 2) g.fillRect(x, y, 1, 1);
+    return c;
+  });
+  const g = canvas.getContext("2d");
+  const draw = (t) => g.drawImage(phases[Math.floor(t * HZ * 2 + 1e-9) % 2], 0, 0);
+  draw(Number(new URLSearchParams(location.search).get("t") ?? 0));
+  window.__paint = { ready: true, setTime: draw, stats: () => ({ frames: 0 }) };
+</script>
+</body>
+</html>

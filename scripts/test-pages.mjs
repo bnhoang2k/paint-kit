@@ -1,27 +1,31 @@
 #!/usr/bin/env node
-// Runs the whole page suite as a series of vitest commands, each capped under 150 s, and resumes.
-//   node scripts/test-pages.mjs [--build] [--fresh] [--only <text>] [--cap <seconds>] [--group <seconds>] [--jobs <k>]
+// Runs the whole page suite as a series of vitest commands, each capped under 150 s (one slow test may take longer), and resumes.
+//   node scripts/test-pages.mjs [--build] [--fresh] [--only <text>] [--cap <seconds>] [--one-cap <seconds>] [--group <seconds>] [--jobs <k>]
 //                               [--state <path>] [--steps <n>]
 // --build runs `pnpm build` once at the start (never between steps). --fresh forgets saved results (not durations).
 // --steps n starts at most n vitest commands, then stops and exits 3 ("run again to resume"), so one call with
-// --steps 1 stays under a 150 s shell limit. In that mode a step that already has a solo result (failed or skipped)
+// --steps 1 stays under a 150 s shell limit (a single test that is slower does not: give --cap 145 to have it killed). In that mode a step that already has a solo result (failed or skipped)
 // is not run again; only a passed or recorded result is read back, so repeated calls walk the whole suite once.
-// --jobs k runs up to k vitest commands at once, the longest first (default 1). A step that fails or times out
+// --jobs k runs up to k vitest commands at once, the longest first (default 1), and never more than test/pages/limits.ts gives. A step that fails or times out
 // while others ran beside it is run again alone at the end, and only that solo result counts: a page test is judged
 // on an idle machine, as with --jobs 1.
 // A file runs as one command. A file that hits the cap, or whose recorded time is over the group budget, is split:
 // its tests are packed in file order into commands of at most --group seconds of recorded time (default 100), and a
 // test with no recorded time runs alone. A group that hits the cap is split into one command per test.
-// Each result is saved in node_modules/.cache/paint-kit/pages-runner.json, so a re-run skips what passed.
+// Each result is saved in node_modules/.cache/paint-kit/pages-runner.json, so a re-run skips what passed. A test that
+// passed over its time limit (test/pages/limits.ts), where the limits are judged, is not kept: the next run times it again.
 // Each test's time is saved in pages-runner.durations.json beside it. Durations outlive a stamp change and --fresh:
 // they only plan the commands (split, pack, order), and never decide a result. Delete the file to forget them.
 // A command that hits the cap is killed with its process group plus its whole descendant tree (Chromium leads its own group).
-// Saved results carry a stamp (HEAD, diff of test/src/bars/scripts and the config files, untracked files, dist build time); a changed stamp discards them.
+// Saved results carry a stamp (the seeds of the run, HEAD, diff of test/src/bars/scripts and the config files, untracked files, dist build time); a changed stamp discards them.
 import { spawn, execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { statSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { loadavg } from "node:os";
 import path from "node:path";
+import { HANG_S, LIMITS } from "../test/pages/limits.ts";
+import { EVERY_SEED } from "../test/pages/seeds.ts";
+import { report, saveTimes } from "../test/pages/time-report.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const args = process.argv.slice(2);
@@ -31,15 +35,21 @@ const STATE = path.resolve(opt("--state") ?? path.join(ROOT, "node_modules/.cach
 const scratch = (n) => path.join(path.dirname(STATE), `${path.basename(STATE, ".json")}.${n}.json`);
 const DURATIONS = scratch("durations");
 const CAP_MS = Number(opt("--cap") ?? 145) * 1000;
+// A command of one test cannot be split, so it gets the time vitest gives a test, and 25 s to start and stop. With --cap it is held to that, unless --one-cap gives it its own.
+const ONE_TEST_CAP_MS = opt("--one-cap") !== undefined ? Number(opt("--one-cap")) * 1000 : opt("--cap") === undefined ? (HANG_S + 25) * 1000 : CAP_MS;
 const GROUP_S = Number(opt("--group") ?? 100);
-const JOBS = Number(opt("--jobs") ?? 1);
+const ASKED = Number(opt("--jobs") ?? 1);
+// Each command drives a browser, as a worker of a whole run does: no more of them than that run would have.
+const JOBS = Math.min(ASKED, LIMITS.workers);
 const STEPS = opt("--steps") === undefined ? Infinity : Number(opt("--steps"));
 if (!(STEPS >= 1) || (STEPS !== Infinity && !Number.isInteger(STEPS))) { console.error("--steps takes a whole number of at least 1"); process.exit(2); }
-if (!(JOBS >= 1) || !Number.isInteger(JOBS)) { console.error("--jobs takes a whole number of at least 1"); process.exit(2); }
+if (!(ASKED >= 1) || !Number.isInteger(ASKED)) { console.error("--jobs takes a whole number of at least 1"); process.exit(2); }
 if (!(GROUP_S > 0)) { console.error("--group takes a number of seconds above 0"); process.exit(2); }
 // Fixed cost of one command (vitest start, page server, browser launch) added to a group's recorded test time:
 // 10 s, or a tenth of the group budget when that is smaller (the runner's own test packs 1 s tests).
 const OVERHEAD_S = Math.min(10, GROUP_S / 10);
+if (JOBS < ASKED) console.log(`--jobs ${ASKED}: ${JOBS} at once, the most this machine or its job queue gives (test/pages/limits.ts)`);
+console.log(`time: a command is stopped after ${CAP_MS / 1000} s, a command of one test after ${ONE_TEST_CAP_MS / 1000} s`);
 let steps = 0;
 const canSpend = () => steps < STEPS;
 const only = opt("--only");
@@ -56,6 +66,7 @@ const untracked = sh("git", ["ls-files", "--others", "--exclude-standard", "--",
 const untrackedHash = createHash("sha1");
 for (const f of untracked) untrackedHash.update(f).update(readFileSync(path.join(ROOT, f)));
 const stamp = {
+  seeds: EVERY_SEED ? "all" : "first",
   head: sh("git", ["rev-parse", "HEAD"]).trim(),
   diff: createHash("sha1").update(sh("git", ["diff", "HEAD", "--", "test", "src", "bars", "swatches", "scripts", "vitest.pages.config.ts", "package.json", "pnpm-lock.yaml"])).digest("hex"),
   untracked: untrackedHash.digest("hex"),
@@ -87,7 +98,7 @@ if (!state.stamp || JSON.stringify(state.stamp) !== JSON.stringify(stamp) || arg
   // Harvest the old results' times before they go: the next run plans its commands from them.
   for (const [k, u] of Object.entries(state.units ?? {})) learn(k, u);
   saveDurations();
-  if (existsSync(STATE)) console.log(args.includes("--fresh") ? "saved results discarded: --fresh" : "saved results discarded: no stamp, or HEAD, tracked diff, untracked test/bars/src files or dist build changed since they were saved");
+  if (existsSync(STATE)) console.log(args.includes("--fresh") ? "saved results discarded: --fresh" : "saved results discarded: no stamp, or the seeds, HEAD, tracked diff, untracked test/bars/src files or dist build changed since they were saved");
   state = { units: {} };
 }
 state.stamp = stamp;
@@ -214,7 +225,7 @@ async function wholeFile(file, slot, tok) {
  */
 async function group(file, names, slot, tok) {
   const load = loadNow();
-  const r = await run([file, "-t", pattern(names)], scratch(`out-${slot}`));
+  const r = await run([file, "-t", pattern(names)], scratch(`out-${slot}`), names.length === 1 ? ONE_TEST_CAP_MS : CAP_MS);
   const solo = tok.solo;
   if (r.timedOut && names.length > 1) {
     console.log(`timeout  ${(r.ms / 1000).toFixed(1).padStart(6)} s  load ${load}  ${file} :: group of ${names.length}, split into one command per test`);
@@ -319,7 +330,24 @@ const listFailed = files.filter((f) => state.units[f]?.listFailed).length;
 const bad = count("failed") + count("timeout") + listFailed;
 const waiting = inScope.filter(([, u]) => pendingSolo(u)).length;
 if (waiting) console.log(`\n${waiting} step${waiting > 1 ? "s" : ""} failed beside others and wait for the solo pass; they count as failed until it runs`);
-const over = inScope.flatMap(([k, u]) => (u.secs > 120 ? [`${u.secs} s  ${k}`] : []));
-if (over.length) console.log(`\nsteps over 120 s:\n  ${over.join("\n  ")}`);
-console.log(`\nsummary: ${count("passed")} passed / ${count("failed") + listFailed} failed / ${count("timeout")} timed out / ${count("skipped")} skipped; ${steps} command${steps === 1 ? "" : "s"}` + (spent ? `; stopped after ${STEPS} step${STEPS > 1 ? "s" : ""}, run again to resume` : bad ? "; re-run to resume" : ""));
-process.exit(spent ? 3 : bad ? 1 : 0);
+// Each test's own time, from the file that ran whole or from its own step: judged by the limits the whole vitest run has.
+const times = inScope.flatMap(([k, u]) => {
+  const [file, name] = k.split(" :: ");
+  if (name !== undefined) return [{ file, name, seconds: u.secs }];
+  return (u.tests ?? []).filter((t) => t.status === "passed" || t.status === "failed").map((t) => ({ file, name: t.title, seconds: t.ms / 1000 }));
+});
+const slow = report(times);
+console.log(`\n${slow.lines.join("\n")}`);
+// Not with --state: that run keeps its files apart, and may be of another repo's tests (test/runner).
+if (!spent && !only && opt("--state") === undefined) saveTimes(times, ROOT);
+// A slow reading is not kept as a pass: the next run times that test again, or each test of a file that is over.
+if (!spent && slow.failed) {
+  for (const [k] of inScope) {
+    const [file, name] = k.split(" :: ");
+    if (slow.keys.some((key) => key === file || (name === undefined ? key.startsWith(`${file} > `) : key === `${file} > ${name}`))) delete state.units[k];
+  }
+  save();
+  console.log("Run again to time them again.");
+}
+console.log(`summary: ${count("passed")} passed / ${count("failed") + listFailed} failed / ${count("timeout")} timed out / ${count("skipped")} skipped; ${steps} command${steps === 1 ? "" : "s"}` + (spent ? `; stopped after ${STEPS} step${STEPS > 1 ? "s" : ""}, run again to resume` : bad ? "; re-run to resume" : ""));
+process.exit(spent ? 3 : bad || slow.failed ? 1 : 0);

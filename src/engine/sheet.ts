@@ -28,7 +28,7 @@
 // written". `begin` starts param at 0. In a field's layer (`outDir`) alpha says "param written here": the engine clears
 // it to 0, so a field that draws only part of the sheet leaves the rest unwritten. `commit` overwrites where the
 // field wrote param and its coverage is above 0.5, as slot does.
-import { HEADER, VS_FULLSCREEN, bindTexture, locations, needs, program, quad, target, type Target } from "./gl.ts";
+import { HEADER, VS_FULLSCREEN, bindTexture, keep, locations, needs, program, quad, target, type Target } from "./gl.ts";
 import type { SheetChannel, SheetSample } from "./types.ts";
 
 /** GLSL: the sheet's decoders and the direction, rest and param encoders, which read no fragment position. */
@@ -183,33 +183,25 @@ export type SheetStore = Sheet & {
 type Programs = { commit: WebGLProgram; commitDir: WebGLProgram; probe: WebGLProgram };
 // The share pass's program, compiled on its first use (a perspective page's first derive), so an ortho page compiles
 // nothing it did not before.
-const shareCache = new WeakMap<WebGL2RenderingContext, Map<boolean, { prog: WebGLProgram; loc: (name: string) => WebGLUniformLocation | null }>>();
 function shareProgram(gl: WebGL2RenderingContext, float: boolean) {
-  let byFormat = shareCache.get(gl);
-  if (!byFormat) shareCache.set(gl, (byFormat = new Map()));
-  let p = byFormat.get(float);
-  if (!p) {
+  const p = keep(gl, `share, float ${float}`, () => {
     const prog = program(gl, VS_FULLSCREEN, HEADER + sheetDefines(float) + GLSL_SHEET + SHARE);
-    p = { prog, loc: locations(gl, prog) };
-    byFormat.set(float, p);
-  } else needs(gl, p.prog);
+    return { prog, loc: locations(gl, prog) };
+  });
+  needs(gl, p.prog);
   return p;
 }
-const cache = new WeakMap<WebGL2RenderingContext, Map<boolean, Programs>>();
 
 function programs(gl: WebGL2RenderingContext, float: boolean): Programs {
-  let byFormat = cache.get(gl);
-  if (!byFormat) cache.set(gl, (byFormat = new Map()));
-  let p = byFormat.get(float);
-  if (!p) {
+  const p = keep(gl, `sheet, float ${float}`, () => {
     const head = HEADER + sheetDefines(float) + GLSL_SHEET;
-    p = {
+    return {
       commit: program(gl, VS_FULLSCREEN, head + COMMIT),
       commitDir: program(gl, VS_FULLSCREEN, head.replace(HEADER, HEADER + "#define DIR_PASS\n") + COMMIT),
       probe: program(gl, VS_FULLSCREEN, HEADER + PROBE),
     };
-    byFormat.set(float, p);
-  } else for (const prog of Object.values(p)) needs(gl, prog);
+  });
+  for (const prog of Object.values(p)) needs(gl, prog);
   return p;
 }
 

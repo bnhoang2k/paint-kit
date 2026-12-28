@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { CHECKS, gate, type GateOpts } from "../../src/checks/gate.ts";
 import { closeBrowsers, openPage } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
+import { seedsToRun } from "../../test/pages/seeds.ts";
 
 afterAll(async () => {
   await closeBrowsers();
@@ -28,7 +29,7 @@ describe("01-lamp-on-paper", () => {
     { name: "relight, light scheme", opts: { checks: ["relight"], schemes: ["light"] } },
     { name: "relight, dark scheme", opts: { checks: ["relight"], schemes: ["dark"] } },
   ];
-  for (const seed of [1, 2, 3]) {
+  for (const seed of seedsToRun()) {
     for (const g of GROUPS)
       it(`01-lamp-on-paper gate passes at seed ${seed}, view default, ${g.name}`, async () => {
         const r = await gate(path.resolve(import.meta.dirname), { seeds: [seed], views: ["default"], ...g.opts });

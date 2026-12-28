@@ -17,9 +17,10 @@
 // `cell` and `grow` are each a number or a function of t, read at every draw and set as uniforms: a picture that
 // arrives (coarse to fine, pale to dark) changes them each frame with no shader compile and no texture upload, and
 // a frame still depends on t alone. The program is built at init.
-import { HEADER, locations, program } from "../gl.ts";
+import { HEADER, sharedProgram, type SharedProgram } from "../gl.ts";
 import { GLSL_SHEET, sheetDefines } from "../sheet.ts";
-import type { Field, RampColours } from "../types.ts";
+import { oncePerFrame, withStill } from "./still.ts";
+import type { Field, FieldRuntime, RampColours } from "../types.ts";
 
 export type HalftoneOptions = {
   /**
@@ -107,7 +108,11 @@ const growAt = (v: HalftoneOptions["grow"], t: number) => {
   return Number.isFinite(g) ? Math.min(1, Math.max(0, g)) : 0;
 };
 
-export function halftone(opts: HalftoneOptions): Field {
+/** The option as it is drawn: a cell or a grow that is not a number is the smallest one (`cellAt`, `growAt`), so no NaN is reported. */
+const orLeast = <T>(v: T, least: number): T | number => (Number.isNaN(v) ? least : v);
+
+export function halftone(given: HalftoneOptions): Field {
+  const opts: HalftoneOptions = { ...given, cell: orLeast(given.cell, MIN_CELL), grow: orLeast(given.grow, 0) };
   const angle = (opts.angle * Math.PI) / 180;
   return {
     kind: "points",
@@ -129,30 +134,37 @@ export function halftone(opts: HalftoneOptions): Field {
       const source = opts.source;
       upload(typeof source === "function" ? source(ctx.colours()) : source);
       const vao = gl.createVertexArray()!;
-      let built: { float: boolean; prog: WebGLProgram; loc: ReturnType<typeof locations> } | undefined;
+      let built: { float: boolean; shared: SharedProgram } | undefined;
       // Built for the sheet format at init (the sheet is float exactly when ctx.float is), so no draw compiles.
       const build = (float: boolean) => {
-        if (built) gl.deleteProgram(built.prog);
-        const prog = program(gl, HEADER + VS, HEADER + sheetDefines(float) + GLSL_SHEET + FS);
-        built = { float, prog, loc: locations(gl, prog) };
+        const shared = sharedProgram(gl, HEADER + VS, HEADER + sheetDefines(float) + GLSL_SHEET + FS);
+        built?.shared.release();
+        built = { float, shared };
         return built;
       };
       build(ctx.float);
-      return {
+      /**
+       * What a draw at `t` reads beyond the sheet: the cell, the growth and the CSS width. That is the surface's (the canvas
+       * standalone; 0 while it has no width); a host with no surface gives the rect's width over its pixel ratio.
+       */
+      const screenAt = (t: number): [cell: number, grow: number, width: number] => [cellAt(opts.cell, t), growAt(opts.grow, t), ctx.surface ? ctx.surface.cssWidth() : ctx.size.cssW];
+      const screen = oncePerFrame(screenAt);
+      let drawnWith = "";
+      const rt: FieldRuntime = {
         stateful: false,
         draw(sheet, t) {
-          const { prog, loc } = built && built.float === sheet.float ? built : build(sheet.float);
-          const cell = cellAt(opts.cell, t);
-          const grow = growAt(opts.grow, t);
-          // Sheet px per CSS px: the canvas's device pixels times sheetScale, read off the sheet itself. The CSS width is
-          // the surface's (the canvas standalone); a host with no surface gives the rect's width over its pixel ratio.
-          const css = Math.max(1, ctx.surface ? ctx.surface.cssWidth() || sheet.w : ctx.size.cssW);
+          const { shared } = built && built.float === sheet.float ? built : build(sheet.float);
+          const { loc } = shared;
+          const [cell, grow, width] = screen.got(t);
+          drawnWith = [cell, grow, width].join();
+          // Sheet px per CSS px: the canvas's device pixels times sheetScale, read off the sheet itself.
+          const css = Math.max(1, width || sheet.w);
           const cellPx = Math.max(1, cell * (sheet.w / css));
           const n = Math.ceil(Math.hypot(sheet.w, sheet.h) / cellPx) + 2;
           // The ink film: none at detail 0.5 and below, rising to INK_FILM at 1. Read at draw time (the dial is live).
           const film = INK_FILM * Math.min(1, Math.max(0, (ctx.detail - 0.5) * 2));
           sheet.out.bind();
-          gl.useProgram(prog);
+          shared.use();
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, tex);
           gl.uniform1i(loc("uSrc"), 0);
@@ -173,12 +185,13 @@ export function halftone(opts: HalftoneOptions): Field {
         // A picture toned from the palette is drawn again from the new palette; a canvas or bitmap stays as it is.
         ...(typeof source === "function" ? { palette: () => upload(source(ctx.colours())) } : {}),
         dispose() {
-          if (built) gl.deleteProgram(built.prog);
+          built?.shared.release();
           built = undefined;
           gl.deleteVertexArray(vao);
           gl.deleteTexture(tex);
         },
       };
+      return withStill(rt, (t) => screen.ask(t).join() === drawnWith);
     },
   };
 }

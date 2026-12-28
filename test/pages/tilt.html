@@ -10,7 +10,8 @@
      turn), eased with bar 01's lamp lag (tau 0.1 s). `?matte`: the same card flat and matte (tone 0.3), so only the
      tilt's turn of the normal can change its diffuse light (Task 16). `?tilt=none`: the same tilt with `drive: "none"`
      (only setTilt turns it); `?tilt=off`: no tilt option at all (Phase 4 Task 11: the two draw the same pixels until a
-     setTilt call, the spec's "Identity tilt"). tilt.test.ts reads these numbers; change both together. -->
+     setTilt call, the spec's "Identity tilt"). `?rough=` and `?aniso=`: the sheen's roughness (0.15) and anisotropy (0).
+     tilt.test.ts reads these numbers; change both together. -->
 <style>
   :root {
     --ground: oklch(0.93 0.02 85);
@@ -49,7 +50,7 @@
         glsl: `vec4 field(vec2 uv, vec2 q) { float r2 = dot(q, q) / (0.45 * 0.45); return vec4(${matte ? "0.0" : "0.06"} * max(1.0 - r2, 0.0), 1.0, 0.0, 0.0); }`,
       }),
     ],
-    materials: [matte ? materials.matte({ tone: 0.3 }) : materials.sheen({ roughness: 0.3, anisotropy: 0, tone: 0.3 })],
+    materials: [matte ? materials.matte({ tone: 0.3 }) : materials.sheen({ roughness: Number(query.get("rough") ?? 0.15), anisotropy: Number(query.get("aniso") ?? 0), tone: 0.3 })],
     lights: [lights.key({ dir: [0.15, 0.2, 1], level: 0.9 }), lights.ambient(0.2)],
     pointer: { ease: easeOfTau(0.1) },
     ...(drive === "off" ? {} : { tilt: { max: 20, drive: drive === "none" ? "none" : "pointer" } }),

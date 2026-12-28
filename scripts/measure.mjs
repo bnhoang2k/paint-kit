@@ -38,7 +38,7 @@ import * as banding from "../dist/src/checks/banding-grain.js";
 import { ExportPartial, readExport } from "../dist/src/checks/export.js";
 import { shareAt } from "../dist/src/checks/detail.js";
 import { hasHook, hideText, open } from "../dist/src/checks/frames.js";
-import { allViews, resolveTarget, viewTarget } from "../dist/src/checks/gate.js";
+import { allViews, resolveTarget, viewTarget } from "../dist/src/checks/target.js";
 import { cameraCheckReading } from "../dist/src/checks/camera-checks.js";
 import { absorbMeasured, absorbSchemeReading } from "../dist/src/checks/laws/absorb.js";
 import { bounceMeasured, bounceSchemeReading } from "../dist/src/checks/laws/bounce.js";
@@ -58,7 +58,7 @@ import { hazeMeasured, hazeSchemeReading } from "../dist/src/checks/laws/haze.js
 import { headroomMeasured, headroomSchemeReading } from "../dist/src/checks/laws/headroom.js";
 import { skyMeasured, skySchemeReading } from "../dist/src/checks/laws/sky.js";
 import { transmitPaperMeasured, transmitPaperSchemeReading } from "../dist/src/checks/laws/transmit-paper.js";
-import { disagreements } from "../dist/src/checks/limit-rule.js";
+import { disagreements, quietFaults, withReadings } from "../dist/src/checks/limit-rule.js";
 import { faultSwitch } from "../dist/src/checks/fault-page.js";
 import { closeBrowsers, openPage } from "../dist/src/checks/harness.js";
 import { meanOklab, oklabDistance } from "../dist/src/checks/image.js";
@@ -154,7 +154,7 @@ async function litLevel(target, opts) {
  * 960 x 600, dpr 1, t 2, detail 0.5. Only pages that set `window.__tone` can be read (no kept bar does).
  */
 async function toneSplit(target, opts) {
-  const h = await openPage(target.url, { dpr: 1, width: 960, height: 600, t: 2, detail: 0.5, ...opts });
+  const h = await openPage(target.url, { dpr: 1, width: 960, height: 600, t: 2, detail: 0.5, paints: true, ...opts });
   try {
     const boxes = await h.hook("window.__tone");
     if (!boxes?.card || !boxes?.desk) return { status: "partial", line: "no window.__tone boxes", measured: {} };
@@ -444,7 +444,7 @@ async function exportReading(target, opts) {
     if (e instanceof ExportPartial) return { status: "partial", line: `export PARTIAL (${e.message})`, measured: {} };
     throw e;
   }
-  const measured = { meanDE: r.meanDE, worstTenthDE: r.worstTenthDE, keyDrift: r.keyDrift, "relief.pictureSlope": r.relief.measured["relief.pictureSlope"], size: r.size, px: r.px };
+  const measured = { meanDE: r.meanDE, worstTenthDE: r.worstTenthDE, ...(r.keyDrift === null ? {} : { keyDrift: r.keyDrift }), "relief.pictureSlope": r.relief.measured["relief.pictureSlope"], size: r.size, px: r.px };
   // One seam reading per picture (color, normal, rough): the largest mean |shifted - rolled| along one column or row, in 8-bit levels summed over R, G, B (the threshold `export.seam.<picture>` is set from it), and where it sits.
   for (const s of r.seams ?? []) {
     measured[`seam.${s.name}`] = s.reading.level;
@@ -564,7 +564,7 @@ const LAW_OF = {
  * Task 43 step 3: the relight kind on a kit-only bar (bar 15) reads every declared law but those its own law kinds read on
  * that bar (OWN_KIND_LAWS; the bar is in each one's PAGES), through checkScheme's `only`. A relight cell on bar 15 read
  * whole took 363 s, past the shell's limit; the laws are read one after another with the page put back between them
- * (relight.ts `restore`), so the split reads the same values. `only` skips the custom-material pass, which a kit-only
+ * (ctx.ts `restore`), so the split reads the same values. `only` skips the custom-material pass, which a kit-only
  * bar has nothing for; any other page is read whole, as the gate reads it.
  */
 const OWN_KIND_LAWS = ["sky", "haze", "mirror", "footprint", "ocean", "headroom", "conserve"];
@@ -790,6 +790,7 @@ const ROWS = [
   ["render.blankStd", "render", (m) => [m.std], ["light"]],
   ["palette.moveShare", "palette", (m) => [m.movedShare], ["light"]],
   ["banding.maxRun", "banding", (m) => [m["run.light"], m["run.dark"], m["run.live"]], ["both", "live"]],
+  ["banding.maxRunDown", "banding", (m) => [m["runDown.light"], m["runDown.dark"], m["runDown.live"]], ["both", "live"]],
   ["banding.smoothMax (mask share)", "banding", (m) => [m["share.light"], m["share.dark"], m["share.live"]], ["both", "live"]],
   ["grain.floor / grain.ceiling", "banding", (m) => [m["grain.light"], m["grain.dark"]], ["both"]],
   // relief.diff is relative since Phase 2 Task 2b: mean RGB change over mean RGB brightness; read in both schemes.
@@ -1036,21 +1037,25 @@ function table(inFile, mdFile) {
   if (mdFile) writeFileSync(mdFile, md);
   console.log(JSON.stringify(summary, null, 1));
   printDisagreements(Object.fromEntries(Object.entries(th).map(([name, l]) => [name, nearest(name, l, all)])));
+  printQuietFaults(th, all);
 }
 
-/** A limit with its two readings replaced by the nearest ones in the cells, when the cells hold any for it. A fault's cell counts only on the failing side: a fault of another law reads honestly here. */
+/** The rows of the table that a limit judges. */
+const gatedRows = (name) => ROWS.filter(([key]) => key.split(" ")[0] === name && !/not gated|detail 0|printed/.test(key));
+
+/** A limit with the nearest readings in the cells (`withReadings`). A kind read on pages alone (`pagesOnly`) has its honest side there, bars included. */
 function nearest(name, l, all) {
-  if (!l.passes || l.kind === "constant") return l;
-  const rows = ROWS.filter(([key]) => key.split(" ")[0] === name && !/not gated|detail 0|printed/.test(key));
-  const of = (group) => rows.flatMap(([, kind, read, gated]) => vals(all.filter((c) => c.group === group && c.kind === kind && gated.includes(c.scheme)), read));
-  const over = l.passes === "over";
-  const honest = of("bar");
-  const fault = of("fault").filter((v) => (over ? v < l.value : v > l.value));
-  return {
-    ...l,
-    ...(honest.length ? { honest: over ? Math.min(...honest) : Math.max(...honest) } : {}),
-    ...(fault.length ? { fault: over ? Math.max(...fault) : Math.min(...fault) } : {}),
-  };
+  const of = (groups) => gatedRows(name).flatMap(([, kind, read, gated]) => vals(all.filter((c) => groups(kind).includes(c.group) && c.kind === kind && gated.includes(c.scheme)), read));
+  return withReadings(l, of((kind) => (KINDS[kind]?.pagesOnly ? ["bar", "page"] : ["bar"])), of(() => ["fault"]));
+}
+
+/** Prints the planted faults whose readings pass every limit of their kind. The gate may still fail one on a part that has no limit. */
+function printQuietFaults(th, all) {
+  const reads = Object.entries(th).flatMap(([name, limit]) =>
+    gatedRows(name).flatMap(([, kind, read, gated]) => all.filter((c) => c.group === "fault" && c.kind === kind && gated.includes(c.scheme)).map((c) => ({ fault: `${at(c.rel, c.view ?? "default")} (${kind}, seed ${c.seed}, ${c.scheme})`, limit, values: vals([c], read) }))),
+  );
+  const quiet = quietFaults(reads);
+  if (quiet.length) console.log(`\nPlanted faults that read honest on every limit of their kind (check that the gate still fails each):\n  ${quiet.join("\n  ")}`);
 }
 
 /** Prints, for each limit, where its readings and its rule disagree with its value. Never writes one. */

@@ -138,10 +138,11 @@ describe("artistRadiance", () => {
 
   it("is what surroundOf and surroundBright dispatch to", () => {
     const info = { id: "artistSky", props: artistSky(OPTS).props };
-    const d: Vec3 = [0.2, 0.7, 0.4];
-    const n = Math.hypot(...d);
-    const want = artistRadiance(c, OPTS.shape, SUN, UP, "none", d);
-    expect(surroundOf(info, ramp(), UP)([0, 0, 0], [d[0] / n, d[1] / n, d[2] / n])).toEqual(want);
+    const n = Math.hypot(0.2, 0.7, 0.4);
+    const d: Vec3 = [0.2 / n, 0.7 / n, 0.4 / n];
+    expect(surroundOf(info, ramp(), UP)([0, 0, 0], d)).toEqual(artistRadiance(c, OPTS.shape, SUN, UP, "none", d));
+    // a direction of any length gives the same light
+    artistRadiance(c, OPTS.shape, SUN, UP, "none", [0.2, 0.7, 0.4]).forEach((v, i) => expect(v).toBeCloseTo(artistRadiance(c, OPTS.shape, SUN, UP, "none", d)[i]!, 12));
     const b = surroundBright(info, ramp(), UP);
     expect(b.dir).toEqual(UP);
     const g = artistGather(c, OPTS.shape, SUN, UP, "none", UP);

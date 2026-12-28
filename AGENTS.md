@@ -145,7 +145,8 @@ Rules every page follows:
   site serves at `/` (a static site's root, Next.js's `public/`). It copies the built engine to
   `<folder>/dist/src/engine`, writes the kit version to `<folder>/dist/paint-kit.json`, and prints
   these steps. Put pages under that folder, in it or in a folder of their own: the palette check scans the page's
-  folder for its own files and skips the engine copy `init` wrote. Run `init` again after a kit update to refresh the copy.
+  folder for its own files, and any module the page imports by path from outside it (a scene in a shared file is still the
+  page's code), and skips the engine copy `init` wrote. Run `init` again after a kit update to refresh the copy.
 - Take a `seed` (from `?seed=`) and feed it to the paint: every random number in a paint comes
   from it, and the gate runs each page at every seed in `bar.json`. No check requires that
   different seeds look different. Two pages that copy a bar must look different because of
@@ -166,7 +167,8 @@ strings; `palette` token names; `detail`; `seeds`; `laws`; how it moves (`alive`
 in order. A page with no reference sets `shelfKey` to `"none"` and `title` to the request it
 answers, plus the bar it copies. Optional: the text that must stay readable (`text.always`,
 `text.lit`, two lists of selectors; the text-contrast check reads each element's text against the painted frame
-behind it, never the element's own CSS background, and needs 4.5:1, or 3:1 for large text, at its worst tenth), `view` if it is not 960 x 600, `settle` if its picture
+behind it, never the element's own CSS background, and needs 4.5:1, or 3:1 for large text, at its worst tenth;
+a selector that matches nothing on the page fails), `view` if it is not 960 x 600, `settle` if its picture
 holds, `thresholds` (a map of name to `{ value, why }`), `motion` (`{ from, cited }`) and
 `flash` (`{ pointer }`, a path of `{ t, x, y }` stops for a pointer-driven light), and `query`
 (URL parameters such as `burnAt=0`, for a page that waits for a user: the gate and the sheet open it with them).
@@ -199,8 +201,8 @@ seed 1.
 
 A run of one seed takes about a minute; a page with three seeds can take nearly three, past a 150 s shell limit.
 A sea page is slower: on bar 15 one footprint part (one seed, one scheme, `--laws footprint`) takes over 150 s, and
-`--checks detail` takes 11 to 15 minutes per seed, because it reruns every law at detail 0 and cannot be split. Run
-those parts in the background.
+`--checks detail` takes 11 to 15 minutes per seed, because it reruns every law at detail 0. Split it with
+`--schemes` and `--laws`, and run those parts in the background.
 Run it in parts with the gate's own flags, and write no wrapper script:
 
 ```bash
@@ -209,7 +211,7 @@ node dist/src/cli/paint-kit.js gate bars/<name> --seeds 2,3 --checks relight,det
 ```
 
 `--seeds` picks among the seeds in `bar.json`; `--checks` takes check names (below); `--views day` runs the
-per-view checks in only that view of `bar.json`; `--schemes light` and `--laws relief` narrow `relight` only. A
+per-view checks in only that view of `bar.json`; `--schemes light` and `--laws relief` narrow `relight` and `detail` only. A
 part ends its verdict with what it left out. The page passes only when every check passes at every seed.
 
 For a fast look while you work (not a verdict), `--gl metal` or `PK_GL=metal` draws on the GPU: the gate prints `preview: ...`, ends with `preview` and exits 2, never `passed` (thresholds were measured on SwiftShader; REFERENCE.md, "GPU preview"). After a change to a shader inside the kit, `pnpm test:chip` draws the kit's own pages on a Mac's GPU and finds broken pixels that SwiftShader cannot show; it is not a verdict either.
@@ -218,7 +220,8 @@ The gate prints a `note` line first that names the page's parts from the kit (`m
 `lights.key`) and its custom ones (a material, field or light the page wrote, or a kit part
 spread into a new object). Then it prints one line per check, then `passed`, `partial` or
 `failed: n`. A partial run is not
-a pass: a check could not measure something, and its line says what. The eleven checks:
+a pass: a check could not measure something, and its line says what (a declared material no pixel shows, a text selector that
+matches nothing, a number that is not one). `nothing measured` (every check was skipped) is not a pass either. The eleven checks:
 `render`, `palette`, `banding-grain`, `still`, `hygiene`, `relight`, `detail`, `text-contrast`
 (only on a page with text), `flash`, `parts` (only on a bar whose `bar.json` sets `kitOnly`) and `export`
 (only on a swatch, a folder with a `swatch.json`; see "Swatches and export" below).
@@ -259,7 +262,7 @@ The `export` check runs on a swatch only. At each seed it exports the set, relig
 A swatch whose camera is not the default ortho one, or whose lights the relit page cannot rebuild, gets `PARTIAL` with the reason (REFERENCE.md,
 "The `export` check").
 
-Its planted faults are `test/faults/export-00-plain-{baked-light,flat-normal,rough-inverted,seam,seam-edge}` and `test/faults/export-wood-{baked-light,flat-normal,rough-inverted,seam,seam-partial,claims-plain}`, each of which must fail it at every seed and for its named reason
+Its planted faults are `test/faults/export-00-plain-{baked-light,flat-normal,rough-inverted,seam,seam-edge}` and `test/faults/export-wood-{baked-light,flat-normal,rough-inverted,seam,seam-partial,claims-plain}` and `test/faults/export-wool_plaid-{jpeg-default,seam-sett}`, each of which must fail it at every seed and for its named reason
 (`test/pages/faults.test.ts`). `node scripts/measure.mjs --out <cells.json> --only "|export|"` reads the numbers behind the export
 thresholds. A swatch may override a threshold in `swatch.json` `thresholds` with a measured value and a reason. Never loosen one to
 pass a row.
@@ -290,31 +293,49 @@ planted-fault fixtures under `test/faults/` that it must fail, and `test/pages/`
 the checks run on. A fixture that only turns an engine fault on is a `fault.json` naming the live
 page and the switch (`src/checks/fault-page.ts`), not a copy of the page; a fixture is a page of
 its own only when the page itself is what is wrong. A new check or a changed threshold needs a
-fixture that fails it and a recorded reason in `src/checks/thresholds.json`, with its `kind` and, when measured, its readings as fields
+fixture that fails it, a row in `test/unit/unmeasured-sweep.test.ts` when it is a law (a check never passes what it did not measure:
+REFERENCE.md, "What a pass has measured"), and a recorded reason in `src/checks/thresholds.json`, with its `kind` and, when measured, its readings as fields
 (`src/checks/limit-rule.ts`; `node scripts/measure.mjs --limits` prints where a limit and its readings disagree). Name a
 limit in docs and tests; do not copy its number. Run `pnpm typecheck`, then the suites you
 touched.
 
-The page suite (`test/pages/*.test.ts`, `bars/*/gate.test.ts`) has two aids. `vitest.pages.config.ts`
-sets `testTimeout` and `hookTimeout` to 120 s, so a page test that grows past 120 s fails. A test that
-passes its own timeout above 120 s overrides the guard: avoid it. `pnpm test:pages:steps`
-(`scripts/test-pages.mjs`) runs the whole suite as a series of vitest commands, each killed at 145 s with
-its process group and its whole descendant tree (Chromium leads its own group). It saves results in `node_modules/.cache/paint-kit/pages-runner.json`,
-so a re-run skips what passed. Results are discarded, with a printed line, when HEAD, the diff of
+The page suite (`test/pages/*.test.ts`, `bars/*/gate.test.ts`) passes on a cloud machine (4 cores, no GPU, Linux) and on
+a Mac: `pnpm test:pages` is the whole of it, the check before a merge. It opens each page at its first seed. Before a
+release `pnpm test:pages:release` runs the same rows at every seed. A test takes its seeds from `seedsToRun`
+(`test/pages/seeds.ts`), never from a list of its own.
+
+While you work, `pnpm test:changed` picks about two minutes of page tests near what you changed and runs them (`--list`
+only prints them, `--since <commit>` sets where the change starts). It is a first look, never the check before a merge. It
+plans with the times in `test/pages/times.json`, and a whole run starts its longest files first by them: after a whole run
+on a cloud machine, `pnpm test:changed --record` renews them.
+
+`test/pages/limits.ts` sets how many tests run at once, from the machine's cores or the fewer a job queue gives (`HEAVY_CORES`), and stops a test that hangs. A test
+sets no time limit of its own (`test/unit/page-timeouts.test.ts` fails it). A page test must not depend on one
+machine. Make a page hold in any font, since Linux has other ones than a Mac. Keep a frozen reading once per kind of
+machine (`recorded` in `test/pages/machine.ts`): the processor draws the pages, and its last bits differ between them.
+
+A run ends with its slow tests. At the first seed, on a small cloud machine, it fails, by name, a test over 120 s, a
+bar over 4 minutes (the price of a new bar) or another file over 5. Make it faster first: a test of one check runs that
+check only, never the whole gate. If it must be slow, write its own limit and the reason in `SLOW`
+(`test/pages/limits.ts`).
+
+`pnpm test:pages:steps`
+(`scripts/test-pages.mjs`) runs the whole suite as a series of vitest commands, each killed at 145 s (a command of one
+slow test may run on) with its process group and its whole descendant tree (Chromium leads its own group). It saves
+results in `node_modules/.cache/paint-kit/pages-runner.json`, so a re-run skips what passed and times again what broke a time limit. Results are discarded, with a printed line, when HEAD, the diff of
 `test`, `src`, `bars`, `scripts` or the dist build time changed. A file that hits the cap is split: its tests run
 in commands of at most 100 s of recorded time, each test matched by its exact name (a row of `it.each` has its own
 name), and a test with no recorded time runs alone. Each test's time is kept in `pages-runner.durations.json` beside
-the results. The times outlive a discard and `--fresh`, so the next run splits a slow file at once; they only plan
-the commands and never decide a result. Flags:
+the results. A run at every seed (`PK_SEEDS=all`) and one at the first share no results. The times outlive a discard and
+`--fresh`, so the next run splits a slow file at once; they only plan the commands and never decide a result. Flags:
 `--fresh` (start over), `--build` (run `pnpm build` once first), `--only <text>` (files whose path
-contains the text), `--cap <seconds>`, `--group <seconds>` (the group budget), `--jobs <k>` (run up to k commands
-at once, the longest first; a step that fails or times out beside others is run again alone at the end, and only
+contains the text), `--cap <seconds>`, `--one-cap <seconds>` (a command of one test), `--group <seconds>` (the group budget), `--jobs <k>` (run up to k commands
+at once, and no more than `test/pages/limits.ts` gives, the longest first; a step that fails or times out beside others is run again alone at the end, and only
 that solo result counts), `--steps <n>` (run at most n vitest commands, then exit 3 with
 "run again to resume"; call it with `--steps 1` until the summary has no such note, so each call stays under a
-150 s shell limit; in this mode a recorded failure is not run again until `--fresh`). It prints one line per step and ends with
+150 s shell limit unless one test alone takes longer; in this mode a recorded failure is not run again until `--fresh`). It prints one line per step and ends with
 `summary: n passed / n failed / n timed out`; a timeout is never a pass. On a 12-core Mac, `--jobs 3 --group 80`
 ran the whole suite in 1 h 50 min:
-three commands at once make each test about 1.3 times slower, and an 80 s group stays under the cap when slowed. A
-test that takes over about 85 s alone can run past its 120 s timeout beside others; it then runs again alone, and only
-that result counts. `--state` moves the durations file with the results. A change to the runner runs
+three commands at once make each test about 1.3 times slower, and an 80 s group stays under the cap when slowed. It
+ends with the slow tests and the limits a whole Vitest run has, and fails on the same ones. `--state` moves the durations file with the results. A change to the runner runs
 `pnpm test:runner`: it drives the runner on a fake repo of sleeping tests, with no browser, in about 45 s.

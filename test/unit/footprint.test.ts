@@ -31,11 +31,11 @@ import { denim } from "../../src/engine/materials/denim.ts";
 import { matte } from "../../src/engine/materials/matte.ts";
 import { paper } from "../../src/engine/materials/paper.ts";
 import { water as waterMaterial } from "../../src/engine/materials/water.ts";
-import { TEST_FAULTS } from "../../src/engine/paint.ts";
+import { TEST_FAULTS } from "../../src/engine/faults.ts";
 import { fieldChunks, shadeSource } from "../../src/engine/shade.ts";
 import { preprocess } from "./glsl-preprocess.ts";
 import { sheetToPixel } from "../../src/engine/camera.ts";
-import { boxDownRgb, columnProfile, farThird, footShifted, footprintInstants, footprintLimits, footprintVerdict, halfWidth, meanAbsRgb, shimmerExcess, shimmerReading, type FootprintReading } from "../../src/checks/laws/footprint.ts";
+import { boxDownRgb, columnProfile, farRows, farThird, footShifted, footprintInstants, footprintLimits, footprintVerdict, halfWidth, inFrame, meanAbsRgb, shimmerExcess, shimmerReading, type FootprintReading } from "../../src/checks/laws/footprint.ts";
 import { partText } from "../verdict.ts";
 
 type V2 = [number, number];
@@ -328,6 +328,17 @@ describe("part C: the footprint law's pure parts", () => {
       expect(Math.floor(p / 960)).toBeLessThan(f.cut);
       expect(Math.abs((p % 960) - 479.5)).toBeGreaterThan(2);
     }
+    // The rows read for it hold every one of its pixels, from its first row to its last.
+    const rows = [...f.px].map((p) => Math.floor(p / 960));
+    expect(farRows(f)).toEqual({ top: Math.min(...rows), end: Math.max(...rows) + 1 });
+  });
+
+  it("inFrame puts a band's values where a whole frame has them, 0 elsewhere", () => {
+    const w = 3, h = 4, n = 2;
+    const whole = Float32Array.from({ length: w * h * n }, (_, i) => i + 1);
+    const rows = { top: 1, end: 3 };
+    const band = whole.slice(rows.top * w * n, rows.end * w * n);
+    expect(inFrame(band, w, h, rows, n)).toEqual(whole.map((v, i) => { const y = Math.floor(i / (w * n)); return y >= rows.top && y < rows.end ? v : 0; }));
   });
 
   it("halfWidth: a triangle's width at half height, and a run clipped at a gap", () => {
@@ -376,6 +387,13 @@ describe("part C: the footprint law's pure parts", () => {
     expect(footprintVerdict({ notRead: "ortho" }, lim).status).toBe("partial");
     expect(footprintVerdict({ broken: "boom" }, lim).status).toBe("fail");
     expect(footprintVerdict(read(0.5, 1.01, 31), lim).measured["footprint.shimmer"]).toBe(0.25);
+    // How far the instants' means lie apart, over their mean: 0 when the time stood still.
+    const moving = { ...(read(0.5, 1.01, 31) as Extract<FootprintReading, { px: number }>), mean: { page: 1.01, ref: 1, instants: footprintInstants(2), pageEach: [0.99, 1.01, 1], refEach: [1, 1, 1] } };
+    expect(footprintVerdict(moving, lim).measured["footprint.pageSpread"]).toBeCloseTo(0.02, 12);
+    expect(footprintVerdict(moving, lim).measured["footprint.refSpread"]).toBe(0);
+    // The count is of the instants read, not of the 16 planned: a loop that stops early says so.
+    expect(footprintVerdict(moving, lim).measured["footprint.instants"]).toBe(3);
+    expect(footprintVerdict({ ...moving, mean: { ...moving.mean, refEach: [1, 1] } }, lim).line).toMatch(/over 2 instants/);
   });
 
   it("(b) is read over 16 distinct instants that start at the law's own time (the guard against one instant)", () => {

@@ -15,8 +15,8 @@
      0.052), tan 55 = 1.43 off axis) and no 24 degree lens holds it (task-2b-report.md, Finding 1). At the law's 960 x 540 view the
      horizontal half-extent is tan(fovY/2) x 16/9 = 1.78 at fovY 90, so the disc sits at 1.43 / 1.78 = 80% of the half-width: in frame
      with a margin for its glow. A narrower lens in that view (fovY 80: 1.49 / 1.43) would leave it a hair from the edge.
-     Query options, off by default: `ortho=1` drops the camera and the air (the standalone path), `seed=<n>`, `detail=<0..1>`, `flat=1` (a still pool, no sea);
-     `glint=off`, `gscale=<n>` and `glitter=off` change the sea's glint (the glint rows of the test); `fault=<name>` plants an engine test fault by name (paint.ts TEST_FAULTS). -->
+     Query options, off by default: `ortho=1` drops the camera and the air (the standalone path), `wind=<m/s>`, `seed=<n>`, `detail=<0..1>`, `flat=1` (a still pool, no sea);
+     `glint=off`, `gscale=<n>` and `glitter=off` change the sea's glint (the glint rows of the test); `fault=<name>` plants an engine test fault by name (faults.ts TEST_FAULTS). -->
 <style>
   :root {
     --ground: oklch(0.95 0.025 80);
@@ -53,7 +53,7 @@
   const ORTHO = q.get("ortho") === "1";
   // Bar 15's camera position and aim; the lens is this page's own (header).
   const CAMERA = { kind: "perspective", eye: [0, -0.6554, 0.04], target: [0, 0.3446, -0.002511], up: [0, 0, 1], fovY: 90 };
-  const OCEAN = { wind: { speed: 10, heading: -Math.PI / 2 + 0.35 }, metres: 100 };
+  const OCEAN = { wind: { speed: Number(q.get("wind") ?? 10), heading: -Math.PI / 2 + 0.35 }, metres: 100 };
   const SUN = { dir: [0.08704, 0.99483, 0.05234], level: 1, kelvin: 3000 };
   const AIR = { density: 0.0001956, metres: 100 };
   // The sea's sun glint: scale 0.125 is the owner's value by eye, density 0.3 and rate 14 a second the builder's glitter; under the ortho camera the material has none.

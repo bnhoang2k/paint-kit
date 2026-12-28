@@ -1,5 +1,5 @@
 // Shadows and the shadow law (Phase 2 Task 7). A light with a `shadow` option casts a shadow from the sheet's height
-// in the shading pass; the relight check's shadow law reads it (src/checks/relight.ts, header "shadow").
+// in the shading pass; the relight check's shadow law reads it (src/checks/laws/shadow.ts).
 //   1. test/pages/shadow.html (a card raised off a desk under a key light that casts) passes the shadow law at seeds 1
 //      to 3, light and dark; so does its lamp variant (`?lamp=1`) and its card on the bare ground with the ground
 //      shadow on (`?bare=1&ground=1`).
@@ -25,11 +25,13 @@
 // Readings at 960 x 600, dpr 1, t 2, text hidden: the relight check's own conditions (checkScheme).
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers, openPage, type Rgba } from "../../src/checks/harness.ts";
 import { checkScheme } from "../../src/checks/relight.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
+import { lawLine, lawStatus } from "../verdict.ts";
+import { seedsToRun } from "./seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PAGE = "test/pages/shadow.html";
@@ -47,24 +49,28 @@ afterAll(async () => {
 
 const th = (n: ThresholdName) => threshold(n, null);
 const SCHEMES = ["light", "dark"] as const;
-const CASES = SCHEMES.flatMap((scheme) => [1, 2, 3].map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
+const CASES = SCHEMES.flatMap((scheme) => seedsToRun().map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
 
-/** The shadow law's own verdict on a page in one scheme at one seed: its line and status, and every measured key. */
-async function shadowLaw(rel: string, scheme: "light" | "dark", seed: number) {
+/**
+ * The shadow law's own verdict on a page in one scheme at one seed: its line and status, and every measured key. The law
+ * runs alone; `everyLaw` runs the page's other laws beside it, as the gate does.
+ */
+async function shadowLaw(rel: string, scheme: "light" | "dark", seed: number, everyLaw = false) {
   const [file, query] = rel.split("?");
   const t = resolveTarget(path.join(ROOT, file!), {}, server.url);
   if (query) t.url += `?${query}`;
-  const part = await checkScheme(t, { seed }, scheme);
-  const line = part.line.split(/; (?=[a-z]+ (?:pass|FAIL|PARTIAL) )/).find((s) => s.startsWith("shadow ")) ?? "";
-  const status = /^shadow (pass|FAIL|PARTIAL)/.exec(line)?.[1] ?? "missing";
+  const part = await checkScheme(t, { seed }, scheme, everyLaw ? undefined : ["shadow"]);
+  const line = lawLine(part, "shadow");
+  const status = lawStatus(part, "shadow");
   const m = Object.fromEntries(Object.entries(part.measured).filter(([k]) => k.startsWith("shadow.")));
   console.log(`SHADOW ${rel} ${scheme} seed ${seed}: ${line}\n  ${JSON.stringify(m)}`);
   return { status, line, m };
 }
 
 describe("shadow: the law passes an honest shadow", () => {
+  // At seed 1 with the page's other laws beside it: no other test runs them all on this page.
   it.each(CASES)("shadow.html (key) passes the shadow law: $name", async ({ scheme, seed }) => {
-    const r = await shadowLaw(PAGE, scheme, seed);
+    const r = await shadowLaw(PAGE, scheme, seed, seed === 1);
     expect(r.status, r.line).toBe("pass");
     for (const k of [0, 1]) {
       expect(r.m[`shadow.side.${k}`]).toBeGreaterThan(0);
@@ -90,7 +96,7 @@ const FAULTS = ["shadow-baked", "shadow-same-side", "shadow-spec-only"].flatMap(
 describe("shadow: the planted faults fail the law for their own reason", () => {
   it.each(FAULTS)("$fault fails the shadow law: $name", async ({ fault, scheme, seed }) => {
     const r = await shadowLaw(`test/faults/${fault}/index.html`, scheme, seed);
-    expect(r.status, r.line).toBe("FAIL");
+    expect(r.status, r.line).toBe("fail");
     if (fault === "shadow-baked") expect(r.m["shadow.shift"]).toBeLessThan(th("relight.shadowShift"));
     if (fault === "shadow-same-side") {
       expect(Math.min(r.m["shadow.side.0"]!, r.m["shadow.side.1"]!)).toBeLessThanOrEqual(0);
@@ -105,26 +111,26 @@ describe("shadow: no shadow where nothing is raised", () => {
     const r = await shadowLaw(`${PAGE}?flat=1`, scheme, 1);
     expect(r.m["shadow.heightRange"]).toBeLessThanOrEqual(th("relight.minRelief"));
     expect(r.m["shadow.share"]).toBeLessThan(th("relight.shadowNone"));
-    expect(r.status, r.line).toBe("PARTIAL");
+    expect(r.status, r.line).toBe("partial");
   });
 
   it.each(SCHEMES)("text ink casts no shadow: shadow-ink.html reads a mask share under relight.shadowNone: %s seed 1", async (scheme) => {
     const r = await shadowLaw(INK, scheme, 1);
     expect(r.m["shadow.share"]).toBeLessThan(th("relight.shadowNone"));
-    expect(r.status, r.line).toBe("PARTIAL");
+    expect(r.status, r.line).toBe("partial");
   });
 
   it.each(CASES)("the planted fault shadow-reads-ink (ink read as height) fails the floor: $name", async ({ scheme, seed }) => {
     const r = await shadowLaw("test/faults/shadow-reads-ink/index.html", scheme, seed);
     expect(r.m["shadow.share"]).toBeGreaterThanOrEqual(th("relight.shadowNone"));
-    expect(r.status, r.line).toBe("FAIL");
+    expect(r.status, r.line).toBe("fail");
   });
 
   it.each(SCHEMES)("a raised sheet that blocks nothing (lights-shadow.html) reads partial: %s seed 1", async (scheme) => {
     const r = await shadowLaw(LIGHTS, scheme, 1);
     expect(r.m["shadow.heightRange"]).toBeGreaterThan(th("relight.minRelief"));
     expect(r.m["shadow.share"]).toBeLessThan(th("relight.shadowNone"));
-    expect(r.status, r.line).toBe("PARTIAL");
+    expect(r.status, r.line).toBe("partial");
   });
 });
 
@@ -133,13 +139,13 @@ describe("shadow: the bare ground with the ground shadow off", () => {
     const r = await shadowLaw(`${PAGE}?bare=1`, scheme, seed);
     for (const k of [0, 1]) expect(r.m[`shadow.predicted.${k}`]).toBeLessThan(th("relight.shadowNone"));
     expect(r.m["shadow.share"]).toBeLessThan(th("relight.shadowNone"));
-    expect(r.status, r.line).toBe("PARTIAL");
+    expect(r.status, r.line).toBe("partial");
   });
 
   it.each(CASES)("the planted fault shadow-ground-leak (the bare ground shaded with the ground shadow off) fails: $name", async ({ scheme, seed }) => {
     const r = await shadowLaw("test/faults/shadow-ground-leak/index.html?bare=1", scheme, seed);
     expect(r.m["shadow.share"]).toBeGreaterThanOrEqual(th("relight.shadowNone"));
-    expect(r.status, r.line).toBe("FAIL");
+    expect(r.status, r.line).toBe("fail");
   });
 });
 

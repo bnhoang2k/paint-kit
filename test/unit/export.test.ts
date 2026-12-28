@@ -1,12 +1,13 @@
 // The export pass's plain-data side (src/engine/export.ts): the channel encodings, the named errors and the checks that run
 // before anything is drawn.
 import { describe, expect, it } from "vitest";
-import { EXPORT_NOT_TILED, EXPORT_UNSUPPORTED, checkExport, encodeNormal, linearToSrgb } from "../../src/engine/export.ts";
+import { linearToSrgb } from "../../src/engine/colour.ts";
+import { EXPORT_NOT_TILED, EXPORT_UNSUPPORTED, checkExport, encodeNormal } from "../../src/engine/export.ts";
 
 describe("export plain data", () => {
   it("encodes a normal as n * 0.5 + 0.5, +Y up", () => {
-    expect(encodeNormal([0, 0, 1])).toEqual([0.5, 0.5, 1]);
-    expect(encodeNormal([0, 1, 0])).toEqual([0.5, 1, 0.5]);
+    expect([0, 0, 1].map(encodeNormal)).toEqual([0.5, 0.5, 1]);
+    expect([0, 1, 0].map(encodeNormal)).toEqual([0.5, 1, 0.5]);
   });
 
   it("encodes linear to sRGB at the curve's knee", () => {

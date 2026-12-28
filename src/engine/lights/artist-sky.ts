@@ -22,12 +22,15 @@
 // fixed Hammersley set), mean of L, so an even sky of radiance 1 gives 1 as `lights.sky`'s closed form does. The TS twins
 // below (`artistRadiance`, `artistGather`) are float64 versions of the two GLSL functions.
 //
-// The test faults 'conserve-clamp', 'conserve-zero' and 'conserve-mirror-one' (paint.ts TEST_FAULTS) break the "bounce" branch
+// The test faults 'conserve-clamp', 'conserve-zero' and 'conserve-mirror-one' (faults.ts TEST_FAULTS) break the "bounce" branch
 // of `pkSurround` behind PK_FAULT_CONSERVE_*; the honest text has none of them.
-// The test fault 'artist-sky-stale' (paint.ts `TEST_FAULTS`): the light reads the page's named colours at its first
+// The test fault 'artist-sky-stale' (faults.ts `TEST_FAULTS`): the light reads the page's named colours at its first
 // resolve and keeps them, so a palette change leaves the sky behind.
+import { faultOn } from "../faults.ts";
 import { kelvinToLinear, luminance, namedColour, type Ramp, type Vec3 } from "../palette.ts";
 import type { Light, Uniforms } from "../types.ts";
+import { cross, dot, len, unit } from "../vec.ts";
+import { D65 } from "./basic.ts";
 import { SURROUND_DIFFUSE, surroundGlsl } from "./surround.ts";
 
 /** A tone: `token` is a key of `fromPage`'s `named`; `strength` scales it after it is set to luminance 1. */
@@ -61,14 +64,6 @@ const TONES = ["zenith", "haze", "warm", "sol"] as const;
 const SHAPE = ["uB", "uW", "q", "gc"] as const;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const share = (v: number | undefined): number => clamp01(v ?? 1);
-const lum = luminance;
-const dot = (a: readonly number[], b: readonly number[]) => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
-const len = (a: readonly number[]) => Math.sqrt(dot(a, a));
-const norm = (a: readonly number[]): Vec3 => {
-  const l = len(a);
-  return [a[0]! / l, a[1]! / l, a[2]! / l];
-};
-const cross = (a: readonly number[], b: readonly number[]): Vec3 => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
 
 /** The options with every default written in, checked: the props the light carries and the twins read. */
 function checked(opts: ArtistSkyOptions): Required<ArtistSkyOptions> {
@@ -108,7 +103,7 @@ export function artistColours(opts: Pick<ArtistSkyOptions, "zenith" | "haze" | "
   const level = opts.level ?? 1;
   const one = (t: Tone): Vec3 => {
     const c = namedColour(ramp, t.token);
-    const y = lum(c);
+    const y = luminance(c);
     if (!(y > 0)) throw new Error(`paint-kit: lights.artistSky's token "${t.token}" has luminance ${y} (0 or less), so it cannot be set to luminance 1; give it a colour that is not black`);
     return c.map((v) => (v / y) * t.strength * level) as Vec3;
   };
@@ -117,7 +112,7 @@ export function artistColours(opts: Pick<ArtistSkyOptions, "zenith" | "haze" | "
 
 /** The radiance of a direction `w` read at elevation `u` (GLSL `pkSkyAbove`). */
 function above(c: ArtistColours, s: Shape, sun: Vec3, up: Vec3, w: Vec3, u: number): Vec3 {
-  const sd = norm(sun);
+  const sd = unit(sun);
   const t = 1 - Math.exp(-u / s.uB);
   const wh = w.map((v, i) => v - u * up[i]!);
   const sh = sd.map((v, i) => v - dot(sd, up) * up[i]!);
@@ -130,7 +125,7 @@ function above(c: ArtistColours, s: Shape, sun: Vec3, up: Vec3, w: Vec3, u: numb
 
 /** The sky's radiance toward `dir`: the float64 twin of GLSL `pkSurround`. `sun` and `up` need not be unit; `dir` is normalised. */
 export function artistRadiance(c: ArtistColours, shape: Shape, sun: Vec3, up: Vec3, below: Below, dir: Vec3): Vec3 {
-  const w = norm(dir);
+  const w = unit(dir);
   const u = dot(w, up);
   if (u > 0) return above(c, shape, sun, up, w, u);
   if (below !== "bounce") return [0, 0, 0];
@@ -158,7 +153,7 @@ const TAPS: Vec3[] = Array.from({ length: N }, (_, i) => {
 
 /** The sky's light on a face with unit normal `n`: L over the 32 taps (header): the twin of GLSL `pkSurroundFill`. */
 export function artistGather(c: ArtistColours, shape: Shape, sun: Vec3, up: Vec3, below: Below, n: Vec3): Vec3 {
-  const tx = norm(Math.abs(n[2]!) < 0.9 ? cross(n, [0, 0, 1]) : cross(n, [1, 0, 0]));
+  const tx = unit(Math.abs(n[2]!) < 0.9 ? cross(n, [0, 0, 1]) : cross(n, [1, 0, 0]));
   const ty = cross(n, tx);
   const sum: Vec3 = [0, 0, 0];
   for (const t of TAPS) {
@@ -176,13 +171,13 @@ export function artistSky(options: ArtistSkyOptions): Light {
 /** The light itself. `held` is the fault's first-resolve cache: `with()` hands the same one to the light it rebuilds, so a law's setLight keeps the fault (no module global: two paints do not share it). Unused without the fault. */
 function build(options: ArtistSkyOptions, held: { kept: ArtistColours | null }): Light {
   const opts = checked(options);
-  const terms = { fill: opts.fill, mirror: opts.mirror };
+  const terms = { fill: opts.fill, mirror: opts.mirror, level: opts.level };
   const shape = [opts.shape.uB, opts.shape.uW, opts.shape.q, opts.shape.gc];
   // Before the palette is read: an even daylight sky (D65), at each tone's strength. `resolve` replaces it at start.
-  const d65 = kelvinToLinear(6504);
-  const placeholder = (t: Tone): number[] => d65.map((v) => (v / lum(d65)) * t.strength * opts.level);
+  const d65 = kelvinToLinear(D65);
+  const placeholder = (t: Tone): number[] => d65.map((v) => (v / luminance(d65)) * t.strength * opts.level);
   // The test fault 'artist-sky-stale': the named colours are read once, at the first resolve, and kept.
-  const stale = (globalThis as { __PAINT_TEST_FAULT?: unknown }).__PAINT_TEST_FAULT === "artist-sky-stale";
+  const stale = faultOn("artist-sky-stale");
   const resolve = (ramp: Ramp): Uniforms => {
     const c = stale ? (held.kept ??= artistColours(opts, ramp)) : artistColours(opts, ramp);
     return { zenith: c.zenith, horizon: c.haze, warm: c.warm, sol: c.sol, sunDir: [...opts.sun], shape, ...terms };
@@ -205,6 +200,9 @@ uniform vec3 u_$_sol;
 uniform vec3 u_$_sunDir; // not-colour: the sun's direction
 uniform vec4 u_$_shape; // not-colour: uB, uW, q, gc
 uniform float u_$_fill, u_$_mirror;
+#ifdef PK_FAULT_SKY_MIRROR_UNSCALED
+uniform float u_$_level; // not-colour: the declared level, read by this planted fault alone
+#endif
 // Below the horizon: 1 a second bounce off the mean sea, 0 nothing (header). Written from the options when the factory ran.
 #define PK_ART_BOUNCE ${opts.below === "bounce" ? 1 : 0}
 // The artist sky's one radiance function (lights/artist-sky.ts header).
@@ -246,12 +244,12 @@ const vec3 PK_ART_TAPS[${N}] = vec3[${N}](
       radianceAt: /* glsl */ `#ifdef PK_FAULT_SKY_MIRROR_UNSCALED
   // The test fault 'sky-mirror-unscaled': the sky the water mirrors is read at level 1 (its radiance over the declared
   // level), so the reflection ignores the sky's level while the dome and the fill follow it (the sky law's (a), on the pool patch).
-  return pkSurround(dir) / max(${opts.level.toExponential(8)}, 1e-6);
+  return pkSurround(dir) / max(u_$_level, 1e-6);
 #endif
   return pkSurround(dir);`,
       blurAt: /* glsl */ `  // No blurred read: the centre ray (the artist sky is for water that does not blur).
 #ifdef PK_FAULT_SKY_MIRROR_UNSCALED
-  return pkSurround(r0) / max(${opts.level.toExponential(8)}, 1e-6);
+  return pkSurround(r0) / max(u_$_level, 1e-6);
 #endif
   return pkSurround(r0);`,
       fill: /* glsl */ `  // L gathered over the half of the sky the face sees, numerically (header).

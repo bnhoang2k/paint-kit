@@ -5,16 +5,18 @@
 // `relight.filmSpread` in src/checks/thresholds.json. Each row reads what the law reads, through `checkScheme`.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers } from "../../src/checks/harness.ts";
-import { checkScheme, FILM_E_NOT_READ, filmLimits, filmSchemeReading, filmVerdict } from "../../src/checks/relight.ts";
+import { checkScheme } from "../../src/checks/relight.ts";
+import { FILM_E_NOT_READ, filmLimits, filmSchemeReading, filmVerdict } from "../../src/checks/laws/film.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
+import { seedsToRun } from "./seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const STEEL = "?range=26,54&ior=2.343";
 const SCHEMES = ["light", "dark"] as const;
-const CASES = SCHEMES.flatMap((scheme) => [1, 2, 3].map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
+const CASES = SCHEMES.flatMap((scheme) => seedsToRun().map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
 const th = (n: ThresholdName) => threshold(n, null);
 
 let server: { url: string; close(): Promise<void> };

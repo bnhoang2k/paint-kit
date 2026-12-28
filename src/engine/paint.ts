@@ -1,458 +1,39 @@
 // paint(): wires palette, fields, sheet, shade pass and frame loop to one canvas, and installs the hook. paint(host):
 // the same core drawn into a host's box of its target on the host's clock, with no loop, canvas, fallback or
 // reduced-motion read of its own (host mode, host.ts).
-import { HOST_CAMERA_OPTION, HOST_CAMERA_READ, HOST_CAMERA_SET, cameraMatrices, checkCamera, checkCameraUse, checkPerspectiveUse, sheetCamera } from "./camera.ts";
+import { HOST_CAMERA_OPTION, HOST_CAMERA_READ, HOST_CAMERA_SET, cameraMatrices, checkCameraUse, checkPerspectiveUse, sheetCamera } from "./camera.ts";
 import { enterFallback, lawsOf, type Fallback } from "./fallback.ts";
-import { DEFAULT_GRAIN } from "./finish.ts";
+import { FAULT_DEFINES, faultOn, mixUniforms, PART_STALE } from "./faults.ts";
 import { checkAir } from "./glsl/air.ts";
 import { mulberry32 } from "./glsl/noise.ts";
-import { HOST_READ_FAILED, HOST_READ_MULTISAMPLED, LINEAR_NEEDS_FLOAT, LINEAR_TARGET_INCOMPLETE, fieldReport, installHook, type EngineHandle } from "./hook.ts";
+import { HOST_READ_FAILED, HOST_READ_MULTISAMPLED, LINEAR_NEEDS_FLOAT, LINEAR_TARGET_INCOMPLETE, checkCloseUp, fieldReport, installHook, type CloseUp, type EngineHandle } from "./hook.ts";
 import { hostClock, hostMount, isHost } from "./host.ts";
 import { STEP, createLoop, type Loop } from "./loop.ts";
 import { MIN_CELL } from "./fields/halftone.ts";
-import { rampAt, rampColours, type PaletteSource, type Ramp, type Vec3 } from "./palette.ts";
+import { clamp01, qualityOf, resolve, settings, slotWeights } from "./options.ts";
+import { rampAt, rampColours, type Ramp, type Vec3 } from "./palette.ts";
 import { canvasMount, type Size } from "./mount.ts";
-import { checkTilt, createPointer, createTilt, tiltTurn } from "./pointer.ts";
-import { displayVariant, assertOneShadow, assertOneSurround, createShade, fieldChunks, unitsOf, type RectFault, type ShadeInput, type ShadeOutput } from "./shade.ts";
+import { createPointer, createTilt, tiltTurn } from "./pointer.ts";
+import { readFloats, topDown, withFloatTarget } from "./reads.ts";
+import { displayVariant, createShade, fieldChunks, unitsOf, type RectFault, type ShadeInput, type ShadeOutput } from "./shade.ts";
 import { EXPORT_NEEDS_FLOAT, checkExport, type ExportMaps } from "./export.ts";
 import { surroundProbe, waterProbe, waterProbeRows, type ProbeRun } from "./probe.ts";
 import { assertAbsorbMetres, assertGlintOcean } from "./materials/water.ts";
-import { checkScatterAir } from "./lights/lamp.ts";
-import { fillGreyUniforms, sky } from "./lights/sky.ts";
+import { fillGreyUniforms } from "./lights/sky.ts";
 import { skyData } from "./lights/sun.ts";
-import { checkStudioUp, STUDIO_PANEL_COLOURS } from "./lights/studio.ts";
+import { STUDIO_PANEL_COLOURS } from "./lights/studio.ts";
 import { createSheet, type SheetStore } from "./sheet.ts";
 import { createDerive, type Derive } from "./derive.ts";
 import { buildBeside, inTurn } from "./background.ts";
-import { deferPrograms } from "./gl.ts";
+import { deferPrograms, dropDead, dropSpares } from "./gl.ts";
 import { withHostState } from "./gl-state.ts";
 import { checkFieldSurface, checkPointerSurface, type Surface } from "./surface.ts";
-import type { AirOptions, Camera, Field, FieldContext, FieldRuntime, HalftoneFinish, HostDraw, HostPainter, InkSource, Light, Material, PaintHost, PaintOptions, Painter, SheetSample, TiltOptions, Uniforms } from "./types.ts";
+import type { AirOptions, Camera, Field, FieldContext, FieldRuntime, HostDraw, HostPainter, InkSource, Light, PaintHost, PaintOptions, Painter, SheetSample, Uniforms } from "./types.ts";
 
 export const MAX_DPR = 1.5;
 
 /** A host whose `gl` is not a WebGL2 context. */
 export const HOST_NEEDS_WEBGL2 = "paint-kit: PaintHost.gl must be a WebGL2 context";
-
-/** Every option resolved: the one place `paint` reads options, URL overrides and the test seam. */
-type Resolved = {
-  seed: number;
-  detail: number;
-  palette: PaletteSource;
-  fields: Field[];
-  materials: Material[];
-  lights: Light[];
-  grain: number;
-  /** The halftone screen after light (`finish.halftone`), or null for none. */
-  halftone: HalftoneFinish | null;
-  sheetScale: number;
-  /** The pointer tips the surface (`tilt`), or null for no tilt. */
-  tilt: TiltOptions | null;
-  /** The sky's direction in the sheet's frame (`up`), unit length. */
-  up: Vec3;
-  /** The eye (`camera`, camera.ts `checkCamera`): ortho unless the page declares a perspective camera. */
-  camera: Camera;
-  /** The air (`air`, glsl/air.ts `checkAir`): its density and metres, or null for none. */
-  air: AirOptions | null;
-  /** `PaintOptions.exportRepeat`, default true. */
-  exportRepeat: boolean;
-  /** `PaintOptions.metres`: the sheet's short side in metres, or undefined for a sheet with no real size. Same key as the option, so `set` keeps it. */
-  metres: number | undefined;
-};
-
-type Settings = {
-  /** `?t=`: start frozen at this time. */
-  startT: number | null;
-  /**
-   * `?nofloat=1`: act as a device without float render targets: an RGBA8 sheet, and `ctx.float` false, so fields
-   * that need float targets (grown) draw nothing.
-   */
-  noFloat: boolean;
-  /** `globalThis.__PAINT_TEST_FAULT`, read once. Only pages under test/faults set it. */
-  fault: TestFault | "";
-};
-
-/**
- * The test seam's planted faults. Each switches off exactly the one behaviour it names, so a check can be
- * shown to fail: `nofinish` the finish (grain, shoulder, dither), `nopalette` following the page's tokens,
- * `runs-hidden` the pause while hidden, `dpr3` the pixel-ratio cap, `nofallback` the fallback, and
- * `ignores-reduced` the stop under reduced motion, `detail-dead` the detail dial (fields and shade keep the
- * detail the page's code declares; `?detail=` and `setDetail` reach nothing), and `spec-fixed-light` the key's
- * highlight following the key (its specular lobe uses the key's declared direction, test position 0, not its
- * moved one; its diffuse light still moves); `stale-picture` switches off the fields' palette hook (a palette change only
- * re-shades: the halftone's function source is not called again, so its picture keeps the old tokens' tone);
- * `stateless-settle-ignored` reads settle times from stateful fields only, so a stateless timeline field's settle
- * time is dropped and reduced motion rests on its first live frame; `settle-tick-off` puts the settle time one tick
- * early, reported and rested on alike (an engine whose settle drifts while agreeing with itself);
- * `static-caustics` makes `lights.throughWater` draw a caustic baked once: read at t = 0 and laid at each pixel's own
- * point, not at the floor point seen through the water (an overlay), while the surface, its refraction of the
- * floor and its glints still move; `layer-at-floor` reads the water field's lifted layer at the floor's full depth,
- * not its own (the floor less its rise), so its outline ripples as the floor would ripple it; `picture-on-active-unit` uploads a material's picture on the active texture
- * unit (the sheet's) instead of its own, so the first draw after a new material object reads the picture as the
- * sheet and every later draw is right (the frame a reduced-motion user rests on is wrong); `rest-ignored` makes every
- * reader of the rest image (carried fields, the materials' texture) read the screen position while rest writers
- * still write, so a moved surface slides under a texture pinned to the screen; `rest-ignored-<material>` (paper,
- * matte, denim, sheen) does that for the one material's texture only (it reads `s.q` for `s.rest`), while the
- * carried fields and every other material still read the rest position; `detail-tone-shift` restores the matte and
- * paper materials' old dial-driven colour variation, which was not zero-mean (matte mixed toward ramp stop 1 by
- * `detail * 0.1 * v` with v in 0..1, paper by `detail * (0.05 + 0.04 * f0)`), so raising the dial moved the page's mean
- * tone as well as its fine structure (Phase 2 Task 2c); `tone-read-once` resolves the materials against the ramp
- * (their `resolve`: the engine materials' `tone`) once, when they are first drawn, and never again when the ramp
- * rebuilds, so after a palette change every material keeps the colour its tone had under the old tokens while the
- * lights, the ink and the bare ground follow the new ones (Phase 2 Task 6). The shadow faults (Phase 2 Task 7), each on
- * the light that casts: `shadow-baked` casts the shadow from the light's declared place (its test position 0) and
- * holds it there, as a shadow painted into the colour would stay, while the light's own shading still moves;
- * `shadow-same-side` runs the shadow march away from the light (the offset's sign flipped), so the shadow falls on
- * the light's side; `shadow-spec-only` lets the shadow attenuate only the light's highlight, not its diffuse light;
- * `shadow-reads-ink` makes the march read the sheet's ink channel as height, so printed text casts a shadow;
- * `shadow-ground-leak` darkens the bare ground (coverage 0) by the shadow with `shadow.ground` off, so a card on
- * the bare ground casts a shadow the page never asked for.
- * `halftone-lit-fixed` (Phase 2 Task 8) sizes the halftone screen's dots (`finish.halftone`) from the colour before
- * light (the unlit albedo on its ground) while they still print the lit colour, so the dots keep their size whatever
- * the light does: a screen before light dressed as one after it.
- * The tilt faults (Phase 2 Task 11; Task 16): `tilt-surface-fixed` keeps the shade pass's surface unturned (its tilt
- * the identity) on a page that tilts, while `tilt()` still reports the tilt, so the surface never looks turned;
- * `tilt-leave-snaps` puts the tilt at rest the moment the pointer leaves the canvas, instead of easing it there.
- * The iridescence faults (Phase 2 Task 14), each in the foil's grating (glsl/grating.ts, materials/foil.ts):
- * `iridescence-clock` cycles each band's wavelength on the paint clock, a Polychrome-style hue cycle on time;
- * `iridescence-pointer-x` replaces the grating's colour with a rainbow keyed to the engine pointer's x and the pixel's
- * place across the canvas, with no light direction, view or groove in it; `iridescence-no-groove` runs every groove up
- * the sheet whatever the direction image says, so the foil's colour ignores the groove direction;
- * `iridescence-white` flattens each grating band to its own luminance with the same lobe: a groove-aware white
- * highlight, as a metal brushed along the grooves gives, with no colour from the grating; `iridescence-flat-normal`
- * takes the grooves' frame (and so the grating's u) from the flat sheet, ignoring the surface normal;
- * `iridescence-place-hue` adds to each band's centre wavelength an offset that ramps with the pixel's x across the
- * canvas (glsl/grating.ts PLACE_HUE_SLOPE), so foil of one groove and u shows another colour at another place.
- * The film faults (Phase 2 Task 18), in the film's lobe (glsl/film.ts) and its material (materials/film.ts):
- * `film-place-hue` adds to the OPD an offset that ramps with the pixel's x (glsl/film.ts `filmPlaceHueSlope`);
- * `film-clock` cycles the OPD on the paint clock, 120 nm a second; `film-no-thickness` sets the thickness to the range's
- * middle and ignores `param`; `film-no-angle` takes no angle, so the colour comes from `param` alone;
- * `film-view-normal` reads n.v in place of v.h.
- * The sky faults (Phase 4 Task 6), on `lights.sky` (lights/sky.ts): `fill-grey` gives the sky's two colours the first
- * key's or lamp's hue at their own luminance (a TypeScript branch on the resolved uniforms, `fillGreyUniforms`), so the
- * fill is the key's light made dimmer; `fill-painted` replaces the sky's fill with a grey light that ignores its `fill`
- * prop and multiplies the sky's colour into every pixel whose light is under twice that fill, a blue wash painted into
- * the dark pixels that stays with the sky off; `sky-on-every-page` appends a default sky (`FAULT_SKY`) to every paint's
- * lights that has no surround, the leak the frame baseline must catch (a kept bar gains a fill it never asked for);
- * `fill-shadowed` lets the casting light's shadow multiply the sky's fill too, so the shadow is lit by nothing (the sky
- * must follow the caster in the light list); `fill-gobo-shadowed` lets a key's gobo multiply the sky's fill too, so the
- * gobo's shadow is lit by nothing (the sky must follow the key); `fill-stale-palette` resolves every surround's colours against the palette
- * the paint first read, so a palette change (setPalette, the page's tokens) leaves the sky's colours as they were while
- * everything else follows. `surround-part-stale` (owner item 2, the mirror law's (c) near miss) resolves every surround's
- * colours as a linear mix, PART_STALE of them against that first palette and the rest against the palette now, so a palette
- * change moves the sky, and its reflection, only a third of the way.
- * The bounce faults (Phase 4 Task 7), in the bounce's GLSL (`pkBounce`, shade.ts): `bounce-constant` drops the key's
- * colour, its level with it, from the term, so a warm ground-coloured light stays with the key off; `bounce-white` drops
- * the ground's colour, so the bounce is pale light in the key's colour whatever the ground token; `bounce-even` gives
- * every face half the bounce, so a face along up gets as much as a face turned from it; `bounce-shadowed` lets a casting
- * key's visibility multiply its bounce too (shade.ts `shadeSource`), so the bounce goes dark in the key's own shadow.
- * The gobo faults (Phase 4 Task 8): `gobo-on-albedo` multiplies the surface's albedo by the key's gobo (shade.ts
- * `shadeSource`) where it should mask the key's own light (lights/basic.ts `KEY_GOBO_MASK`), so the pattern darkens the
- * fill too and stays with the key off; `gobo-fixed` reads the pattern at the sheet point itself (glsl/gobo.ts `pkGobo`),
- * so it does not slide when the key moves; `gobo-tilt-slide` adds the plane offset after the window's tilt, in its
- * turned frame (glsl/gobo.ts `pkGobo`), so the slide turns with the tilt.
- * The back-light faults (Phase 4 Task 9, materials/paper.ts `TRANSMIT_TAIL`): `backlight-through-ink` passes the light
- * from behind through printed ink as through bare paper (no 1 - ink); `backlight-painted` adds the paper's share of
- * the light from behind to its colour (a glow baked in) and passes none from behind, so the gain follows the front
- * lights and not the light behind. `backlight-untoned` passes the share without the paper's colour (the light comes
- * through untoned). `backlight-ground-spill` (shade.ts) lets the light behind reach the bare ground (coverage 0) and
- * adds it there.
- * The absorption faults (Phase 4 Task 10): `absorb-flat-tint` gives every point one path through the water, the plain
- * floor's down and back (fields/water.ts `waterPathMetres`), so one tint at every depth; `absorb-grey` gives every
- * channel the mean coefficient (glsl/absorb.ts `pkAbsorb`), so equal loss per channel.
- * The mirror faults (Phase 4 Task 11): `fresnel-constant` fixes the surround's reflection share at 0.5 at every angle
- * (lights/sky.ts); `fresnel-albedo` paints the sky in the mirror direction into the surface's colour by Schlick's
- * curve (shade.ts, after the tilt), so it stays with the sky's mirror at 0. `fresnel-f0-fixed` gives the water its
- * head-on reflectance from a fixed index, 1.5, not the field's (materials/water.ts); `fresnel-exponent` runs the
- * surround's Schlick curve with exponent 3, not 5 (lights/sky.ts). Both are near misses the mirror law's (a) must catch.
- * The host-mode faults (Phase 4 Task 17), each a TypeScript branch in this file: `host-own-loop` starts a frame loop
- * (`createLoop`, so `requestAnimationFrame`) in host mode, drawing on its own clock; `host-capped-step` runs a forward
- * host draw as a live frame does, at most MAX_CATCHUP ticks of a stateful field, not every tick; `host-ignores-rect`
- * keeps the shade draw's viewport at (0, 0) with no scissor (shade.ts `createShade`'s `rectFault`); `host-frag-at-window` leaves
- * `uOrigin` at (0, 0), so pixel positions count from the target's corner, not the rect's. `host-leaves-blend` (Task 18)
- * puts back every saved GL state but the blend switch after a host-mode call (gl-state.ts `restoreState`);
- * `host-linear-unblended` draws linear output into the host's framebuffer with the baseline's blending off, so the
- * draw replaces the host's view instead of laying its premultiplied light over it. `host-text-at-window` (Task 19) lays
- * `fields.text`'s ink out from the window's box (0, 0, innerWidth, innerHeight), not the host's surface box.
- * `host-prepare-waits` has `prepare` build its programs on the page alone, which waits for each one.
- * The quality fault (Phase 4 Task 20): `quality-flattens-relief` scales the water's swell steepness (macro relief) by the
- * host's quality in the shade pass (glsl/water.ts GLSL_WATER, inside its PK_QUALITY block), where quality should spend on fine structure only.
- * The reflect faults (Phase 4 Task 32), each in the roughness blur (lights/surround.ts `pkSurroundBlur`, PK_SURROUND_BLUR
- * only): `reflect-painted` adds the blurred reflection to the surface's colour after the tilt (shade.ts), so it stays
- * with the surround's mirror at 0 (the reflect law's (c)); `reflect-fixed` reads the untilted normal, so the reflection
- * holds still as the card tips ((a)); `reflect-half-tilt` reads a normal turned half as far as the tilt, so the reflection moves the right way by about half ((a), on the shift limit); `reflect-with-tilt` flips the blurred ray's sideways part (its mirror ray and both
- * spreads), so the reflection slides with the tilt, not against it ((a), on direction); `reflect-unkept` drops the closed
- * blur's Gaussian normalisation, scaling the read by the lobe's slope area 2 pi sigma1 sigma2, so the summed light grows
- * with the roughness ((d)).
- * The camera faults (Phase 4 Task 22), each inside the shade pass's PK_CAMERA blocks (shade.ts main()): `camera-view-fixed`
- * keeps `s.view` at +z under a perspective camera; `camera-no-plane` keeps the sheet point under the pixel (the screen
- * uv) where the ray should meet the plane.
- * The visible sky's fault (Phase 4 Task 24): `sky-albedo` draws the sky, where a ray misses the plane, as a surface colour
- * lit by the ambient light alone (lights/sky.ts `pkSkyAmbient`, shade.ts main()'s PK_SKY_SEEN block), the blind page's
- * construction, so the visible sky follows the ambient's level. `sky-fill-unscaled` divides the sky's fill by its
- * zenith's luminance (lights/sky.ts `light_$`), so the fill keeps one size whatever the sky's level (the sky law's (a)).
- * `sky-fill-halved` (Phase 4 Task 0) halves the sky's gather inside `pkSurroundFill` itself (lights/sky.ts), the one function
- * the probe pass (probe.ts) reads; it proves a planted engine fault reaches the probe, which `sky-fill-unscaled` cannot (that
- * one sits in `light_$`, which the probe does not call).
- * `sky-mirror-unscaled` (Phase 4 Task 2b, lights/artist-sky.ts `pkSurroundAt`) reads the sky the water mirrors at level 1, so
- * the reflection ignores the sky's level (the sky law's (a) on the pool patch).
- * The conserve law's faults (Phase 4 Task 3, lights/artist-sky.ts `pkSurround`, under `below: "bounce"` only): `conserve-clamp`
- * reads the sky at the fixed elevation 0.004 at full radiance (the experiment's clamp) in place of the mirrored sky times
- * Fresnel; `conserve-zero` gives 0 below the horizon (the default, forced while the light says bounce); `conserve-mirror-one`
- * sets Fresnel to 1, so the sea mirrors all of the sky; `conserve-fill-double` counts the fill's gather twice (`pkSurroundFill`).
- * The sun's faults (Phase 4 Task 25, lights/sun.ts): `sun-fixed` draws the disc and the glow at the declared direction;
- * `sun-sheet-fixed` lights the sheet (diffuse, highlight, shadow march, bounce) from the declared direction while the
- * disc and the glow move (the relief law); `sun-in-sky` puts the sun's light in the visible sky outside its cap (the
- * sky law's (a)).
- * The sea glint's fault (Phase 4 Task 6, materials/water.ts `glint`): `sea-glint-fixed` makes the sea's lobe (glsl/ocean.ts
- * `pkSeaGlint`, and only it: a page without `glint` is untouched) read the first light's declared direction, baked into
- * the source by shadeSource, so the glint stays when the sun moves while the sun's disc, glow and diffuse follow (the sky
- * law's part (c)).
- * The glint masks' fault (Phase 4 Task 6b, glsl/ocean.ts): `sea-mask-pixel` takes the glint's Smith masks about the pixel's
- * own slope and spread, not the sea's whole slope variance, so they change with the footprint (the footprint law's (b)).
- * The sea's Fresnel fault (Phase 4 Task 2d, lights/surround.ts `pkSurroundSpread`): `sea-fresnel-flat` takes Schlick's
- * reflectance from the plane's normal (the view's cosine to +z) and not from each wave's facet, so the sea mirrors by the
- * flat-water curve under its waves (the mirror law's (a) on a sea).
- * The haze's faults (Phase 4 Task 26, glsl/air.ts `pkHaze`): `fog-constant-grey` adds a fixed grey (the ground's
- * luminance) in place of the sky's light toward the horizon, so the haze does not follow the sky's tokens and adds light
- * with the sky off (the haze law's (b)); `haze-screen-gradient` reads the distance through the camera kept at paint (and
- * at a page's own set), not the camera in force, so under that camera it is the honest haze and after the hook's
- * setCamera it stays where it was on the screen (the haze law's (c) alone); `haze-screen-row` reads the share kept from
- * the pixel's screen row, so it stays with the screen and its fit against the row holds (the haze law's (c), its row
- * half; (a) fails too).
- * The halo's faults (Phase 4 Task 27, lights/lamp.ts `halo_$`): `halo-fixed` draws the halo round the declared bulb, so
- * it does not move with the lamp (the halo law's (a)); `scatter-march-no-jitter` gathers the halo's light by an eight-step
- * march at fixed midpoints in place of the closed form, the teardown's banding march (the halo law's (d)).
- * The footprint's faults (Phase 4 Task 28, under PK_CAMERA only): `footprint-none` draws every feature at every distance
- * (glsl/footprint.ts `pkDrawn` returns 1), so far waves alias (the footprint law's (a)); `footprint-dropped` filters the
- * waves but drops their slope spread (glsl/water.ts `waterUndrawn`), so far water is a flat mirror (the law's (b));
- * `footprint-unfiltered` reads the sheet at level 0 under the perspective camera (glsl/sample.ts `pkSheetRead`), as if it
- * had no mips, so far baked detail aliases (the law's (a), on test/pages/footprint-cloth).
- * `live-bound-once` (Phase 4 Task 35): the shade pass keeps the first record a field's `shade.live` gave and binds it on
- * every later draw, so a field that swaps its live texture is still read through the old one (shade.ts `liveOf`).
- */
-export const TEST_FAULTS = ["nofinish", "nopalette", "runs-hidden", "dpr3", "nofallback", "ignores-reduced", "detail-dead", "spec-fixed-light", "stale-picture", "stateless-settle-ignored", "settle-tick-off", "static-caustics", "layer-at-floor", "picture-on-active-unit", "rest-ignored", "rest-ignored-paper", "rest-ignored-matte", "rest-ignored-denim", "rest-ignored-sheen", "detail-tone-shift", "tone-read-once", "shadow-baked", "shadow-same-side", "shadow-spec-only", "shadow-reads-ink", "shadow-ground-leak", "halftone-lit-fixed", "tilt-surface-fixed", "tilt-leave-snaps", "iridescence-clock", "iridescence-pointer-x", "iridescence-no-groove", "iridescence-white", "iridescence-flat-normal", "iridescence-place-hue", "film-place-hue", "film-clock", "film-no-thickness", "film-no-angle", "film-view-normal", "fill-grey", "fill-painted", "sky-on-every-page", "fill-shadowed", "fill-gobo-shadowed", "fill-stale-palette", "surround-part-stale", "bounce-constant", "bounce-white", "bounce-even", "bounce-shadowed", "gobo-on-albedo", "gobo-fixed", "gobo-tilt-slide", "backlight-through-ink", "backlight-painted", "backlight-untoned", "backlight-ground-spill", "absorb-flat-tint", "absorb-grey", "fresnel-constant", "fresnel-albedo", "fresnel-f0-fixed", "fresnel-exponent", "linear-clamped", "linear-shouldered", "linear-encoded", "host-own-loop", "host-prepare-waits", "host-capped-step", "host-ignores-rect", "host-frag-at-window", "host-leaves-blend", "host-linear-unblended", "host-text-at-window", "quality-flattens-relief", "camera-view-fixed", "camera-no-plane", "sky-albedo", "sky-fill-unscaled", "sky-fill-halved", "sun-fixed", "sun-sheet-fixed", "sun-in-sky", "fog-constant-grey", "haze-screen-gradient", "haze-screen-row", "halo-fixed", "scatter-march-no-jitter", "footprint-none", "footprint-dropped", "footprint-unfiltered", "studio-panel-baked", "reflect-painted", "reflect-fixed", "reflect-half-tilt", "reflect-with-tilt", "reflect-unkept", "live-bound-once", "artist-sky-stale", "sky-mirror-unscaled", "ocean-analytic-no-filter", "ocean-analytic-slow", "ocean-analytic-slow-long", "ocean-analytic-against", "ocean-analytic-flat", "conserve-clamp", "conserve-zero", "conserve-mirror-one", "conserve-fill-double", "sea-glint-fixed", "sea-mask-pixel", "sea-spread-linear", "sea-fresnel-flat", "sea-flat", "export-baked-light", "export-flat-normal", "export-rough-inverted"] as const;
-export type TestFault = (typeof TEST_FAULTS)[number];
-
-/**
- * The `surround-part-stale` fault's weight on the first palette (builder, set before any reading): two thirds stale, so
- * the reflection follows the sky's tokens a third of the way. A third is the plain fraction under 1 / 2.25, the most a
- * near miss can follow when the gap rule's 1.5 margin is to hold on both sides of an honest reading near 1; and a pool
- * mirror that follows a third of the way passed (c)'s Task 2d limit (a third of the pool's 0.084 is 0.028, over 0.014).
- */
-export const PART_STALE = 2 / 3;
-
-/**
- * Two resolves of one light mixed number by number, `w` of `a` and the rest of `b` (the `surround-part-stale` fault).
- * Every value the two share (a direction, a shape, a term) is kept as it is; only what the palette moves (its colours) mixes.
- */
-export function mixUniforms(a: Uniforms, b: Uniforms, w: number): Uniforms {
-  const mix = (x: number, y: number) => (x === y ? y : w * x + (1 - w) * y);
-  return Object.fromEntries(Object.entries(b).map(([k, v]) => {
-    const u = a[k];
-    if (typeof v === "number") return [k, typeof u === "number" ? mix(u, v) : v];
-    return [k, Array.isArray(u) && u.length === v.length ? v.map((y, i) => mix(u[i]!, y)) : v];
-  }));
-}
-
-/** The planted fault a page asks for, "" for none. A name the engine does not know throws: read as no fault, it would let a fault row test an honest page. */
-export function testFault(name: unknown): TestFault | "" {
-  if (name === undefined || name === "") return "";
-  const known = TEST_FAULTS.find((f) => f === name);
-  if (known === undefined) throw new Error(`paint-kit: __PAINT_TEST_FAULT names no planted fault: ${JSON.stringify(name)}`);
-  return known;
-}
-
-/** The test faults the shade source switches on with a `#define` (read by the lights' and materials' GLSL). */
-export const FAULT_DEFINES: Partial<Record<TestFault | "", string>> = {
-  "ocean-analytic-no-filter": "#define PK_FAULT_OCEAN_ANALYTIC_NO_FILTER\n",
-  "ocean-analytic-slow": "#define PK_FAULT_OCEAN_ANALYTIC_SLOW\n",
-  "ocean-analytic-flat": "#define PK_FAULT_OCEAN_ANALYTIC_FLAT\n",
-  "ocean-analytic-slow-long": "#define PK_FAULT_OCEAN_ANALYTIC_SLOW_LONG\n",
-  "ocean-analytic-against": "#define PK_FAULT_OCEAN_ANALYTIC_AGAINST\n",
-  "conserve-clamp": "#define PK_FAULT_CONSERVE_CLAMP\n",
-  "conserve-zero": "#define PK_FAULT_CONSERVE_ZERO\n",
-  "conserve-mirror-one": "#define PK_FAULT_CONSERVE_MIRROR_ONE\n",
-  "conserve-fill-double": "#define PK_FAULT_CONSERVE_FILL_DOUBLE\n",
-  // Read in the sea glint's lobe (glsl/ocean.ts glslSeaGlint), which shadeSource gives the declared direction to bake.
-  "sea-glint-fixed": "#define PK_FAULT_SEA_GLINT_FIXED\n",
-  "sea-mask-pixel": "#define PK_FAULT_SEA_MASK_PIXEL\n",
-  "sea-spread-linear": "#define PK_FAULT_SEA_SPREAD_LINEAR\n",
-  // Read in lights/surround.ts pkSurroundSpread (under PK_CAMERA): the sea's Fresnel from the flat plane's normal.
-  "sea-fresnel-flat": "#define PK_FAULT_SEA_FRESNEL_FLAT\n",
-  // Read in glsl/ocean.ts, in both seas (Task 4b): the sea has no waves, so its height and slope read 0 (the relief law's sea branch).
-  "sea-flat": "#define PK_FAULT_SEA_FLAT\n",
-  "export-baked-light": "#define PK_FAULT_EXPORT_BAKED_LIGHT\n",
-  "export-flat-normal": "#define PK_FAULT_EXPORT_FLAT_NORMAL\n",
-  "export-rough-inverted": "#define PK_FAULT_EXPORT_ROUGH_INVERTED\n",
-  "static-caustics": "#define PK_FAULT_STATIC_CAUSTICS\n",
-  "layer-at-floor": "#define PK_FAULT_LAYER_AT_FLOOR\n",
-  "detail-tone-shift": "#define PK_FAULT_DETAIL_TONE_SHIFT\n",
-  "shadow-same-side": "#define PK_FAULT_SHADOW_SAME_SIDE\n",
-  "shadow-spec-only": "#define PK_FAULT_SHADOW_SPEC_ONLY\n",
-  "shadow-reads-ink": "#define PK_FAULT_SHADOW_READS_INK\n",
-  "shadow-ground-leak": "#define PK_FAULT_SHADOW_GROUND_LEAK\n",
-  "halftone-lit-fixed": "#define PK_FAULT_HALFTONE_LIT_FIXED\n",
-  "iridescence-clock": "#define PK_FAULT_IRIDESCENCE_CLOCK\n",
-  "iridescence-pointer-x": "#define PK_FAULT_IRIDESCENCE_POINTER_X\n",
-  "iridescence-no-groove": "#define PK_FAULT_IRIDESCENCE_NO_GROOVE\n",
-  "iridescence-white": "#define PK_FAULT_IRIDESCENCE_WHITE\n",
-  "iridescence-flat-normal": "#define PK_FAULT_IRIDESCENCE_FLAT_NORMAL\n",
-  "iridescence-place-hue": "#define PK_FAULT_IRIDESCENCE_PLACE_HUE\n",
-  "film-place-hue": "#define PK_FAULT_FILM_PLACE_HUE\n",
-  "film-clock": "#define PK_FAULT_FILM_CLOCK\n",
-  "film-no-thickness": "#define PK_FAULT_FILM_NO_THICKNESS\n",
-  "film-no-angle": "#define PK_FAULT_FILM_NO_ANGLE\n",
-  "film-view-normal": "#define PK_FAULT_FILM_VIEW_NORMAL\n",
-  "fill-painted": "#define PK_FAULT_FILL_PAINTED\n",
-  "fill-shadowed": "#define PK_FAULT_FILL_SHADOWED\n",
-  "fill-gobo-shadowed": "#define PK_FAULT_FILL_GOBO_SHADOWED\n",
-  "bounce-constant": "#define PK_FAULT_BOUNCE_CONSTANT\n",
-  "bounce-white": "#define PK_FAULT_BOUNCE_WHITE\n",
-  "bounce-even": "#define PK_FAULT_BOUNCE_EVEN\n",
-  "bounce-shadowed": "#define PK_FAULT_BOUNCE_SHADOWED\n",
-  "gobo-on-albedo": "#define PK_FAULT_GOBO_ON_ALBEDO\n",
-  "gobo-fixed": "#define PK_FAULT_GOBO_FIXED\n",
-  "gobo-tilt-slide": "#define PK_FAULT_GOBO_TILT_SLIDE\n",
-  "backlight-through-ink": "#define PK_FAULT_BACKLIGHT_THROUGH_INK\n",
-  "backlight-painted": "#define PK_FAULT_BACKLIGHT_PAINTED\n",
-  "backlight-untoned": "#define PK_FAULT_BACKLIGHT_UNTONED\n",
-  "backlight-ground-spill": "#define PK_FAULT_BACKLIGHT_GROUND_SPILL\n",
-  "absorb-flat-tint": "#define PK_FAULT_ABSORB_FLAT_TINT\n",
-  "absorb-grey": "#define PK_FAULT_ABSORB_GREY\n",
-  "fresnel-constant": "#define PK_FAULT_FRESNEL_CONSTANT\n",
-  "fresnel-albedo": "#define PK_FAULT_FRESNEL_ALBEDO\n",
-  "fresnel-f0-fixed": "#define PK_FAULT_FRESNEL_F0_FIXED\n",
-  "fresnel-exponent": "#define PK_FAULT_FRESNEL_EXPONENT\n",
-  "reflect-painted": "#define PK_FAULT_REFLECT_PAINTED\n",
-  "reflect-fixed": "#define PK_FAULT_REFLECT_FIXED\n",
-  "reflect-half-tilt": "#define PK_FAULT_REFLECT_HALF_TILT\n",
-  "reflect-with-tilt": "#define PK_FAULT_REFLECT_WITH_TILT\n",
-  "reflect-unkept": "#define PK_FAULT_REFLECT_UNKEPT\n",
-  "linear-clamped": "#define PK_FAULT_LINEAR_CLAMPED\n",
-  "linear-shouldered": "#define PK_FAULT_LINEAR_SHOULDERED\n",
-  "linear-encoded": "#define PK_FAULT_LINEAR_ENCODED\n",
-  "quality-flattens-relief": "#define PK_FAULT_QUALITY_FLATTENS_RELIEF\n",
-  "camera-view-fixed": "#define PK_FAULT_CAMERA_VIEW_FIXED\n",
-  "camera-no-plane": "#define PK_FAULT_CAMERA_NO_PLANE\n",
-  "sky-albedo": "#define PK_FAULT_SKY_ALBEDO\n",
-  "sky-fill-unscaled": "#define PK_FAULT_SKY_FILL_UNSCALED\n",
-  "sky-fill-halved": "#define PK_FAULT_SKY_FILL_HALVED\n",
-  "sky-mirror-unscaled": "#define PK_FAULT_SKY_MIRROR_UNSCALED\n",
-  "sun-fixed": "#define PK_FAULT_SUN_FIXED\n",
-  "sun-sheet-fixed": "#define PK_FAULT_SUN_SHEET_FIXED\n",
-  "sun-in-sky": "#define PK_FAULT_SUN_IN_SKY\n",
-  "fog-constant-grey": "#define PK_FAULT_FOG_CONSTANT_GREY\n",
-  "haze-screen-gradient": "#define PK_FAULT_HAZE_SCREEN_GRADIENT\n",
-  "haze-screen-row": "#define PK_FAULT_HAZE_SCREEN_ROW\n",
-  "halo-fixed": "#define PK_FAULT_HALO_FIXED\n",
-  "scatter-march-no-jitter": "#define PK_FAULT_SCATTER_MARCH_NO_JITTER\n",
-  "footprint-none": "#define PK_FAULT_FOOTPRINT_NONE\n",
-  "footprint-dropped": "#define PK_FAULT_FOOTPRINT_DROPPED\n",
-  "footprint-unfiltered": "#define PK_FAULT_FOOTPRINT_UNFILTERED\n",
-};
-
-/**
- * The sky the test fault 'sky-on-every-page' appends: the deck's sky level, 0.31 (spec, "The rig": the deck's paper light,
- * teardown-report.md), from the ramp's first accent stop at the zenith to the ground at the horizon. Any lit sky would do:
- * the fault only has to add light a kept bar never asked for.
- */
-const FAULT_SKY = { level: 0.31, zenith: 0.25, horizon: 0 } as const;
-
-const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-/**
- * A host draw's quality (`HostDraw.quality`): unset is 1; a number is clamped to 0..1 (so -1 draws as 0 and 2 as 1);
- * NaN, or anything not a number, throws, since no quality could be meant by it.
- */
-const qualityOf = (q: unknown): number => {
-  if (q === undefined) return 1;
-  if (typeof q !== "number" || Number.isNaN(q)) throw new RangeError(`paint-kit: draw's quality is a number from 0 to 1, got ${String(q)}`);
-  return clamp01(q);
-};
-const urlNumber = (q: URLSearchParams, k: string) => {
-  const v = q.get(k);
-  const n = v === null || v.trim() === "" ? NaN : Number(v);
-  return Number.isFinite(n) ? n : undefined;
-};
-
-/** The screen's per-slot weights for the shade pass: 1 for each listed slot, 0 for the rest; every slot when unset. */
-const slotWeights = (slots: number[] | undefined): [number, number, number, number] =>
-  [0, 1, 2, 3].map((i) => (slots === undefined || slots.includes(i) ? 1 : 0)) as [number, number, number, number];
-
-/** Throws on options no frame could draw, before anything starts. */
-function check(o: PaintOptions): void {
-  const n = o.materials?.length ?? 0;
-  if (n < 1 || n > 4) throw new RangeError(`paint-kit: paint takes 1 to 4 materials, got ${n}`);
-  assertOneShadow(o.lights ?? []);
-  assertOneSurround(o.lights ?? []);
-  assertAbsorbMetres(o.materials ?? [], o.fields ?? []);
-  assertGlintOcean(o.materials ?? [], o.fields ?? []);
-  if (o.metres !== undefined && !(typeof o.metres === "number" && Number.isFinite(o.metres) && o.metres > 0))
-    throw new RangeError(`paint-kit: metres must be a number over 0 (the sheet's short side in metres), got ${o.metres}`);
-  const ht = o.finish?.halftone;
-  if (ht) {
-    for (const k of ["cell", "angle", "ground"] as const)
-      if (!Number.isFinite(ht[k])) throw new RangeError(`paint-kit: finish.halftone.${k} must be a number, got ${ht[k]}`);
-    if (ht.slots !== undefined) {
-      if (!Array.isArray(ht.slots) || ht.slots.length === 0) throw new RangeError("paint-kit: finish.halftone.slots must list at least one slot, or be left out for every slot");
-      for (const s of ht.slots)
-        if (!Number.isInteger(s) || s < 0 || s >= n) throw new RangeError(`paint-kit: finish.halftone.slots: ${s} is not a material slot (0 to ${n - 1})`);
-    }
-  }
-}
-
-/**
- * `PaintOptions.up` resolved: unset is +z (the sheet lying flat under the sky); any other vector is scaled to unit
- * length. Throws a RangeError on a vector that is not three finite numbers, or on the zero vector, which has no direction.
- */
-export function worldUp(up: Vec3 | undefined): Vec3 {
-  if (up === undefined) return [0, 0, 1];
-  if (!(Array.isArray(up) && up.length === 3 && up.every((v) => typeof v === "number" && Number.isFinite(v))))
-    throw new RangeError(`paint-kit: up must be [x, y, z], three finite numbers, got ${JSON.stringify(up)}`);
-  const len = Math.hypot(up[0], up[1], up[2]);
-  if (len === 0) throw new RangeError("paint-kit: up must not be the zero vector [0, 0, 0]: it has no direction");
-  return [up[0] / len, up[1] / len, up[2] / len];
-}
-
-/** `ease`: the pointer ease in force (paint's `pointer.ease`, fixed at start), which a tilt driven by the pointer needs. */
-function resolve(o: PaintOptions, url: URLSearchParams | undefined, ease: number | undefined, faultSky = false): Resolved {
-  check(o);
-  // The test fault 'sky-on-every-page': a paint with no surround gets one (a paint that has one keeps it alone).
-  const lights = faultSky && !o.lights.some((l) => l.surround) ? [...o.lights, sky(FAULT_SKY)] : o.lights;
-  const r: Resolved = {
-    seed: (url && urlNumber(url, "seed")) ?? o.seed,
-    detail: clamp01((url && urlNumber(url, "detail")) ?? o.detail ?? 0.5),
-    palette: o.palette,
-    fields: o.fields,
-    materials: o.materials,
-    lights,
-    grain: o.finish?.grain ?? DEFAULT_GRAIN,
-    halftone: o.finish?.halftone ?? null,
-    sheetScale: o.sheetScale ?? 1,
-    tilt: checkTilt(o.tilt, ease),
-    up: worldUp(o.up),
-    camera: checkCamera(o.camera),
-    air: checkAir(o.air),
-    exportRepeat: o.exportRepeat ?? true,
-    metres: o.metres,
-  };
-  // What a perspective camera cannot draw (camera.ts): at paint, and at every set, setCamera and setLight that resolves.
-  checkCameraUse(r.camera, r.fields, r.lights, r.tilt);
-  // A lamp's halo reads the air (lights/lamp.ts): a scatter on a paint with no air is refused, not drawn as nothing.
-  checkScatterAir(r.air, r.lights);
-  // A studio's panels sit above the horizon about up (lights/studio.ts): checked here, where up is known.
-  checkStudioUp(r.lights, r.up);
-  return r;
-}
-
-function settings(url: URLSearchParams): Settings {
-  const fault = (globalThis as { __PAINT_TEST_FAULT?: unknown }).__PAINT_TEST_FAULT;
-  return {
-    startT: urlNumber(url, "t") ?? null,
-    noFloat: url.get("nofloat") === "1",
-    fault: testFault(fault),
-  };
-}
 
 type Run = { field: Field; ctx: FieldContext; rt: FieldRuntime };
 /** `stateful` unset: fields that grow or move points keep state. */
@@ -480,7 +61,7 @@ export async function prepare(host: PaintHost, opts: PaintOptions, d?: HostDraw)
   const gl = host.gl;
   const make = () => withHostState(gl, unitsOf(opts.materials ?? [], opts.fields ?? []), leavesBlend(), () => paintOn(host, opts, { camera }) as HostPainter);
   const { made, programs } = await inTurn(() => deferPrograms(gl, make));
-  const beside = (globalThis as { __PAINT_TEST_FAULT?: unknown }).__PAINT_TEST_FAULT !== "host-prepare-waits";
+  const beside = !faultOn("host-prepare-waits");
   try {
     if (beside) await Promise.all(programs.map((p) => inTurn(() => buildBeside(p))));
     for (const p of programs) await inTurn(() => p.build());
@@ -492,28 +73,52 @@ export async function prepare(host: PaintHost, opts: PaintOptions, d?: HostDraw)
 }
 
 const isWebGL2 = (gl: unknown): gl is WebGL2RenderingContext => typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
-const leavesBlend = () => (globalThis as { __PAINT_TEST_FAULT?: unknown }).__PAINT_TEST_FAULT === "host-leaves-blend";
+const leavesBlend = () => faultOn("host-leaves-blend");
 /**
  * Host mode: the hook's engine-handle members that skip the save, baseline and restore, because they issue no GL of
  * their own. Each either reads or sets plain values (in host mode the loop's `redraw` and `refresh` issue no GL: the
- * next host draw does), or reaches GL only through a member that saves and restores itself: `painter.set` (setLights,
- * setDetail, setGrain, setMaterials), `hookDraw` (setTime, through the host loop's `freeze`) and the palette watcher's
+ * next host draw does), or sets options whose GL work waits for that draw too (setLights, setDetail, setGrain, setMaterials: `apply` makes GL
+ * objects only for new fields or a new seed, and those hook members are wrapped), or reaches GL only through a member that saves and restores itself: `hookDraw` (setTime, through the host loop's `freeze`) and the palette watcher's
  * `onPalette` (paletteChanged). `sky` reads the lights' uniforms as drawn, plain numbers. In host mode `camera` throws while a host camera is in force, and `setCamera` always
  * throws, both before any GL (the host owns the camera).
  * Every other member, and every painter member, is wrapped: a new member is guarded unless it is named here.
  */
-const NO_GL: readonly (keyof EngineHandle)[] = ["setTime", "time", "setPointerPath", "setTilt", "tilt", "tiltOptions", "up", "air", "setAir", "unbounded", "camera", "setCamera", "sky", "lights", "hold", "setLights", "setDetail", "detail", "grain", "setGrain", "screen", "setScreen", "setReduced", "setAlbedoView", "paletteChanged", "tokens", "laws", "fields", "fieldReports", "materials", "setMaterials", "motion", "info"];
+const NO_GL: readonly (keyof EngineHandle)[] = ["setTime", "time", "setPointerPath", "setTilt", "tilt", "tiltOptions", "up", "air", "setAir", "unbounded", "camera", "setCamera", "sky", "lights", "hold", "defer", "flush", "closeUp", "setLights", "setDetail", "detail", "grain", "setGrain", "screen", "setScreen", "setReduced", "setAlbedoView", "paletteChanged", "tokens", "laws", "fields", "fieldReports", "materials", "setMaterials", "motion", "info"];
 
-/** `first`: `prepare`'s, the camera of the host's first draw in the sheet's frame. The draw's programs are built then, and nothing is drawn. */
-function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, first?: { camera: { eye: Vec3; invViewProj: number[] } | null }): Painter | HostPainter {
+/**
+ * Texels of sheet drawn around the part a close-up shows (`PaintHook.closeUp`), for what a `Material.local` reads beside its
+ * pixel. test/pages/close-up.test.ts holds every swatch to the pixels of the whole picture.
+ */
+const CLOSE_UP_MARGIN = 64;
+
+const sameRamp = (a: Ramp, b: Ramp) => JSON.stringify(a) === JSON.stringify(b);
+
+type FirstDraw = { camera: { eye: Vec3; invViewProj: number[] } | null };
+
+/**
+ * `first`: `prepare`'s, the camera of the host's first draw in the sheet's frame. The draw's programs are built then, and
+ * nothing is drawn. A paint that throws takes back all it made (GL objects, listeners, the hook), so the page gets one
+ * error and nothing left running.
+ */
+function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, first?: FirstDraw): Painter | HostPainter {
+  const undo: (() => void)[] = [];
+  try {
+    return makePainter(target, opts, undo, first);
+  } catch (e) {
+    for (const f of undo.reverse()) f();
+    throw e;
+  }
+}
+
+/** The painter itself. What it has made so far is in `undo`, in the order made; once it can dispose itself, that is the whole list. */
+function makePainter(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, undo: (() => void)[], first?: FirstDraw): Painter | HostPainter {
   // Host mode: the host owns the context, the target and the clock. `canvas` is null there, and every canvas-only
   // part below (the fallback, the context-lost handler, the loop, the reduced-motion read) is off.
   const host = isHost(target) ? target : null;
   const canvas = host ? null : (target as HTMLCanvasElement);
   const url = new URLSearchParams(location.search);
   const env = settings(url);
-  const faultSky = env.fault === "sky-on-every-page";
-  let o = resolve(opts, url, opts.pointer?.ease, faultSky);
+  let o = resolve(opts, url, opts.pointer?.ease);
   // Host mode: the host owns the camera (HostDraw.camera), so the painter's own camera stays ortho (at paint and at
   // every Painter.set, before anything changes).
   const hostOrtho = (c: Camera) => {
@@ -549,6 +154,7 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
     const fb = enterFallback(canvas!, fallbackInput());
     return { set() {}, dispose: () => fb.dispose(), maxTextureSize: 0 };
   }
+  dropDead(gl);
   const mount = canvas ? canvasMount(canvas, maxDpr) : hostMount(host!);
   // Host mode with no pointer events: a pointer-following light or a pointer-driven tilt is a named error; with no
   // surface, fields.text is (surface.ts). Both run before any GL object is made, so a refused paint leaves none.
@@ -557,19 +163,34 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   const float = !env.noFloat && gl.getExtension("EXT_color_buffer_float") !== null;
   if (!float) {
     // The page's one warning for the whole no-float path: fields read `ctx.float` and stay silent. It names grown
-    // fields only on a page that runs one (at start).
-    const grown = o.fields.some((f) => f.kind === "grown") ? " and grown fields draw nothing" : "";
+    // fields only on a page that runs one (at start); the sea is grown in its shade chunk, so it needs no float target.
+    const grown = o.fields.some((f) => f.kind === "grown" && !f.shade) ? " and grown fields draw nothing" : "";
     console.warn(`paint-kit: float render targets (EXT_color_buffer_float) are off, so the sheet is RGBA8${grown ? "," : " and"} relief is coarser${grown}.`);
   }
 
-  // Host mode's save, baseline and restore around one call (gl-state.ts), over the texture units a shade draw binds now.
+  // Host mode's save, baseline and restore around one call (gl-state.ts), over the texture units a shade draw binds now
+  // and `more` after them.
   const leaves = leavesBlend();
-  const hosted = <T>(fn: () => T): T => (host ? withHostState(gl, unitsOf(o.materials, o.fields), leaves, fn) : fn());
-  const guardMembers = (obj: Record<string, unknown>, skip: readonly string[] = []) => {
-    for (const [k, v] of Object.entries(obj)) if (typeof v === "function" && !skip.includes(k)) obj[k] = (...a: unknown[]) => hosted(() => (v as (...a: unknown[]) => unknown).apply(obj, a));
+  const hosted = <T>(fn: () => T, more = 0): T => (host ? withHostState(gl, unitsOf(o.materials, o.fields) + more, leaves, fn) : fn());
+  const guardMembers = (obj: Record<string, unknown>, skip: readonly string[] = [], more = 0) => {
+    for (const [k, v] of Object.entries(obj)) if (typeof v === "function" && !skip.includes(k)) obj[k] = (...a: unknown[]) => hosted(() => (v as (...a: unknown[]) => unknown).apply(obj, a), more);
   };
-  const measure = () => mount.measure(o.sheetScale);
+  // The part of a bigger picture the canvas shows (`PaintHook.closeUp`); null, the canvas is the picture. `size` is the
+  // picture's in both, so the fields and the shade pass draw what a canvas of that size would show there.
+  let cut: CloseUp | null = null;
+  const measure = (): Size => {
+    const own = mount.measure(o.sheetScale);
+    if (!cut) return own;
+    const px = (css: number, scale = 1) => Math.max(1, Math.round(css * own.dpr * scale));
+    return { ...own, cssW: cut.width, cssH: cut.height, w: px(cut.width), h: px(cut.height), sw: px(cut.width, o.sheetScale), sh: px(cut.height, o.sheetScale) };
+  };
   let size: Size = measure();
+  /** The canvas's own buffer, in px. */
+  const buffer = (): Pick<Size, "w" | "h"> => (cut ? mount.measure(o.sheetScale) : size);
+  /** True when the canvas's buffer has that size. */
+  const canvasFits = () => gl.canvas.width === buffer().w && gl.canvas.height === buffer().h;
+  /** Where the picture's bottom-left corner sits in the canvas's buffer under a close-up (at or below 0 on both axes). */
+  const cutCorner = () => (cut ? { x: -Math.round(cut.x * size.dpr), y: buffer().h + Math.round(cut.y * size.dpr) - size.h } : undefined);
   const fieldSize = { w: size.sw, h: size.sh, dpr: size.dpr, cssW: size.cssW };
   // The fields' surface (surface.ts): the mount's. The fault 'host-text-at-window' gives fields.text the window's box
   // in place of the host's surface box.
@@ -581,14 +202,16 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   const needsParam = () => o.fields.some((f) => f.writes.includes("param"));
   const makeSheet = () => createSheet(gl, size.sw, size.sh, float, needsDir(), o.fields.some(writesRest), readsRest, needsParam());
   const applySize = () => {
-    mount.applySize(size);
+    mount.applySize(buffer());
     Object.assign(fieldSize, { w: size.sw, h: size.sh, dpr: size.dpr, cssW: size.cssW });
   };
   applySize();
 
   const rectFault: RectFault = env.fault === "host-ignores-rect" ? "ignores-rect" : env.fault === "host-frag-at-window" ? "frag-at-window" : "";
   const shade = createShade(gl, float, env.fault !== "nofinish", FAULT_DEFINES[env.fault] ?? "", env.fault === "picture-on-active-unit", env.fault.startsWith("rest-ignored-") ? env.fault.slice("rest-ignored-".length) : "", rectFault, !!host, env.fault === "live-bound-once");
+  undo.push(() => shade.dispose());
   let sheet: SheetStore = makeSheet();
+  undo.push(() => sheet.dispose());
   let ramp: Ramp = o.palette.read();
   let lightUniforms: Uniforms[] = [];
   let materialUniforms: Uniforms[] = [];
@@ -611,7 +234,7 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   const panelBaked = env.fault === "studio-panel-baked";
   const resolveLights = () => {
     firstRamp ??= ramp;
-    lightUniforms = o.lights.map((l) => (!l.resolve ? l.uniforms : partStale && l.surround ? mixUniforms(l.resolve(firstRamp!), l.resolve(ramp), PART_STALE) : l.resolve(staleSky && l.surround ? firstRamp! : ramp)));
+    lightUniforms = o.lights.map((l) => (!l.resolve ? l.uniforms : { ...l.uniforms, ...(partStale && l.surround ? mixUniforms(l.resolve(firstRamp!), l.resolve(ramp), PART_STALE) : l.resolve(staleSky && l.surround ? firstRamp! : ramp)) }));
     if (fillGrey) lightUniforms = fillGreyUniforms(o.lights, lightUniforms, ramp);
     // The test fault 'studio-panel-baked': each studio panel's colour is resolved once, against the first ramp the paint
     // read; the walls still follow (lights/studio.ts STUDIO_PANEL_COLOURS).
@@ -651,6 +274,7 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   // `set({ tilt })` finds it in step; only a page with a `tilt` option draws it.
   const tilt = createTilt(opts.pointer?.ease, env.fault === "tilt-leave-snaps");
   const unlisten = mount.listen(pointer, tilt);
+  undo.push(unlisten);
   const tiltNow = (): [number, number] => (o.tilt ? tilt.at(o.tilt) : [0, 0]);
   const surfaceFixed = env.fault === "tilt-surface-fixed";
   // The "iridescence-pointer-x" fault keys the foil's colour to the eased pointer's x (glsl/grating.ts).
@@ -664,6 +288,8 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
     invalidQueued = true;
     queueMicrotask(() => {
       invalidQueued = false;
+      drawn = null; // what the sheet holds is old: the next frame draws every field
+      if (loop.motion() === "live") return;
       // before the first draw of a painter from `prepare` there is nothing to replay: that draw starts every field, with the shaders built for it
       if (!disposed && !fallback && !(first && frames === 0)) loop.refresh();
     });
@@ -683,11 +309,33 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   const initField = (field: Field, i: number): Run => {
     const ctx: FieldContext = { seed: o.seed, rand: mulberry32(o.seed + Math.imul(i + 1, 0x9e3779b9)), detail: o.detail, size: fieldSize, surface: fieldSurface, float, invalidate, resettle, colours: () => rampColours(ramp) };
     const rt = field.init(gl, ctx);
-    if (writesRest(field) && !rt.drawRest) throw new Error(`paint-kit: a ${field.kind} field writes "rest" but has no drawRest`);
+    if (writesRest(field) && !rt.drawRest) {
+      rt.dispose();
+      throw new Error(`paint-kit: a ${field.kind} field writes "rest" but has no drawRest`);
+    }
     return { field, ctx, rt };
   };
-  let runs: Run[] = o.fields.map(initField);
+  /** Every field of the list made, or none: a field whose `init` throws takes the ones before it down again. */
+  const initFields = (fields: readonly Field[]): Run[] => {
+    const made: Run[] = [];
+    try {
+      fields.forEach((f, i) => made.push(initField(f, i)));
+    } catch (e) {
+      for (const r of made) r.rt.dispose();
+      throw e;
+    }
+    return made;
+  };
+  undo.push(() => dropSpares(gl));
+  let runs: Run[] = initFields(o.fields);
   const disposeRuns = () => runs.forEach((r) => r.rt.dispose());
+  undo.push(disposeRuns);
+  /** The options' fields on a sheet of their own, after `disposeRuns`. */
+  const startFields = () => {
+    sheet.dispose();
+    sheet = makeSheet();
+    runs = initFields(o.fields);
+  };
 
   // Ink shown by source (`setInk(on, source)`): a hidden source's ink is not committed to the sheet.
   const inkShown: Record<InkSource, boolean> = { text: true, picture: true };
@@ -699,8 +347,51 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   // Field draws since the painter was made: the sheet's version, which derive.ts keys its derived data and mips on
   // (a camera move draws no fields, so it derives and mips nothing). Read by the hook's info().prep.
   let fieldDraws = 0;
+  /** What the sheet holds since the last draw of every field: which sheet, which fields drew it, and the part they drew (`cutSheet`, as text). */
+  let drawn: { sheet: SheetStore; runs: Run[]; part: string } | null = null;
+  /**
+   * The fields at `t` for a frame that nothing but the clock asked for. When every field says it would draw
+   * what it drew last (`FieldRuntime.still`), the sheet already holds this frame, and the derived images and mips keyed on it stay too.
+   */
+  const stepFields = (t: number, dt: number) => {
+    const still = askFields(t);
+    if (!(still && drawn?.sheet === sheet && drawn.runs === runs && JSON.stringify(cutSheet()) === drawn.part)) drawAsked(t, dt);
+  };
   const drawFields = (t: number, dt: number, only?: (r: Run) => boolean) => {
+    askFields(t, only);
+    drawAsked(t, dt, only);
+  };
+  /** Whether every field is still at `t`. Each is asked, once, before every draw, whatever the others said: it reads its page's functions then. */
+  const askFields = (t: number, only: (r: Run) => boolean = () => true): boolean => runs.filter(only).map((r) => !!r.rt.still?.(t) && !stateful(r)).every(Boolean);
+  const drawAsked = (t: number, dt: number, only?: (r: Run) => boolean) => {
     fieldDraws++;
+    drawn = null; // until every field has drawn: one that throws leaves the sheet half done
+    const box = cutSheet();
+    if (box) {
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(box.x, box.y, box.w, box.h);
+    }
+    try {
+      drawSheet(t, dt, only);
+    } finally {
+      if (box) gl.disable(gl.SCISSOR_TEST);
+    }
+    if (!only) drawn = { sheet, runs, part: JSON.stringify(box) };
+  };
+  // Under a close-up, the part of the sheet the canvas's pixels read, in sheet px from the bottom left: the shown part and
+  // CLOSE_UP_MARGIN texels around it. Null draws the whole sheet: with no close-up, with a field that draws more than its
+  // own texels (`FieldRuntime.local`) or a material that may read further to the side (`Material.local`), under a light whose shadow is marched across the sheet, through a camera (it reads
+  // the sheet's mips), or in the reduced model (it wraps at the tile's edge).
+  const cutSheet = () => {
+    const at = cutCorner();
+    if (!at || !runs.every((r) => r.rt.local) || !o.materials.every((m) => m.local) || o.lights.some((l) => l.laws.includes("shadow")) || cameraNow() || reducedModel) return null;
+    const { w, h } = buffer();
+    const [kx, ky] = [size.sw / size.w, size.sh / size.h];
+    const x = Math.max(0, Math.floor(-at.x * kx) - CLOSE_UP_MARGIN);
+    const y = Math.max(0, Math.floor(-at.y * ky) - CLOSE_UP_MARGIN);
+    return { x, y, w: Math.min(size.sw, Math.ceil((w - at.x) * kx) + CLOSE_UP_MARGIN) - x, h: Math.min(size.sh, Math.ceil((h - at.y) * ky) + CLOSE_UP_MARGIN) - y };
+  };
+  const drawSheet = (t: number, dt: number, only?: (r: Run) => boolean) => {
     sheet.begin();
     for (const r of runs) if (writesRest(r.field) && (!only || only(r))) r.rt.drawRest!(sheet, t, dt);
     for (const r of runs) {
@@ -725,25 +416,25 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   // ortho never compiles, allocates or runs any of it. Before each perspective draw the sheet is derived and mipped if
   // it changed since (by `fieldDraws`), its textures sample trilinear for that one draw, then go back to NEAREST.
   let derive: Derive | null = null;
-  const shadeNow = (output: ShadeOutput = "display", target: WebGLFramebuffer | null = null, rect?: { x: number; y: number }) => {
+  const shadeNow = (output: ShadeOutput = "display", target: WebGLFramebuffer | null = null, rect: { x: number; y: number } | undefined = target ? undefined : cutCorner(), only?: ShadeInput["only"]) => {
     const camera = cameraNow();
-    if (!camera) return shadeDraw(output, target, rect, camera);
+    const draw = () => shade.draw({ ...shadeInput(output, target, rect, camera), ...(only ? { only } : {}) });
+    if (!camera) return draw();
     derive ??= createDerive(gl, float);
     derive.prepare(sheet, fieldDraws, o.materials);
     derive.sampling(sheet, true);
     try {
-      shadeDraw(output, target, rect, camera);
+      draw();
     } finally {
       derive.sampling(sheet, false);
     }
   };
-  const shadeDraw = (output: ShadeOutput, target: WebGLFramebuffer | null, rect: { x: number; y: number } | undefined, camera: ReturnType<typeof cameraNow>) => shade.draw(shadeInput(output, target, rect, camera));
   // Everything one shade draw reads, as the paint is now. The probe passes (`probeRun`) take it too, so they see the same uniforms.
   const shadeInput = (output: ShadeOutput, target: WebGLFramebuffer | null, rect: { x: number; y: number } | undefined, camera: ReturnType<typeof cameraNow>): ShadeInput => ({
       ...(camera && derive ? { derived: o.materials.map((_, n) => derive!.derived(n)) } : {}),
-      ...(camera && derive?.moments() ? { moments: derive.moments()!.tex } : {}),
-      ...(output === "linear" ? { output, target } : {}),
-      ...(rect ? { output, target, rect } : {}),
+      output,
+      target,
+      ...(rect ? { rect } : {}),
       ...(displayVariant({ reducedModel, exportRepeat: o.exportRepeat, albedoView }) ? { variant: displayVariant({ reducedModel, exportRepeat: o.exportRepeat, albedoView })! } : {}),
       ...(o.metres !== undefined ? { sheetMm: o.metres * 1000 } : {}),
       sheet,
@@ -803,8 +494,14 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
     if ((window.devicePixelRatio || 1) !== size.raw) resize(false);
     pointer.advance(t, dt);
     tilt.advance(t, dt);
-    drawFields(t, dt);
+    if (dt === 0) {
+      // something changed (`loop.refresh`): the fields draw again whatever they say, and `defer` may put the frame off
+      drawFields(t, 0);
+      return show();
+    }
+    stepFields(t, dt);
     shadeNow();
+    stale = false;
     frames++;
   };
   // Host mode: the host's clock in place of the frame loop. The host draws (`draw(t)`), and nothing draws between its
@@ -815,6 +512,8 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   let hostT = 0;
   let lastTick = 0;
   let replayNext = false;
+  // The hook set or dropped a pointer path since the last host draw, so the next one replays the pointer along it.
+  let pathNew = false;
   const hostLoop = (): Loop => ({
     get t() {
       return hostT;
@@ -831,6 +530,31 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
     motion: () => "still",
     dispose() {},
   });
+  // A change on a still page draws its frame at once, unless the hook asked for it later (`PaintHook.defer`): then the
+  // frame is only marked stale, and `flush` or the next live frame draws it. A check that changes three lights before it
+  // looks pays for one draw, not three.
+  let deferred = false;
+  let stale = false;
+  const show = () => {
+    stale = deferred;
+    if (deferred) return;
+    shadeNow();
+    frames++;
+  };
+  const flush = () => {
+    if (!stale || fallback || disposed) return;
+    stale = false;
+    shadeNow();
+    frames++;
+  };
+  /** Fields that keep state start again from their seed. */
+  const reseed = () => {
+    runs = runs.map((r, i) => (stateful(r) ? (r.rt.dispose(), initField(r.field, i)) : r));
+  };
+  /** Fields that keep state step through every tick after `from` and before `to`. The caller's own draw is the tick `to`. */
+  const stepBetween = (from: number, to: number) => {
+    if (runs.some(stateful)) for (let k = from + 1; k < to; k++) drawFields(k * STEP, STEP, stateful);
+  };
   const loop: Loop = host ? hostLoop() : createLoop({
     rest: () => restsWhenReduced && reducedOn && runs.every((r) => r.rt.settled?.() ?? true),
     frame,
@@ -839,12 +563,11 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
       // A page with no stateful field steps no ticks: each of its frames depends on t alone, so one draw at t is it.
       pointer.replay(t);
       tilt.replay(t);
-      runs = runs.map((r, i) => (stateful(r) ? (r.rt.dispose(), initField(r.field, i)) : r));
+      reseed();
       const n = Math.round(t / STEP);
-      if (runs.some(stateful)) for (let k = 1; k < n; k++) drawFields(k * STEP, STEP, stateful);
+      stepBetween(0, n);
       drawFields(t, n > 0 ? STEP : 0);
-      shadeNow();
-      frames++;
+      show();
     },
     forward(from, t) {
       // The ticks `replay(t)` would run after those `replay(from)` ran: every frozen change of field state (detail,
@@ -852,14 +575,14 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
       pointer.replay(t);
       tilt.replay(t);
       const n = Math.round(t / STEP);
-      if (runs.some(stateful)) for (let k = Math.round(from / STEP) + 1; k < n; k++) drawFields(k * STEP, STEP, stateful);
-      drawFields(t, n > 0 ? STEP : 0);
-      shadeNow();
-      frames++;
+      stepBetween(Math.round(from / STEP), n);
+      stepFields(t, n > 0 ? STEP : 0);
+      show();
     },
     redraw() {
-      shadeNow();
-      frames++;
+      // A close-up's sheet holds the part it needed: a change that needs another (a light that casts) draws the fields again.
+      if (cut && drawn?.part !== JSON.stringify(cutSheet())) loop.refresh();
+      else show();
     },
     onError: (e) => console.error(e),
   }, { pauseHidden: env.fault !== "runs-hidden" });
@@ -870,9 +593,10 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
    * One host draw at the host's time `t` (host.ts `hostClock`). `host.rect`, `host.dpr` and `host.framebuffer` are read
    * now: a new size makes a new sheet and resizes the fields, which keep their state, as on a live standalone resize.
    * Forward, stateful fields step every tick from the last drawn one to round(t / STEP), with no catch-up cap, and the
-   * pointer and the tilt step on from where they are (along a set pointer path tick by tick, pointer.ts `stepTo`). Backward (or after a change that makes fields again), stateful
-   * fields start again from the seed and step every tick to there, and the pointer and the tilt replay from rest: the
-   * frame a fresh painter's `draw(t)` gives. `d.quality` (Task 20) is clamped to 0..1, default 1 (`qualityOf`);
+   * pointer and the tilt step on from where they are (along a set pointer path tick by tick, pointer.ts `stepTo`).
+   * Backward, stateful fields start again from the seed and step every tick to there, and the pointer and the tilt
+   * replay from rest: the frame a fresh painter's `draw(t)` gives. After a change that makes fields again the fields
+   * replay the same way, and the pointer and the tilt stay where the visitor left them. `d.quality` (Task 20) is clamped to 0..1, default 1 (`qualityOf`);
    * `d.camera` (Task 22) is taken into the sheet's frame and checked first (camera.ts `sheetCamera`, then the
    * perspective camera's refusals), so a refused draw draws nothing; unset, the draw is ortho.
    */
@@ -894,25 +618,27 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   }
   function hostDrawNow(t: number, d: HostDraw | undefined, camera: { eye: Vec3; invViewProj: number[] } | null) {
     if (disposed) throw new Error("paint-kit: draw() on a disposed painter");
+    const step = hostClock(lastTick, t); // refuses a bad `t`, so before anything below changes
     hostQuality = qualityOf(d?.quality);
     hostCamera = camera;
-    const step = hostClock(replayNext ? 0 : lastTick, t);
     const replay = replayNext || step.replay;
     const from = replay ? 0 : step.from;
     resize(false);
-    if (replay) {
+    // The pointer is the visitor's: only a draw back in time (or a new path) replays it, not a field made again.
+    if (step.replay || pathNew) {
       pointer.replay(t);
       tilt.replay(t);
-      runs = runs.map((r, i) => (stateful(r) ? (r.rt.dispose(), initField(r.field, i)) : r));
-    } else if (step.to > from) {
+    } else {
       pointer.stepTo(t);
       tilt.stepTo(t);
     }
+    pathNew = false;
+    if (replay) reseed();
     hostT = t;
     // The fault 'host-capped-step' leaves a forward draw's last field draw alone to step the fields, which a field's own
     // tick clock caps at MAX_CATCHUP ticks, as on a live frame (a replay still steps every tick).
-    if ((replay || env.fault !== "host-capped-step") && runs.some(stateful)) for (let k = from + 1; k < step.to; k++) drawFields(k * STEP, STEP, stateful);
-    drawFields(t, step.to > from ? STEP : 0);
+    if (replay || env.fault !== "host-capped-step") stepBetween(from, step.to);
+    (replay ? drawFields : stepFields)(t, step.to > from ? STEP : 0);
     lastTick = step.to;
     replayNext = false;
     // The one draw into the host's framebuffer. Display output replaces what is there (the baseline's blending off);
@@ -985,12 +711,16 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   const onPalette = () => hosted(paletteNow);
   const paletteNow = () => {
     if (!followsPalette) return;
+    let next: Ramp;
     try {
-      ramp = o.palette.read();
+      next = o.palette.read();
     } catch (e) {
       console.error(e);
       return;
     }
+    // The hook's setPalette tells the paint at once, and the page's own watcher sees the same change a moment later.
+    if (sameRamp(next, ramp)) return;
+    ramp = next;
     resolveLights();
     if (toneFollows) resolveMaterials();
     if (paletteFields()) loop.refresh();
@@ -1005,7 +735,13 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
     // A host's rect may move and keep its size: the shade pass then draws at the new corner on the same sheet.
     size.x = next.x;
     size.y = next.y;
-    if (next.w === size.w && next.h === size.h && next.sw === size.sw && next.sh === size.sh && (host === null || next.dpr === size.dpr)) return;
+    if (next.w === size.w && next.h === size.h && next.sw === size.sw && next.sh === size.sh && (host === null || next.dpr === size.dpr)) {
+      // Under a close-up the canvas may change size while the picture it shows a part of does not.
+      if (!cut || canvasFits()) return;
+      applySize();
+      if (draw) loop.refresh();
+      return;
+    }
     size = next;
     applySize();
     sheet.dispose();
@@ -1050,43 +786,54 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
       if (fallback) return fallback.dispose();
       stopAll();
       disposeRuns();
+      dropSpares(gl);
       sheet.dispose();
       shade.dispose();
       derive?.dispose();
       if (window.__paint === hook) delete window.__paint;
     },
   };
+  undo.splice(0, undo.length, () => painter.dispose());
   /** `Painter.set` itself, which the hook's setters call whether or not the page is held. */
   const apply = (p: Partial<PaintOptions>): void => {
-    if (fallback) return;
+    if (fallback || disposed) return;
     const prev = o;
     // `finish` merges into the one in force: a set that names only the grain (setGrain) keeps the screen.
-    const next = resolve({ ...prev, ...p, finish: { grain: prev.grain, halftone: prev.halftone, ...p.finish } } as PaintOptions, undefined, opts.pointer?.ease, faultSky);
+    const next = resolve({ ...prev, ...p, detail: p.detail ?? prev.detail, finish: { grain: prev.grain, halftone: prev.halftone, ...p.finish } } as PaintOptions, undefined, opts.pointer?.ease, p);
     hostOrtho(next.camera);
     // Every refusal comes before the painter takes the new options: a refused set leaves it drawing as it was.
     checkPointerSurface(host !== null, mount.surface, next.lights, next.tilt);
     checkFieldSurface(host !== null, mount.surface, next.fields);
-    o = next;
-    if (p.camera !== undefined && !hookCamera) paintedCamera = o.camera;
-    dial();
     const paletteNew = followsPalette && p.palette !== undefined && p.palette !== prev.palette;
+    const prevRamp = ramp;
+    if (paletteNew) ramp = next.palette.read(); // throws on a token the page does not set
+    o = next;
+    dial();
+    const sheetStale = p.fields !== undefined || (p.seed !== undefined && p.seed !== prev.seed);
+    if (sheetStale) {
+      // The old fields go first: a text field shows its page text again as it goes, and a new one hides it.
+      disposeRuns();
+      try {
+        startFields();
+      } catch (e) {
+        // A field's own `init` refused: the painter goes on with the fields it had, started again.
+        o = prev;
+        ramp = prevRamp;
+        startFields();
+        if (!settleIfReduced(true)) loop.refresh();
+        throw e;
+      }
+    }
+    if (p.camera !== undefined && !hookCamera) paintedCamera = o.camera;
     if (paletteNew) {
       unwatch();
       unwatch = o.palette.watch(onPalette);
-      ramp = o.palette.read();
     }
     resolveLights();
     // New materials resolve against the ramp as it is; a new palette re-resolves the kept ones (not under the fault).
     if (p.materials !== undefined || (paletteNew && toneFollows)) resolveMaterials();
-    const sheetStale = p.fields !== undefined || (p.seed !== undefined && p.seed !== prev.seed);
-    // Fields made again below build from the new palette at init; fields kept build from it here.
+    // Fields made again above built from the new palette at init; fields kept build from it here.
     const rebuilt = !sheetStale && paletteNew && paletteFields();
-    if (sheetStale) {
-      disposeRuns();
-      sheet.dispose();
-      sheet = makeSheet();
-      runs = o.fields.map(initField);
-    }
     if (p.detail !== undefined) for (const r of runs) r.ctx.detail = o.detail;
     if (p.sheetScale !== undefined && p.sheetScale !== prev.sheetScale) resize();
     // A re-init starts the fields again from tick 0: under reduced motion, settle them again (the settle time
@@ -1121,6 +868,7 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
       const canvasPath = path ? mount.toCanvas(path) : null;
       pointer.setPath(canvasPath);
       tilt.setPath(canvasPath);
+      pathNew = true;
       if (loop.frozen) loop.refresh();
     },
     setTilt(deg) {
@@ -1162,6 +910,18 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
     sky: () => skyData(o.lights, drawnLights(), o.up),
     lights: () => o.lights,
     hold: (on) => void (held = on),
+    defer(on) {
+      deferred = on;
+      if (!on) flush();
+    },
+    flush,
+    closeUp(part) {
+      if (host) throw new Error("__paint.closeUp: a host painter draws where its host puts it");
+      cut = part && checkCloseUp(part, maxTextureSize, size.dpr * Math.max(1, o.sheetScale));
+      resize(false);
+      // The same picture seen at another place keeps its size, but its sheet holds only what was looked at before.
+      loop.refresh();
+    },
     setLights: (lights) => apply({ lights }),
     setDetail: (detail) => apply({ detail }),
     detail: () => o.detail,
@@ -1190,10 +950,12 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
       if (host) return { w: size.w, h: size.h, data: readHostBox(0, 0, size.w, size.h) };
       // The drawing buffer is not preserved, so draw and read in the same task.
       shadeNow();
-      const data = new Uint8Array(size.w * size.h * 4);
+      stale = false;
+      const { w, h } = buffer();
+      const data = new Uint8Array(w * h * 4);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.readPixels(0, 0, size.w, size.h, gl.RGBA, gl.UNSIGNED_BYTE, data);
-      return { w: size.w, h: size.h, data };
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      return { w, h, data };
     },
     surroundProbe(dirs, normals) {
       if (!float || !o.lights.some((l) => l.surround)) return null;
@@ -1242,6 +1004,7 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
     exportMaps(width, heightArg, opts) {
       const height = heightArg ?? width; // one number is a square
       // Checked before any draw: a size, a material three.js cannot show, a field that cannot repeat (export.ts).
+      if (cut) throw new Error("__paint.exportMaps: the page shows a close-up, so its fields draw only a part; call __paint.closeUp(null) first");
       checkExport(width, o.materials, o.fields, o.exportRepeat, height);
       if (!float) throw new Error(EXPORT_NEEDS_FLOAT);
       // The ortho sheet at the export's own resolution: the fields draw into a temporary `width` x `height` sheet (never an
@@ -1251,14 +1014,6 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
       const viewSheet = sheet;
       const viewSize = { ...fieldSize };
       const exportSheet = createSheet(gl, width, height, float, needsDir(), o.fields.some(writesRest), readsRest, needsParam());
-      const was = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
-      const tex = gl.createTexture()!;
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, width, height);
-      gl.bindTexture(gl.TEXTURE_2D, was);
-      const fb = gl.createFramebuffer()!;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
       try {
         Object.assign(fieldSize, { w: width, h: height, cssW: width / size.dpr });
         for (const r of runs) r.rt.resize(width, height);
@@ -1266,20 +1021,15 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
         const shift = opts?.shift ?? 0;
         for (const r of runs) r.ctx.tileShift = shift === 0 ? undefined : [shift, shift];
         drawFields(loop.t, 0);
-        const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-        if (status !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`paint-kit: the export's float target is not complete (status 0x${status.toString(16)})`);
-        const [albedo, normal, rough] = [0, 1, 2].map((exportChannel) => {
-          shade.draw({ ...shadeInput("display", fb, undefined, null), target: fb, variant: o.exportRepeat ? "export-tiled" : "export", exportChannel, exportShift: shift, width, height });
-          const out = new Float32Array(width * height * 4);
-          gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, out);
-          return out;
-        }) as [Float32Array, Float32Array, Float32Array];
+        const [albedo, normal, rough] = withFloatTarget(gl, "RGBA32F", width, height, "paint-kit: the export's float target is not complete", (fb) =>
+          [0, 1, 2].map((exportChannel) => {
+            shade.draw({ ...shadeInput("display", fb, undefined, null), variant: o.exportRepeat ? "export-tiled" : "export", exportChannel, exportShift: shift, width, height });
+            return readFloats(gl, 0, 0, width, height);
+          }),
+        ) as [Float32Array, Float32Array, Float32Array];
         return { size: Math.min(width, height), width, height, albedo, normal, rough } satisfies ExportMaps;
       } finally {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         gl.viewport(0, 0, size.w, size.h);
-        gl.deleteFramebuffer(fb);
-        gl.deleteTexture(tex);
         sheet = viewSheet;
         for (const r of runs) r.ctx.tileShift = undefined;
         exportSheet.dispose();
@@ -1302,57 +1052,18 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
       const y0 = Math.max(0, Math.min(size.h, Math.round(y * sy)));
       const bw = Math.max(0, Math.min(size.w, Math.round((x + w) * sx)) - x0);
       const bh = Math.max(0, Math.min(size.h, Math.round((y + h) * sy)) - y0);
-      const data = new Float32Array(bw * bh * 4);
-      if (bw === 0 || bh === 0) return { w: bw, h: bh, data };
-      const topDown = (rows: Float32Array) => {
-        for (let r = 0; r < bh; r++) data.set(rows.subarray((bh - 1 - r) * bw * 4, (bh - r) * bw * 4), r * bw * 4);
-      };
-      if (direct) {
-        topDown(readHostBox(x0, size.h - y0 - bh, bw, bh) as Float32Array);
-        return { w: bw, h: bh, data };
-      }
-      // A float target of its own, the canvas's size. Its texture is made on the active unit, whose binding is put back
-      // at once: the draw binds every texture it reads, as a display draw does.
-      const was = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
-      const tex = gl.createTexture()!;
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA16F, size.w, size.h);
-      gl.bindTexture(gl.TEXTURE_2D, was);
-      const fb = gl.createFramebuffer()!;
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      if (bw === 0 || bh === 0) return { w: bw, h: bh, data: new Float32Array(0) };
+      const glY = size.h - y0 - bh;
+      if (direct) return { w: bw, h: bh, data: topDown(readHostBox(x0, glY, bw, bh) as Float32Array, bw, bh) };
       try {
-        // An incomplete target would fail the draw and the read as GL errors and return zeros, which reads as no light.
-        const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-        if (status !== gl.FRAMEBUFFER_COMPLETE) throw new Error(`${LINEAR_TARGET_INCOMPLETE} (status 0x${status.toString(16)})`);
-        shadeNow("linear", fb);
-        const rows = new Float32Array(bw * bh * 4);
-        gl.readPixels(x0, size.h - y0 - bh, bw, bh, gl.RGBA, gl.FLOAT, rows);
-        topDown(rows);
+        const rows = withFloatTarget(gl, "RGBA16F", size.w, size.h, LINEAR_TARGET_INCOMPLETE, (fb) => {
+          shadeNow("linear", fb, undefined, { x: x0, y: glY, w: bw, h: bh });
+          return readFloats(gl, x0, glY, bw, bh);
+        });
+        return { w: bw, h: bh, data: topDown(rows, bw, bh) };
       } finally {
-        // The display draw's own state: the canvas bound, its viewport. The target goes.
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, size.w, size.h);
-        gl.deleteFramebuffer(fb);
-        gl.deleteTexture(tex);
+        gl.viewport(0, 0, size.w, size.h); // the display draw's own
       }
-      return { w: bw, h: bh, data };
-    },
-    slopeMoments(level) {
-      // The opt-in slope moments' image at one mip level, as derive.ts left it (null when none is allocated). It is read
-      // through a framebuffer of its own on that level, RGBA float; the moments target's own framebuffer is left alone.
-      const t = derive?.moments();
-      if (!t) return null;
-      const w = Math.max(1, t.w >> level);
-      const h = Math.max(1, t.h >> level);
-      const fbo = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t.tex, level);
-      const data = new Float32Array(w * h * 4);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, data);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.deleteFramebuffer(fbo);
-      return { w, h, data };
     },
     // While the ink is hidden the hook reads it as 0, as the shade pass sees it.
     sheetGrid: (n) => hideInk(sheet.readGrid(n)),
@@ -1368,7 +1079,7 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
     // The hook's setMaterial and setField. A new material redraws (a frozen page redraws its frame).
     setMaterials: (materials) => apply({ materials }),
     setFields(fields) {
-      if (fallback) return;
+      if (fallback || disposed) return;
       assertAbsorbMetres(o.materials, fields);
       assertGlintOcean(o.materials, fields);
       checkFieldSurface(host !== null, mount.surface, fields);
@@ -1385,14 +1096,14 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
       if (!settleIfReduced(true)) loop.refresh();
     },
     motion: () => loop.motion(),
-    info: () => ({ frames, dpr: size.dpr, webgl: true, sheetW: size.sw, sheetH: size.sh, compiles: shade.compiles(), settle: settleTime(), output: hostOutput, prep: { fieldDraws, derives: derive?.counts.derives ?? 0, mipGens: derive?.counts.mipGens ?? 0, moments: derive?.counts.moments ?? 0 } }),
+    info: () => ({ frames, dpr: size.dpr, webgl: true, sheetW: size.sw, sheetH: size.sh, compiles: shade.compiles(), settle: settleTime(), output: hostOutput, prep: { fieldDraws, derives: derive?.counts.derives ?? 0, mipGens: derive?.counts.mipGens ?? 0 } }),
   };
   // Host mode: every member of the painter, and every member of the hook's engine handle that issues GL (all but
   // NO_GL), runs between a save of the host's GL state, paint-kit's baseline and the restore, as `draw` does, so no
   // call through either leaves the host's state changed.
   if (host) {
     guardMembers(painter as unknown as Record<string, unknown>);
-    guardMembers(engine as unknown as Record<string, unknown>, NO_GL);
+    guardMembers(engine as unknown as Record<string, unknown>, NO_GL, 1); // a probe's own image sits on the unit after a draw's (shade.ts `probe`)
   }
   const hook = installHook(engine);
 
@@ -1400,14 +1111,7 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
   if (host) {
     ownLoop?.start();
     hook.ready = true;
-    if (first) {
-      try {
-        buildFirst(first.camera);
-      } catch (e) {
-        painter.dispose();
-        throw e;
-      }
-    }
+    if (first) buildFirst(first.camera);
     return {
       ...painter,
       draw: hostDraw,
@@ -1417,17 +1121,10 @@ function paintOn(target: HTMLCanvasElement | PaintHost, opts: PaintOptions, firs
     };
   }
 
-  // The first frame fails the same way on both paths: paint() takes itself down and throws, so the page gets
-  // one error and no loop that would log it again every frame.
-  // Reduced motion with fields that grow to a settle time rests on that frame (settleIfReduced).
+  // The first frame. Reduced motion with fields that grow to a settle time rests on that frame (settleIfReduced).
   let settled = false;
-  try {
-    if (env.startT !== null) loop.freeze(env.startT);
-    else if (!(settled = settleIfReduced(true))) frame(0, 0);
-  } catch (e) {
-    painter.dispose();
-    throw e;
-  }
+  if (env.startT !== null) loop.freeze(env.startT);
+  else if (!(settled = settleIfReduced(true))) frame(0, 0);
   if (env.startT === null && !settled) loop.start();
   hook.ready = true;
   return painter;

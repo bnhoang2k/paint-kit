@@ -34,7 +34,7 @@ export type Mount = {
   /** The size now; `sheetScale` sizes the sheet from the buffer. */
   measure(sheetScale: number): Size;
   /** Makes the drawing buffer this size: a canvas's width and height. A host's buffer is the host's. */
-  applySize(size: Size): void;
+  applySize(size: Pick<Size, "w" | "h">): void;
   /** Calls `onResize` when the size may have changed. Returns the unsubscribe. */
   watch(onResize: () => void): () => void;
   /** Feeds the engine pointer and the tilt from the page's pointer events. Returns the unsubscribe. */

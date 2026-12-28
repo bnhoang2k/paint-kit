@@ -90,6 +90,19 @@ export type FieldRuntime = {
   dispose(): void;
   settled?(): boolean;
   /**
+   * True when each pass draws a texel from that texel's own place alone, straight into the sheet's targets, so the engine
+   * may cut the draw to the part of the sheet that is looked at (`PaintHook.closeUp`). Unset, the whole sheet is drawn.
+   */
+  local?: boolean;
+  /**
+   * True when a draw at `t` would give the layer drawn last, so there is nothing to draw. The engine asks it once before
+   * every draw, the first too, so a field may read there what its page's functions give at `t`. When every field says so, a frame
+   * the clock alone asks for keeps the sheet as it is. A change through the engine (options, detail, palette, size,
+   * `invalidate`) draws every field again without asking. Unset, the field draws on every frame; so does a stateful one. A kit
+   * field answers for its own draws only, so a wrapper with a draw of its own (`{ ...rt, draw }`) is drawn on every frame.
+   */
+  still?(t: number): boolean;
+  /**
    * True when a draw depends on earlier draws (a simulation). `setTime` replays such fields from their seed.
    * Unset, it is true for fields of kind `grown` and `points`, and false otherwise.
    */
@@ -172,9 +185,11 @@ export type Field = {
 export type FieldReport =
   | { kind: "water"; floor: number; ior: number; metres: number | null; depths: number[] }
   // An ocean field (`fields.ocean`): its index of refraction (sea water's, 1.33, the water's default: the mirror law's),
-  // the seed that sets its 64 analytic waves (ocean/analytic.ts `analyticWaves(seed, wind)` rebuilds them), and its
+  // the seed that sets its analytic waves (ocean/analytic.ts `analyticWaves(seed, wind)` rebuilds them), and its
   // options. It has no grid: the ocean law reads the sea through `__paint.waterProbe`.
   | { kind: "ocean"; seed: number; ior: number; metres: number; wind: { speed: number; heading: number } }
+  // A text field (`fields.text`): where it looks for its words. The render check asks whether it finds any.
+  | { kind: "ink"; selector: string }
   | { kind: Field["kind"] };
 
 /**
@@ -207,6 +222,11 @@ export type Material = {
   glslMetricTiled?: string;
   uniforms: Uniforms;
   laws: Law[];
+  /**
+   * True when the shader reads the sheet at its own pixel and at most a few texels beside it. The hook's close-up then draws only
+   * the part of the sheet it shows. Unset, it draws the whole sheet: right for every material, and slower.
+   */
+  local?: boolean;
   /** Uniforms read per shade draw at the paint's time, over `uniforms` and the resolved ones (named the same way). */
   frame?(t: number): Uniforms;
   /**
@@ -235,17 +255,6 @@ export type Material = {
    * see the material's own `u_$_*` uniforms, and it is not re-run when they change.
    */
   derive?: string;
-  /**
-   * The material's highlight widens by the slope variance a perspective footprint averages away (Phase 4 Task 28 part
-   * D2, opt-in slope moments: derive.ts `MOMENTS`, glsl/moments.ts). After each sheet change, for a perspective camera
-   * and on a float sheet only, the engine stores the height's slope moments E[sx], E[sy], E[sx^2 + sy^2] at level 0 in
-   * one RGBA16F image of the sheet's size and mips it; the shade pass reads them by the footprint, recovers
-   * sigma^2 = max(E[s.s] - |E[s]|^2, 0) and widens this material's lobe by it, its light kept (round lobe: the water's
-   * slope-spread form; Ward lobe: sigma^2 added to each axis's squared width). On the 8-bit sheet they are off whatever
-   * the material asks. Unset (every kit material, paper and denim included): nothing is allocated, run or read.
-   * Structural: changing it recompiles.
-   */
-  moments?: true;
   /**
    * The material's highlight is a diffraction grating's (`materials.foil`): the shade pass then compiles the grating
    * lobe and the spectrum (`PK_GRATING`), and every light's highlight is coloured by it wherever the material sets
@@ -555,7 +564,7 @@ export type PaintHost = {
  * `sheetCamera`) and casts the same rays as a standalone perspective camera; the identity `model` is the standalone case.
  * It is a pinhole camera: every ray starts at the eye. An orthographic projection, and one the shade pass cannot cast
  * in float32 (a near-singular model, an infinite far plane), throw a named error at the draw.
- * - `eye`: the eye's position in the world.
+ * - `eye`: the eye's position in the world. `invViewProj` holds it too, and where the two differ the matrix's counts.
  * - `invViewProj`: the inverse view-projection, the host's clip space to the world, with a finite far plane. Its ndc are
  *   the host's rect's (`PaintHost.rect`): -1..1 across the rect, x right and y up, as the host's viewport set to the
  *   rect gives them.
@@ -602,16 +611,15 @@ export type PaintStats = {
   webgl: boolean;
   sheetW: number;
   sheetH: number;
-  /** Times the shade pass has compiled its program; it recompiles only when the material or light list changes. */
+  /** Programs the shade pass has compiled. It compiles only when the material or light list changes, and keeps the last few, so going back to one costs nothing. */
   compiles: number;
   /** The page's settle time in seconds (the largest field `settleTicks`); reduced motion rests there. 0: none. */
   settle: number;
   /**
    * Since the painter was made (Phase 4 Task 28 part D1, derive.ts): field draws (the sheet's version), derive passes
-   * and mip chains built for a perspective camera, and slope-moment passes (`Material.moments`, float sheets only). A
-   * camera move over an unchanged sheet adds 0 to each; a page that stays ortho derives and mips nothing.
+   * and mip chains built for a perspective camera. A camera move over an unchanged sheet adds 0 to each; a page that stays ortho derives and mips nothing.
    */
-  prep: { fieldDraws: number; derives: number; mipGens: number; moments: number };
+  prep: { fieldDraws: number; derives: number; mipGens: number };
 };
 
 export type SheetSample = {

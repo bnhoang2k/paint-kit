@@ -2,7 +2,7 @@
 // waves travel at the deep-water speed of their length, a seek replays nothing, and the energy follows the wind's spectrum).
 // No light or material declares it: a bar with `fields.ocean` lists it in bar.json.
 //
-// The sea is the analytic one (`fields.ocean`, 64 waves from the seed; ocean/analytic.ts). The FFT grid this law first read
+// The sea is the analytic one (`fields.ocean`, 64 waves from the seed at 10 m/s; ocean/analytic.ts). The FFT grid this law first read
 // was removed on 2026-12-03 (no bar ran it), and with it the tiling reading (d) of its patches. Reading: see "The analytic
 // sea" below (`readAnalytic`), on the page at relight's time t0, text hidden, the finish's grain at 0, plus:
 // - (b): the frame at t0, and the frame at t0 again after a seek to t0 + SEEK and back; pixel-equal passes (no limit: a
@@ -63,7 +63,7 @@ const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 // ---- The analytic sea (Phase 4 Task 5) -------------------------------------------------------------------------------------
 // `fields.ocean` reports no grid: its law reads the sea through `__paint.waterProbe` (the engine's own
 // water function, never a twin of it), an N x N grid over one SIDE m square at t0 and t0 + DT, at a footprint far under the
-// finest wave, so all 64 waves are drawn whole. The probe gives the height and the slope at each point. The law takes from the
+// finest wave, so every wave is drawn whole. The probe gives the height and the slope at each point. The law takes from the
 // TypeScript twin (`analyticWaves`) each wave's wavelength and heading, and the gust (`analyticGust`) as a known multiplier of the
 // waves under 4 m; the steepness, the shape and the detail share are written in the law (SEA_LAW). It reads no phase from the
 // twin. Named limit: a bug that the twin and the GLSL share, in the gust, the hash, k or the heading, is invisible to this law
@@ -73,7 +73,7 @@ const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 // Why a joint fit and not a per-wave projection onto exp(i k . x): a plain projection leaks. Measured offline on the twin
 // (float64, no noise): the weighted phase error read 0.016 to 1.9 rad per band, and switching off each cause in the twin showed
 // three: the gust patches (waves under 4 m scale 0.55 to 1.4 across the grid), the raised-sine shape of the waves over 4 m
-// (harmonics at 6% and 1%), and the fine waves aliasing on a grid 4.4 m apart. The law instead fits all 64 amplitudes at once
+// (harmonics at 6% and 1%), and the fine waves aliasing on a grid 4.4 m apart. The law instead fits every amplitude at once
 // (Hann-weighted least squares onto the 128 cos and sin columns) with the gust as the multiplier and the long waves' shape
 // rebuilt from their own fitted amplitude and phase (Gauss-Newton). It is the Hann-windowed projection with the cross-leak
 // taken out: where waves do not overlap it is the same number.
@@ -94,14 +94,50 @@ const wrap = (a: number) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI));
 
 /** The grid: N x N points over a SIDE m square (builder, fixed before any reading: 45 x 45 = 2025 of the 2048 inputs a probe takes). */
 export const SEA_GRID = { n: 45, side: 200 } as const;
-/** The probe's footprint axes, metres (a 300th of the finest wave: all 64 waves are drawn whole). */
+/**
+ * The square's side in a wind (m): SEA_GRID's, and in more than 10 m/s as many times wider as the longest wave is longer, so the longest
+ * waves still differ across it. At 14 m/s, on a 200 m square, two of 113 and 105 m (seed 2) were one to the fit, and it ran away.
+ */
+export const seaSide = (speed: number): number => SEA_GRID.side * Math.max(1, seaWind(speed).longest / SEA_LAW.longest);
+/** The probe's footprint axes, metres (a 300th of the finest wave: every wave is drawn whole). */
 export const SEA_FOOT = 1e-4;
 /**
  * The sea the law predicts from, written here and not read from the field (ocean/analytic.ts's header states it): 64 waves,
  * log-spaced from 60 m to 3 cm, constant steepness (amplitude = steepness / k) 0.035, and 0.042 under 1 m; waves under 1 m
  * drawn at `mix(0.15, 1, detail)`; waves over 4 m a raised sine of shape 1.2; the gust scales waves under 4 m.
  */
-export const SEA_LAW = { count: 64, longest: 60, shortest: 0.03, steep: 0.035, steepFine: 0.042, fine: 1, fineFloor: 0.15, shaped: 4, shape: 1.2 } as const;
+export const SEA_LAW = { count: 64, longest: 60, shortest: 0.03, steep: 0.035, steepFine: 0.042, fine: 1, fineFloor: 0.15, shaped: 4, shape: 1.2, wind: 10 } as const;
+
+/** The sea a wind raises, as the law states it: its longest wave (m), and the steepness of its waves over 1 m and under it. */
+export type SeaWind = { longest: number; steep: number; steepFine: number };
+/**
+ * SEA_LAW is the sea at 10 m/s. Another wind's, written here and not read from the field: the longest wave goes with the wind squared,
+ * to the nearest wave of the list; the steepness of the waves over 1 m goes with the wind's square root; and the waves under 1 m carry
+ * what is left of the whole slope variance, which follows Cox and Munk's 0.003 + 0.00508 U. The list keeps its spacing, so a stretch of
+ * it holds the same waves in any wind.
+ */
+export function seaWind(speed: number): SeaWind {
+  const { count, longest, shortest, steep, steepFine, fine, wind } = SEA_LAW;
+  const perLog = count / Math.log(longest / shortest); // waves per e-fold of wavelength
+  // The slope variance (sum steep^2 / 2) of the waves from `from` metres down to `to`.
+  const variance = (st: number, from: number, to: number) => (from > to ? (perLog * Math.log(from / to) * st * st) / 2 : 0);
+  const more = Math.round(2 * perLog * Math.log(speed / wind)); // waves the wind adds at the long end (under 0: takes away)
+  const now = { longest: longest * Math.exp(more / perLog), steep: steep * Math.sqrt(speed / wind) };
+  const whole = variance(steep, longest, fine) + variance(steepFine, fine, shortest);
+  const left = (whole * (0.003 + 0.00508 * speed)) / (0.003 + 0.00508 * wind) - variance(now.steep, now.longest, fine);
+  return { ...now, steepFine: Math.sqrt(left / variance(1, Math.min(fine, now.longest), shortest)) };
+}
+/** The rms slope of that sea at `detail`, the root of its slope variance: 0.148 at 10 m/s and detail 0. laws/sea-slope.ts moves its floor by it. */
+export function seaRmsSlope(speed: number, detail: number): number {
+  const { count, longest: at10, shortest, fine, fineFloor } = SEA_LAW, { longest, steep, steepFine } = seaWind(speed);
+  const perLog = count / Math.log(at10 / shortest), drawn = steepFine * (fineFloor + (1 - fineFloor) * detail);
+  return Math.sqrt((perLog * (Math.log(Math.max(longest, fine) / fine) * steep ** 2 + Math.log(Math.min(longest, fine) / shortest) * drawn ** 2)) / 2);
+}
+/** The height amplitude of a wave of that sea as the page draws it at `detail` (m). */
+const seaAmp = (lambda: number, detail: number, sea: SeaWind): number => {
+  const long = lambda > SEA_LAW.fine;
+  return ((long ? sea.steep : sea.steepFine * (SEA_LAW.fineFloor + (1 - SEA_LAW.fineFloor) * detail)) * lambda) / (2 * Math.PI);
+};
 /**
  * The detail each wave's own share against its heading is read at (`readAnalytic`, the "alone" clause of (c)): 1, where every
  * wave is drawn at its full height. Builder, chosen after a reading: at the page's detail 0 the fine waves are drawn at 0.15 and
@@ -122,7 +158,7 @@ export const ALONE_DETAIL = 1;
 export const SEA_ALONE_BANDS = 3;
 /** How many failing waves the alone clause names in its line (builder: the line stays readable when every wave fails). */
 const BAD_NAMED = 6;
-/** The analytic bands: four, each a quarter of the log spacing (edges at u = 0, 1/4, 1/2, 3/4, 1), 16 waves each. Builder, fixed before any reading. */
+/** The analytic bands: four, each a quarter of the log spacing between the sea's longest wave and its shortest; at 10 m/s 16 waves each. Builder, fixed before any reading. */
 export const SEA_BANDS = 4;
 
 /** The raised sine of a long wave: `2 b^shape - 1`, b = (1 + sin) / 2. */
@@ -357,14 +393,10 @@ export function seaCoherence(g: SeaGrid, waves: readonly Pick<Wave, "lambda" | "
 }
 
 /** The waves left out of (a): the weaker wave of each pair that agrees over COHERE_MAX (pure; `detail` sets the fine waves' drawn share). */
-export function seaCut(g: SeaGrid, waves: readonly Pick<Wave, "lambda" | "dir">[], detail: number): boolean[] {
+export function seaCut(g: SeaGrid, waves: readonly Pick<Wave, "lambda" | "dir">[], detail: number, speed: number): boolean[] {
   const { pairs, norm } = seaPairs(g, waves);
-  const strength = waves.map((w, j) => {
-    const k = (2 * Math.PI) / w.lambda;
-    const steep = w.lambda > SEA_LAW.fine ? SEA_LAW.steep : SEA_LAW.steepFine;
-    const drawn = w.lambda < SEA_LAW.fine ? SEA_LAW.fineFloor + (1 - SEA_LAW.fineFloor) * detail : 1;
-    return ((steep * drawn) / k) * norm[j]!;
-  });
+  const sea = seaWind(speed);
+  const strength = waves.map((w, j) => seaAmp(w.lambda, detail, sea) * norm[j]!);
   const cut = new Array<boolean>(waves.length).fill(false);
   for (const { i, j, c } of pairs) if (c > COHERE_MAX) cut[strength[i]! >= strength[j]! ? j : i] = true;
   return cut;
@@ -376,30 +408,27 @@ export function seaCut(g: SeaGrid, waves: readonly Pick<Wave, "lambda" | "dir">[
  */
 export const SEA_JUDGED_MIN = 0.5;
 
-/** The band of a wavelength: 0 the longest quarter of the log spacing, SEA_BANDS - 1 the shortest. */
-export const seaBand = (lambda: number): number => {
-  const u = Math.log(lambda / SEA_LAW.longest) / Math.log(SEA_LAW.shortest / SEA_LAW.longest);
+/** The band of a wavelength in a wind: 0 the longest quarter of the log spacing, SEA_BANDS - 1 the shortest. */
+export const seaBand = (lambda: number, speed: number): number => {
+  const { longest } = seaWind(speed);
+  const u = Math.log(lambda / longest) / Math.log(SEA_LAW.shortest / longest);
   return Math.min(SEA_BANDS - 1, Math.max(0, Math.floor(u * SEA_BANDS)));
 };
 
 /**
- * The energy `sum amp^2 / 2` the formula gives each band (pure): wave i of the 64 sits at u in [(i + 0.25) / 64, (i + 0.75) / 64]
- * (the log spacing), so a band holds 16 waves and its energy is 64 times the integral of `(steepness x drawn / k)^2 / 2` over
- * its u range.
+ * The energy `sum amp^2 / 2` the formula gives each band in a wind (pure). At 10 m/s wave i of the 64 sits at u in [(i + 0.25) / 64,
+ * (i + 0.75) / 64] of the log spacing, so a band holds 16 waves and its energy is 64 times the integral of `amp^2 / 2` over its u
+ * range. Another wind's sea is a shorter or longer stretch of the same list, so it holds its share of the 64.
  */
-export function seaPredicted(detail: number): number[] {
+export function seaPredicted(detail: number, speed: number): number[] {
   const steps = 400;
+  const sea = seaWind(speed);
+  const stretch = Math.log(SEA_LAW.shortest / sea.longest);
+  const count = (SEA_LAW.count * stretch) / Math.log(SEA_LAW.shortest / SEA_LAW.longest);
   return Array.from({ length: SEA_BANDS }, (_, b) => {
     let t = 0;
-    for (let i = 0; i < steps; i++) {
-      const u = (b + (i + 0.5) / steps) / SEA_BANDS;
-      const lam = SEA_LAW.longest * (SEA_LAW.shortest / SEA_LAW.longest) ** u;
-      const k = (2 * Math.PI) / lam;
-      const steep = lam > SEA_LAW.fine ? SEA_LAW.steep : SEA_LAW.steepFine;
-      const drawn = lam < SEA_LAW.fine ? SEA_LAW.fineFloor + (1 - SEA_LAW.fineFloor) * detail : 1;
-      t += ((steep * drawn) / k) ** 2 / 2;
-    }
-    return (SEA_LAW.count * t) / steps / SEA_BANDS;
+    for (let i = 0; i < steps; i++) t += seaAmp(sea.longest * Math.exp((stretch * (b + (i + 0.5) / steps)) / SEA_BANDS), detail, sea) ** 2 / 2;
+    return (count * t) / steps / SEA_BANDS;
   });
 }
 
@@ -413,7 +442,7 @@ export function analyticReading(f0: readonly WaveFit[], f1: readonly WaveFit[], 
   let along = 0, against = 0;
   const perWave: SeaWave[] = [];
   waves.forEach((w, j) => {
-    const a = acc[seaBand(w.lambda)]!;
+    const a = acc[seaBand(w.lambda, wind.speed)]!;
     const k = (2 * Math.PI) / w.lambda;
     const A0 = f0[j]!, A1 = f1[j]!;
     // arg(A1 conj A0) is the phase advance, -omega DT for a wave of the sea, so the error adds omega DT (omega: the law's own formula).
@@ -451,15 +480,15 @@ export function analyticReading(f0: readonly WaveFit[], f1: readonly WaveFit[], 
       // whatever its size, so a fine wave is not drowned by the long ones.
       own = eA + eB > 0 ? eB / (eA + eB) : NaN;
     }
-    perWave.push({ lambda: w.lambda, band: seaBand(w.lambda), cut: !!unresolved[j], against: own, a0: [A0.re, A0.im], a1: [A1.re, A1.im] });
+    perWave.push({ lambda: w.lambda, band: seaBand(w.lambda, wind.speed), cut: !!unresolved[j], against: own, a0: [A0.re, A0.im], a1: [A1.re, A1.im] });
   });
-  const pred = seaPredicted(detail);
+  const pred = seaPredicted(detail, wind.speed);
   const eAll = acc.reduce((t, a) => t + a.energy, 0);
   const pAll = pred.reduce((t, p) => t + p, 0);
   const bands = acc.map((a, x) => ({ lo: a.lo, hi: a.hi, waves: a.waves, phaseErr: a.w > 0 ? a.e / a.w : NaN, share: eAll > 0 ? a.energy / eAll : 0, predicted: pAll > 0 ? pred[x]! / pAll : 0 }));
   const cut = waves.flatMap((w, j) => {
     if (!unresolved[j]) return [];
-    const band = seaBand(w.lambda);
+    const band = seaBand(w.lambda, wind.speed);
     const wAll = Math.hypot(f0[j]!.re, f0[j]!.im) * Math.hypot(f1[j]!.re, f1[j]!.im);
     return [{ lambda: w.lambda, band, share: acc[band]!.wAll > 0 ? wAll / acc[band]!.wAll : 0, against: perWave[j]!.against }];
   });
@@ -479,11 +508,11 @@ export function oceanMeasured(r: OceanReading): Record<string, number> {
   if ("notRead" in r) return {};
   const n = oceanNumbers(r);
   const out: Record<string, number> = { "ocean.dispersion": n.dispersion, "ocean.spectrum": n.spectrum, "ocean.seek": r.seek, "ocean.along": r.along, "ocean.against": r.against, "ocean.unresolved": r.unresolved ?? 0 };
-  // The worst own share against its heading of the waves judged alone, and of the cut waves among them (NaN when none).
+  // The worst own share against its heading of the waves judged alone, and of the cut waves among them (no key when none could be).
   const own = (r.alone ?? []).filter((x) => Number.isFinite(x.against));
-  out["ocean.waveAgainst"] = own.length ? Math.max(...own.map((x) => x.against)) : NaN;
+  if (own.length) out["ocean.waveAgainst"] = Math.max(...own.map((x) => x.against));
   const ownCut = own.filter((x) => x.cut);
-  out["ocean.cutAgainst"] = ownCut.length ? Math.max(...ownCut.map((x) => x.against)) : NaN;
+  if (ownCut.length) out["ocean.cutAgainst"] = Math.max(...ownCut.map((x) => x.against));
   r.bands.forEach((b, i) => {
     out[`ocean.band${i}.phase`] = b.phaseErr;
     out[`ocean.band${i}.share`] = b.share;
@@ -491,6 +520,9 @@ export function oceanMeasured(r: OceanReading): Record<string, number> {
   });
   return out;
 }
+
+/** Where a NaN or an empty list is this law's answer: a wave whose two ways of travel cannot be split (the line names it), and no wave cut. */
+const SEA_ANSWERS = /^(cut|alone|perWave)\.\d+\.against$|^(cut|alone|judged)$/;
 
 /** The ocean law's verdict: (a) to (d), each named in the line. */
 export function oceanVerdict(r: OceanReading, lim: OceanLimits): LawResult {
@@ -545,9 +577,9 @@ export function oceanVerdict(r: OceanReading, lim: OceanLimits): LawResult {
           cOk ? null : `a wave travels against its heading or stands: its own share against, read alone at detail ${ALONE_DETAIL}, is not under ${lim.alone} (${badText}; a reversed wave reads near 1, a frozen one near 0.5)`,
         ].filter(Boolean).join(", and ") + (cOk ? "" : unjudgedText),
       };
-  const d = { ok: true, text: "printed, not judged: the analytic waves have no patch, so there is no period to read a repeat at (no lag read)" };
-  const parts = Object.entries({ a, b, c, d }).map(([tag, p]): LawPart => ({ tag, status: p.ok ? "pass" : "fail", text: p.text }));
-  return lawVerdict("ocean", parts, oceanMeasured(r), { a: [0, 1, 2, 3].map((i) => `oceanDispersionAnalytic${i}`), b: [], c: ["oceanSpectrumAnalytic", "oceanAgainstShare", "oceanWaveAgainst"], d: [] }, { atBest: thin.some(Boolean) ? "partial" : undefined });
+  const d = { text: "printed, not judged: the analytic waves have no patch, so there is no period to read a repeat at (no lag read)" };
+  const parts: LawPart[] = [...Object.entries({ a, b, c }).map(([tag, p]): LawPart => ({ tag, status: p.ok ? "pass" : "fail", text: p.text })), { tag: "d", status: "skip", text: d.text }];
+  return lawVerdict("ocean", parts, oceanMeasured(r), { a: [0, 1, 2, 3].map((i) => `oceanDispersionAnalytic${i}`), b: [], c: ["oceanSpectrumAnalytic", "oceanAgainstShare", "oceanWaveAgainst"], d: [] }, r, { atBest: thin.some(Boolean) ? "partial" : undefined, answers: SEA_ANSWERS });
 }
 
 type OceanReport = Extract<FieldReport, { kind: "ocean" }>;
@@ -557,7 +589,7 @@ async function readAnalytic(c: Ctx, r: OceanReport, t0: number): Promise<OceanRe
   const wind = r.wind;
   const waves = analyticWaves(r.seed, wind);
   const detail = await c.h.hook<number>("__paint.detail()");
-  const g = seaGrid(SEA_GRID.n, SEA_GRID.side, (p) => analyticGust(r.seed, wind, p));
+  const g = seaGrid(SEA_GRID.n, seaSide(wind.speed), (p) => analyticGust(r.seed, wind, p));
   // The probe takes points and the footprint in sheet units; the sea's metres per sheet unit is the report's.
   const q = g.pts.map((p) => [p[0] / r.metres, p[1] / r.metres] as [number, number]);
   const foot = SEA_FOOT / r.metres;
@@ -571,7 +603,7 @@ async function readAnalytic(c: Ctx, r: OceanReport, t0: number): Promise<OceanRe
   if (!pp) return { notRead: "the page cannot probe the sea (no float render targets), so the analytic waves cannot be read" };
   const [p0, p1] = pp as [Probed, Probed];
   const fit = waveFitter(g, waves, true);
-  const cut = seaCut(g, waves, detail);
+  const cut = seaCut(g, waves, detail, wind.speed);
   const spec = analyticReading(fit(p0.h, p0.slope), fit(p1.h, p1.slope), waves, wind, detail, cut);
   // Each wave of bands 0 to SEA_ALONE_BANDS - 1 is judged alone by its own share against its heading, read at ALONE_DETAIL
   // (header, "Each wave alone"), with the page's detail put back after.
@@ -606,7 +638,7 @@ export async function readOcean(c: Ctx): Promise<OceanReading | { host: LawResul
   const fi = reports.findIndex((f) => f.kind === "ocean");
   if (fi < 0) return { notRead: "the page has no ocean field (fields.ocean), so there are no waves to read" };
   const grain = await c.h.hook<number>("__paint.grain()");
-  const t0 = RELIGHT_T;
+  const t0 = c.t ?? RELIGHT_T;
   try {
     await c.h.hook("__paint.setGrain(0)");
     return await readAnalytic(c, reports[fi] as OceanReport, t0);

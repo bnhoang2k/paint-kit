@@ -33,7 +33,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { VIEW } from "../../../src/checks/frames.ts";
 import { closeBrowsers, openPage, type PageHandle, type Rgba } from "../../../src/checks/harness.ts";
-import { LAWS, RELIGHT_T, restore, shadowReach, type Ctx, type LawResult, type LightInfo } from "../../../src/checks/relight.ts";
+import { LAWS } from "../../../src/checks/relight.ts";
+import { RELIGHT_T, restore, type Ctx, type LawResult, type LightInfo } from "../../../src/checks/laws/ctx.ts";
+import { shadowReach } from "../../../src/checks/laws/shadow.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import { threshold } from "../../../src/checks/threshold.ts";
 
@@ -186,7 +188,7 @@ const EXPECTED: Record<LawName, LawResult["status"]> = { relief: "partial", shad
 const statuses = (r: Record<string, LawResult>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.status]));
 
 /**
- * (b2) The shadow's reach (relight.ts `shadowReach`, px along the screen direction away from the key) on shadowGround
+ * (b2) The shadow's reach (laws/shadow.ts `shadowReach`, px along the screen direction away from the key) on shadowGround
  * at each of the shadow law's two test positions, at quality 1 and at `quality`, with the frames the law reads (shadow
  * on and off, the hook's moves). Also the share of pixels the shadow changes at all, for the report. The loss is how much less far it reaches.
  */

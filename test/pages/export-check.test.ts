@@ -1,5 +1,5 @@
-// Phase 5 Task 6: swatches/00-plain passes the export check at every seed, through the gate (the planted faults that must fail
-// it are the rows in faults.test.ts). One test per seed keeps each under the page suite's guard.
+// What the export check does off its usual ground, through the gate. That every swatch passes it at every seed is held by
+// swatches.test.ts, and the planted faults that must fail it are rows in faults.test.ts.
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { gate } from "../../src/checks/gate.ts";
@@ -8,13 +8,7 @@ import { closeBrowsers } from "../../src/checks/harness.ts";
 const ROOT = path.resolve(import.meta.dirname, "../..");
 afterAll(closeBrowsers);
 
-describe("the export check on swatches/00-plain", () => {
-  it.each([1, 2, 3])("passes at seed %i", async (seed) => {
-    const r = await gate(path.join(ROOT, "swatches/00-plain"), { checks: ["export"], seeds: [seed] });
-    expect(r.verdict, r.lines.join("\n")).toBe("passed");
-    expect(r.lines.some((l) => l.includes("export pass"))).toBe(true);
-  });
-
+describe("the export check", () => {
   // A swatch under a perspective camera is not rebuilt by the relit page (default ortho only): PARTIAL, with the reason.
   it("a swatch with a perspective camera is PARTIAL with a line that says why", async () => {
     const r = await gate(path.join(ROOT, "test/pages/export-partial-camera"), { checks: ["export"], seeds: [1] });

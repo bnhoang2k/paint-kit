@@ -8,9 +8,10 @@ import type { Field, Light, PaintHost, TiltOptions } from "./types.ts";
 
 /**
  * The surface's box on the page and its pointer events. `rect()` is the box in CSS px (client coordinates), read now;
- * `cssWidth()` its width in CSS px; `events` the target the engine pointer listens on (null: no pointer events).
+ * `cssWidth()` its width in CSS px; `events` the target the engine pointer listens on (null: no pointer events);
+ * `element` the element whose box it is, where it is one element's: a CSS turn on it turns the picture too.
  */
-export type Surface = { rect(): DOMRect; cssWidth(): number; events: EventTarget | null };
+export type Surface = { rect(): DOMRect; cssWidth(): number; events: EventTarget | null; element?: HTMLElement };
 
 /** The standalone surface: the canvas's client box, its `clientWidth`, and the window's pointer events (anywhere on the page). */
 export function canvasSurface(canvas: HTMLCanvasElement): Surface {
@@ -18,6 +19,7 @@ export function canvasSurface(canvas: HTMLCanvasElement): Surface {
     rect: () => canvas.getBoundingClientRect(),
     cssWidth: () => canvas.clientWidth,
     events: window,
+    element: canvas,
   };
 }
 
@@ -30,7 +32,7 @@ export function hostSurface(host: PaintHost): Surface | null {
   const el = host.pointerElement ?? null;
   const box = host.surface ?? (el ? () => el.getBoundingClientRect() : null);
   if (!box) return null;
-  return { rect: box, cssWidth: () => box().width, events: el };
+  return { rect: box, cssWidth: () => box().width, events: el, ...(el && !host.surface ? { element: el } : {}) };
 }
 
 export const TEXT_NEEDS_SURFACE = "paint-kit: fields.text needs PaintHost.surface or PaintHost.pointerElement in host mode";

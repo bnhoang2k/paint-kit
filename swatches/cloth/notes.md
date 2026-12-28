@@ -6,8 +6,8 @@ Short-side units (ss): 1 is one tile (4 cm), so 0.001 ss is 0.04 mm.
 
 ## Copy or build
 
-Build. The page copies plaster's paint call (one key, matte, default ortho camera) with `fields.weave`, promoted from `test/smoke/linen-card`'s
-thread field (that page drew the threads on a card with a cut edge, with sheet/paper; here the weave is the whole surface). Plain `materials.matte`:
+Build. The page copies plaster's paint call (one key, matte, default ortho camera) with `fields.weave`
+(the weave is the whole surface). Plain `materials.matte`:
 the relief is real (about 0.13 mm at the dial's 0.6), so neither `colourLed` nor `plain` is honest. The swatch reads the swatch-scale floors
 (REFERENCE.md, "Swatch-scale limits").
 

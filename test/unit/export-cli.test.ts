@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { colorFileOf, colorQualityOf, exportDims, seedOf, sidecarOf, sizeOf } from "../../src/checks/export-write.ts";
 import { EXPORT_NOT_SQUARE, checkExport } from "../../src/engine/export.ts";
-import { UsageError } from "../../src/checks/gate.ts";
+import { UsageError } from "../../src/checks/root.ts";
 import { COLOR_PNG_NO_REASON, COLOR_PNG_REPEATS, COLOR_QUALITY_NO_REASON, COLOR_QUALITY_PNG, COLOR_QUALITY_RANGE, loadSwatch } from "../../src/swatch.ts";
 
 const swatch = loadSwatch("swatches/00-plain");

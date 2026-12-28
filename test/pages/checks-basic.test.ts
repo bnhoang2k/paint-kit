@@ -1,11 +1,16 @@
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { gate } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers, decodePng } from "../../src/checks/harness.ts";
 import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 import { makeSheet } from "../../src/checks/sheet.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { readFileSync } from "node:fs";
+import { check as render } from "../../src/checks/render.ts";
+import { check as palette } from "../../src/checks/palette.ts";
+import { check as still } from "../../src/checks/still.ts";
+import { check as textContrast } from "../../src/checks/text-contrast.ts";
 import { expectStatuses, lawLine, lawStatus } from "../verdict.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -31,6 +36,14 @@ describe("plumbing checks (render, still, hygiene)", () => {
     // The export check reads swatches only; a page without swatch.json skips it with this exact reason.
     expect(r.results.find((c) => c.name === "export")!.line).toBe("export: the page is not a swatch (no swatch.json)");
     expect(r.verdict).toBe("passed");
+    expect(r.results.find((c) => c.name === "relight")!.measured["relief.heightRange.light"]).toBeGreaterThan(threshold("relight.minRelief", null));
+  });
+
+  it("still does not take a stray pointer for a page that moves at rest or draws in a hidden tab", async () => {
+    const r = await still(resolveTarget(path.join(ROOT, "test/pages/stray-pointer.html"), {}, server.url), { seed: 1 });
+    expect(r.status, r.line).toBe("pass");
+    expect(r.measured.reducedDiff).toBe(0);
+    expect(r.measured.framesBeforeFlip).toBeGreaterThan(0);
   });
 
   // Page-level faults break one thing in the page; engine-level faults go through __PAINT_TEST_FAULT, which
@@ -108,6 +121,64 @@ describe("plumbing checks (render, still, hygiene)", () => {
     reason(Object.fromEntries(r.results.map((c) => [c.name, c.measured])), r.lines);
   });
 
+  // What no other check sees: a part the page declares and never draws, and a value that is not a number, which 8 bits show as a
+  // colour like any other. A missing part is partial, not a failure: it may come at a time no check reads.
+  const UNSEEN: [fault: string, status: "fail" | "partial", says: RegExp][] = [
+    ["core-undrawn-material", "partial", /^render: material \S+ \(slot 1\) draws no pixel at any time read/],
+    ["core-ink-nowhere", "partial", /^render: fields\.text finds no words at \.printed at any time read/],
+    ["core-ink-hidden", "partial", /^render: fields\.text prints none of the words at title at any time read/],
+    ["core-no-end", "fail", /^render: \d+ pixel\(s\) or sheet texel\(s\) hold a value that is not a finite number/],
+    ["core-nan-dark", "fail", /^render: \d+ pixel\(s\) or sheet texel\(s\) hold a value that is not a finite number/],
+    ["core-nan-colour", "fail", /^render: \d+ pixel\(s\) or sheet texel\(s\) hold a value that is not a finite number/],
+    ["core-nan-rough", "fail", /^render: \d+ pixel\(s\) or sheet texel\(s\) hold a value that is not a finite number/],
+    ["core-nan-height", "fail", /^render: \d+ pixel\(s\) or sheet texel\(s\) hold a value that is not a finite number/],
+  ];
+  it.each(UNSEEN)("render does not pass %s: %s", async (fault, status, says) => {
+    const r = await render(resolveTarget(path.join(ROOT, "test/faults", fault), {}, server.url), {});
+    console.log(`${fault}: ${r.status} | ${r.line}`);
+    expect(r.status, r.line).toBe(status);
+    expect(r.line).toMatch(says);
+    // Half the page, and nothing else wrong with it.
+    if (status === "fail") expect(r.measured.notFinite).toBeGreaterThan(960 * 600 * 0.4);
+    expect(r.line).not.toMatch(/blank|dead|page error/);
+  });
+
+  it("render passes a light far over what a frame holds: it is a number, however bright", async () => {
+    const r = await render(resolveTarget(path.join(ROOT, "test/pages/over-white.html"), {}, server.url), {});
+    expect(r.status, r.line).toBe("pass");
+    expect(r.measured.notFinite).toBe(0);
+  });
+
+  it("a page that ignores its tokens fails palette though its file cannot be found to scan", async () => {
+    const page = resolveTarget(path.join(ROOT, "test/faults/core-nopalette"), {}, server.url);
+    const r = await palette({ ...page, file: path.join(ROOT, "gone.html") }, {});
+    expect(r.status, r.line).toBe("fail");
+    expect(r.line).toMatch(/the frame ignores the page's tokens: .* \(the page's own file is not at .*gone\.html/);
+  });
+
+  it("text bar.json declares fails the text check when the page has none, and is only named when the page hides it", async () => {
+    const page = resolveTarget(path.join(ROOT, "test/pages/core.html"), {}, server.url);
+    const text = (always: string[], query = "") => textContrast({ ...page, url: page.url + query, bar: { seeds: [1], detail: 0.5, alive: { t0: 1, t1: 2 }, text: { always, lit: [] } } as unknown as typeof page.bar }, {});
+    const renamed = await text(["h1", ".renamed"]);
+    expect(renamed.status, renamed.line).toBe("fail");
+    expect(renamed.line).toContain("light: bar.json declares text that is not in the page: .renamed;");
+    // A script takes no space on the page, as text a view hides does not.
+    const hidden = await text(["h1", "script"]);
+    expect(hidden.status, hidden.line).toBe("pass");
+    expect(hidden.line).toMatch(/light: .*script not shown here, so not scored, always h1/);
+    // Nor does text at opacity 0, which waits for a later beat; text in a clear colour is there to be read, and is not.
+    const faded = await text(["h1", ".later"], "?later=opacity:0");
+    expect(faded.status, faded.line).toBe("pass");
+    expect(faded.line).toMatch(/light: .*\.later not shown here, so not scored, always h1/);
+    const clear = await text(["h1", ".later"], "?later=color:transparent");
+    expect(clear.status, clear.line).toBe("fail");
+    expect(clear.line).toMatch(/light: always p "Text for a later beat\." \(html\) reaches 1\.00:1/);
+    // With all of it hidden nothing was scored, so the check cannot say the text reads.
+    const none = await text(["script"]);
+    expect(none.status, none.line).toBe("partial");
+    expect(none.line).toContain("light: none of the text bar.json declares is shown (script)");
+  });
+
   it("control is quiet in control mode", async () => {
     const r = await run("controls/spectral-drape", true);
     console.log(r.lines.join("\n"));
@@ -115,6 +186,7 @@ describe("plumbing checks (render, still, hygiene)", () => {
     expect(r.results.find((c) => c.name === "export")!.line).toBe("export: a control is not a swatch");
     expect(r.lines).toContain("control: quiet");
     expect(r.verdict).toBe("passed");
+    expect(r.results.find((c) => c.name === "text-contrast")!.measured.range).toBeGreaterThanOrEqual(threshold("text.rangeFloor", null));
   });
 
   it("sheet writes a labelled grid", async () => {

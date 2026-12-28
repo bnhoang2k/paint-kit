@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterAll, expect, it } from "vitest";
 import { CHECKS, gate } from "../../src/checks/gate.ts";
 import { closeBrowsers } from "../../src/checks/harness.ts";
+import { seedsToRun } from "../../test/pages/seeds.ts";
 
 const BAR = path.resolve(import.meta.dirname);
 // The gate runs every check at each of the bar's three seeds; a three-seed bar gate measured about 130 s
@@ -20,7 +21,7 @@ const GROUPS: [string, (n: string) => boolean][] = [
   ["flash", (n) => n === "flash"],
   ["the other checks", (n) => !["relight", "detail", "flash"].includes(n)],
 ];
-for (const seed of [1, 2, 3])
+for (const seed of seedsToRun())
   for (const [label, pick] of GROUPS)
     it(`03-halftone-resolve gate: ${label} pass at seed ${seed}`, async () => {
       const r = await gate(BAR, { seeds: [seed] }, CHECKS.filter((c) => pick(c.name)));

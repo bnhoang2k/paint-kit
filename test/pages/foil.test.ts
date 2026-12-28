@@ -10,7 +10,7 @@
 // "Changes" and "differ" are an OKLab distance between mean colours above palette.visibleMove (0.02, the OKLab
 // just-noticeable difference). Each test prints the reading it judged.
 // It also writes the page's look in light and dark to out/foil-light.png and out/foil-dark.png for the report.
-// The iridescence law (Phase 2 Task 14, src/checks/relight.ts, header "iridescence"), read as the relight check reads
+// The iridescence law (Phase 2 Task 14, src/checks/laws/foil.ts), read as the relight check reads
 // it (checkScheme: 960 x 600, dpr 1, t 2, text hidden, the page's default detail), that law alone, light and dark,
 // seeds 1 to 3:
 // - foil.html passes it, each condition on the right side of its threshold, (e) read (its bevelled rim spans u);
@@ -25,13 +25,15 @@
 //   iridescence-place-hue-drift (foil-drift's) by (b).
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
-import { checkScheme, E_NOT_READ } from "../../src/checks/relight.ts";
+import { checkScheme } from "../../src/checks/relight.ts";
+import { E_NOT_READ } from "../../src/checks/laws/foil.ts";
 import { meanAbsDiff, meanOklab, oklabDistance, srgbToOklab } from "../../src/checks/image.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 import { linearToOklab, type Ramp } from "../../src/engine/palette.ts";
+import { seedsToRun } from "./seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const VIEW: OpenOpts = { dpr: 1, width: 960, height: 600 };
@@ -169,7 +171,7 @@ describe("foil", () => {
 });
 
 const SCHEMES = ["light", "dark"] as const;
-const CASES = SCHEMES.flatMap((scheme) => [1, 2, 3].map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
+const CASES = SCHEMES.flatMap((scheme) => seedsToRun().map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
 const th = (n: ThresholdName) => threshold(n, null);
 
 /** The iridescence law alone on a page in one scheme at one seed: its line, status and measured keys. */

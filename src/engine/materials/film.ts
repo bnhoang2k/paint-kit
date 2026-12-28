@@ -12,6 +12,7 @@
 import type { Material } from "../types.ts";
 import type { PullTarget } from "../spectrum.ts";
 import { FOIL_GRAIN, FOIL_ROUGHNESS } from "./foil.ts";
+import { METAL_BODY } from "../glsl/metal.ts";
 import { TONE_GLSL, resolveTone, tonePosition, type ToneOptions } from "./tone.ts";
 
 /** The default `roughness`. Builder: foil's default, the same satin lobe, chosen before any film was read. */
@@ -83,12 +84,14 @@ MatOut mat_$(Surf s) {
     float side = min(uSheetSize.x, uSheetSize.y);
     vec2 p = s.rest * side * ${FOIL_GRAIN.cycles.toFixed(6)};
     vec2 grain = vec2(snoise(p + uSeed * 0.37), snoise(p.yx + vec2(17.3, -9.1) + uSeed * 0.53)); // not-colour: noise offsets
+#ifdef PK_CAMERA
+    grain *= pkDrawnRound(${(1 / FOIL_GRAIN.cycles).toFixed(4)} / side, pkFootprint()); // as foil's: only what a pixel can show
+#endif
     m.n = normalize(s.n + vec3(grain * ${FOIL_GRAIN.slope.toFixed(4)} * uDetail, 0.0)); // not-colour: a normal vector
   }
   // Foil's dim body (builder): the key's diffuse is lit / ref, so a brighter body would push the slopes that hold the
   // lobe's peak over the finish's knee.
-  bool inkDark = dot(uInk, vec3(0.2126, 0.7152, 0.0722)) < dot(u_$_tone, vec3(0.2126, 0.7152, 0.0722)); // not-colour: Rec. 709 luminance weights
-  m.albedo = 0.6 * mixOklab(inkDark ? uInk : u_$_tone, inkDark ? u_$_tone : uInk, 0.3);
+${METAL_BODY}
   m.spec = 0.9;
   m.rough = u_$_rough;
   m.aniso = 0.0;
@@ -100,7 +103,7 @@ MatOut mat_$(Surf s) {
   m.blur = 1.0;
 #endif
 #ifdef PK_FAULT_FILM_NO_THICKNESS
-  // The planted fault film-no-thickness (paint.ts TEST_FAULTS): the thickness is the range's middle, and param is ignored.
+  // The planted fault film-no-thickness (faults.ts TEST_FAULTS): the thickness is the range's middle, and param is ignored.
   m.film = vec4(0.5 * (u_$_range.x + u_$_range.y), u_$_ior, u_$_pull, u_$_target); // not-colour: thickness nm, index, pull, target
 #else
   m.film = vec4(mix(u_$_range.x, u_$_range.y, s.param), u_$_ior, u_$_pull, u_$_target); // not-colour: thickness nm, index, pull, target

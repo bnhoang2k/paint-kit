@@ -3,9 +3,9 @@
 import { describe, expect, it } from "vitest";
 import * as engine from "../../src/engine/index.ts";
 import { madeBy } from "../../src/engine/kit.ts";
-import { gratingWhite } from "../../src/engine/glsl/grating.ts";
 import { foil } from "../../src/engine/materials/foil.ts";
 import { shadeSource } from "../../src/engine/shade.ts";
+import { spectrumWhite } from "../../src/engine/glsl/spectrum.ts";
 import { spectrumLut } from "../../src/engine/spectrum.ts";
 
 const ok = { spacing: 1.5, pull: 0.3, pullTarget: "nearest" } as const;
@@ -38,7 +38,7 @@ describe("materials.foil", () => {
     const n = lut.length / 3;
     const mean = [0, 0, 0];
     for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) mean[k]! += lut[i * 3 + k]! / n;
-    const w = gratingWhite();
+    const w = spectrumWhite();
     const balanced = mean.map((v, k) => v * w[k]!);
     const y = 0.2126 * mean[0]! + 0.7152 * mean[1]! + 0.0722 * mean[2]!;
     // Neutral: every channel is the mean's luminance.

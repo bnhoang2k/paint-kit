@@ -10,6 +10,9 @@
        of it must turn transparent while WebGL runs, and the inline colour must come back exactly after it.
      - #cap is capitalized in a narrow column that breaks inside words: only word starts are capitals.
      - #upper is uppercased and holds "ß", which uppercases to two letters ("SS").
+     - #tilt is turned by its own `rotate`, inside a box that is scaled and turned by `transform`; one of its words is an
+       inline <em> whose own transform must do nothing, as in the browser.
+     - #caps is set in small capitals with kerning off.
      - #other carries `data-paint-ink` but does not match `.inked`, so this field must leave it alone. -->
 <style>
   :root {
@@ -32,6 +35,10 @@
   .inked em { color: var(--accent) !important; }
   .cap { width: 4.6em; word-break: break-all; text-transform: capitalize; }
   .upper { text-transform: uppercase; }
+  .turned { position: absolute; left: 420px; top: 120px; width: 380px; transform: scale(1.2) rotate(-14deg); }
+  .turned p { rotate: 6deg; }
+  .turned em { transform: rotate(40deg); }
+  .caps { font-variant-caps: small-caps; font-kerning: none; }
 </style>
 <script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
 </head>
@@ -41,6 +48,8 @@
   <p class="inked" id="styled" style="color: var(--accent)">Read the <a href="#notes">margin note</a> and the <em>small print</em>.</p>
   <p class="inked cap" id="cap">night shift notes run long</p>
   <p class="inked upper" id="upper">die straße und maße</p>
+  <p class="inked caps" id="caps">Wavy Type Aloft</p>
+  <div class="turned"><p class="inked" id="tilt">Set at a slant, over <em>two lines</em> of plain words</p></div>
   <p data-paint-ink id="other">Not this field's text.</p>
 </main>
 <script type="module">

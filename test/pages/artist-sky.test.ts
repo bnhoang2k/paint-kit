@@ -6,7 +6,7 @@
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type PageHandle } from "../../src/checks/harness.ts";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { hazeLightFn } from "../../src/checks/laws/haze.ts";
 import { tokenColours } from "../../src/checks/laws/ctx.ts";
 import { frameRay, type LawView } from "../../src/checks/laws/view.ts";
@@ -71,7 +71,7 @@ describe("lights.artistSky, probe against twin", () => {
       } finally {
         await h.close();
       }
-    }, 100000);
+    });
   }
 });
 
@@ -126,7 +126,7 @@ describe("lights.artistSky, probe against twin near the sun", () => {
     } finally {
       await h.close();
     }
-  }, 100000);
+  });
 });
 
 // Opposite the sun's azimuth the cosine `a` is -1 and the warm band's base 0.5 (1 + a) is 0, which float32 rounding can push just
@@ -161,7 +161,7 @@ describe("lights.artistSky, probe at the azimuth opposite the sun", () => {
     } finally {
       await h.close();
     }
-  }, 100000);
+  });
 });
 
 // Part B: the sky, haze and mirror laws read the artist sky. Each row opens the page (no bar.json: the laws read its tokens
@@ -200,7 +200,7 @@ describe("lights.artistSky, the laws read it", () => {
       expect(b1, `(b1) was read: ${part.line}`).not.toBeNull();
       expect(Number(b1![1])).toBeGreaterThan(threshold("relight.hazeMove", null));
     }
-  }, 120_000);
+  });
 
   // The engine fault 'artist-sky-stale' (the sky keeps its first named colours): the laws that swap a named token must catch it.
   it("the mirror law's (c) fails under artist-sky-stale", async () => {
@@ -208,9 +208,9 @@ describe("lights.artistSky, the laws read it", () => {
     console.log(`artist-sky mirror stale: ${part.status} ${part.line}`);
     expect(part.status, part.line).toBe("fail");
     expect(partsAt(part, "fail", "c")).toEqual(["c"]);
-  }, 120_000);
+  });
 
-  // The three haze faults (src/engine/paint.ts TEST_FAULTS) on the artist-sky page's air view: each is caught where the haze page catches it.
+  // The three haze faults (src/engine/faults.ts TEST_FAULTS) on the artist-sky page's air view: each is caught where the haze page catches it.
   it.each([
     { fault: "fog-constant-grey", part: /\(b\) FAIL/ },
     { fault: "haze-screen-gradient", part: /\(c\) FAIL: the haze does not move with the distance when the camera tips/ },
@@ -220,13 +220,13 @@ describe("lights.artistSky, the laws read it", () => {
     console.log(`artist-sky haze ${fault}: ${part.status} ${part.line}`);
     expect(part.status, part.line).toBe("fail");
     expect(part.line).toMatch(want);
-  }, 120_000);
+  });
 
   it("the haze law's (b1) fails under artist-sky-stale", async () => {
     const part = await checkScheme(LAW_PAGE("air=1&fault=artist-sky-stale"), { seed: 1 }, "light", ["haze"]);
     console.log(`artist-sky haze stale: ${part.status} ${part.line}`);
     expect(partText(part, "b", "fail")).toMatch(/^the haze does not follow the sky's tokens/);
-  }, 120_000);
+  });
 
   it("the haze's per-pixel H differs from a single-H reading in the sun's column", async () => {
     const h: PageHandle = await open("none");
@@ -259,5 +259,5 @@ describe("lights.artistSky, the laws read it", () => {
     } finally {
       await h.close();
     }
-  }, 100000);
+  });
 });

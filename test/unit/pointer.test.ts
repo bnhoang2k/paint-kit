@@ -22,6 +22,19 @@ describe("pointer", () => {
     expect(p.at()[0]).toBeCloseTo(1 - 0.75 ** 10, 6);
   });
 
+  it("with no path is at rest at any time, however far: a page opened at a time in years is not held up", () => {
+    const p = createPointer({ ease: 0.25, rest: [0.2, 0.7] });
+    p.input(0.9, 0.9);
+    p.advance(1, 1);
+    const from = performance.now();
+    p.replay(1.8e12); // a time stamp in milliseconds; stepping to it tick by tick would take years
+    expect(performance.now() - from).toBeLessThan(1000);
+    expect(p.at()).toEqual([0.2, 0.7]);
+    p.input(1, 1);
+    p.advance(1.8e12 + 0.1, 0.1);
+    expect(p.at()[0], "and it goes on from there").toBeGreaterThan(0.2);
+  });
+
   it("replays the same pointer at the same t, whatever came before", () => {
     const p = createPointer({ ease: 0.25 });
     p.setPath(PATH);

@@ -30,7 +30,7 @@
 // `waterUndrawn` adds dir * dir), with no xy covariance, so the along-view variance is read as
 // v.x vd.x^2 + v.y vd.y^2. For a wave at 45 degrees to the sheet's axes this is half the true variance when the view
 // runs with the wave, and half the wave's variance, where the true value is 0, when the view runs across it: an error
-// of up to half. The later ocean path carries its own slope moments.
+// of up to half. The open sea's spread is per axis too.
 //
 // The blurred sky (Phase 4 Task 32 part C, ruling 2; lights/surround.ts, header): the ray as a Gaussian makes u a
 // Gaussian, and the clamped gradient's mean over it is closed (`pkBlurGradient`: Phi and its density at the clamps u = 0
@@ -46,9 +46,10 @@
 // needs a function declared before its use; test/pages/compile-matrix.test.ts compiles every pair). So the light is the matching gather, in the same units as a studio panel's
 // radiance x solid angle (the irradiance a small panel gives a face square to it). A sky brighter at its horizon than
 // its zenith has no single brightest point (a ring); its net flow still points up, and that is what is taken.
+import { luminance } from "../colour.ts";
 import { kelvinToLinear, rampAt, type Ramp, type Vec3 } from "../palette.ts";
 import type { Light, Uniforms } from "../types.ts";
-import { paletteLight } from "./basic.ts";
+import { paletteLight, D65, KEY_DEFAULT_TINT } from "./basic.ts";
 import { SURROUND_DIFFUSE, blurGradient, blurUp, surroundGlsl, type BlurRay } from "./surround.ts";
 
 export type SkyOptions = {
@@ -66,7 +67,6 @@ export type SkyOptions = {
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const share = (v: number | undefined): number => clamp01(v ?? 1);
-const D65 = 6504;
 
 /** The sky's radiance toward a direction whose cosine to up is `u`: the twin of GLSL `pkSurround`. */
 export function skyRadiance(zenith: Vec3, horizon: Vec3, u: number): Vec3 {
@@ -101,9 +101,6 @@ export function skyColours(opts: Pick<SkyOptions, "level" | "zenith" | "horizon"
   return { zenith: at(opts.zenith), horizon: at(opts.horizon) };
 }
 
-const W709 = [0.2126, 0.7152, 0.0722];
-const lum = (c: number[]) => c[0]! * W709[0]! + c[1]! * W709[1]! + c[2]! * W709[2]!;
-
 /**
  * The test fault 'fill-grey' (paint.ts): every sky's two colours take the first key's or lamp's hue (its kelvin tinted
  * toward the ground, as it resolves, whatever its level) at their own luminance, so the fill is the key's light made
@@ -113,9 +110,9 @@ const lum = (c: number[]) => c[0]! * W709[0]! + c[1]! * W709[1]! + c[2]! * W709[
 export function fillGreyUniforms(lights: Light[], uniforms: Uniforms[], ramp: Ramp): Uniforms[] {
   const k = lights.find((l) => !l.surround && (l.id === "key" || l.id === "lamp"));
   if (!k) return uniforms;
-  const hue = paletteLight(Number(k.props["kelvin"] ?? D65), Number(k.props["tint"] ?? 0.15), ramp);
-  const unit = hue.map((v) => v / lum(hue));
-  const recolour = (c: number[]) => unit.map((v) => v * lum(c));
+  const hue = paletteLight(Number(k.props["kelvin"] ?? D65), Number(k.props["tint"] ?? KEY_DEFAULT_TINT), ramp);
+  const unit = hue.map((v) => v / luminance(hue));
+  const recolour = (c: number[]) => unit.map((v) => v * luminance(c));
   return uniforms.map((u, i) => (lights[i]!.id === "sky" ? { ...u, zenith: recolour(u["zenith"] as number[]), horizon: recolour(u["horizon"] as number[]) } : u));
 }
 

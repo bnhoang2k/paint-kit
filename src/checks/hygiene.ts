@@ -1,5 +1,6 @@
 // hygiene: the page behaves like a good citizen. Pixel ratio capped, a working fallback, no test seam left in.
 import { hasHook, open, round, scaledView } from "./frames.ts";
+import { PAINT_INFO } from "./harness.ts";
 import { threshold } from "./threshold.ts";
 import type { Check, CheckResult } from "./types.ts";
 
@@ -63,7 +64,7 @@ export const check: Check = async (target, opts) => {
   const a = await open(target, opts, { dpr: 3, ...small, t: 1 });
   try {
     if (!(await hasHook(a))) return done("partial", "the page has no window.__paint hook, so its pixel ratio cannot be read", {});
-    const dpr = (await a.hook<{ dpr: number }>("__paint.stats()")).dpr;
+    const dpr = (await a.hook<{ dpr: number }>(PAINT_INFO)).dpr;
     measured.dpr = dpr;
     if (dpr > maxDpr) problems.push(`pixel ratio ${dpr} at device ratio 3 is over the cap ${maxDpr}`);
     const fault = await a.hook<boolean>("globalThis.__PAINT_TEST_FAULT !== undefined");

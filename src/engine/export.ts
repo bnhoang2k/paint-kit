@@ -26,14 +26,12 @@ export const EXPORT_NOT_TILED = (field: string): string =>
 /** The message when the device has no float render targets. */
 export const EXPORT_NEEDS_FLOAT = "paint-kit: exportMaps needs float render targets, which this device does not have";
 
-/** A normal's picture encoding: xyz in -1..1 to 0..1, +Y up (the tangent frame's green channel points up). */
-export function encodeNormal(n: [number, number, number]): [number, number, number] {
-  return [n[0] * 0.5 + 0.5, n[1] * 0.5 + 0.5, n[2] * 0.5 + 0.5];
-}
-
-/** The sRGB transfer curve, linear 0..1 to encoded 0..1 (the colour picture's file encoding). */
-export function linearToSrgb(c: number): number {
-  return c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055;
+/**
+ * One channel of a normal's picture encoding, -1..1 to 0..1, +Y up (the tangent frame's green channel points up). The
+ * page scripts that write and read the pictures carry it by its own text, so it names nothing outside itself.
+ */
+export function encodeNormal(v: number): number {
+  return v * 0.5 + 0.5;
 }
 
 /**

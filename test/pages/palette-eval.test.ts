@@ -54,5 +54,5 @@ describe("palette eval set", () => {
     console.log(`EVAL ${row.page} should=${row.should} got=${res.status}${row.today ? ` (today ${row.today})` : ""}\n  ${res.line}\n  ${JSON.stringify(res.measured)}`);
     expect(res.status).toBe(row.today ?? row.should);
     if (row.reason && !row.today) expect(res.line).toMatch(row.reason);
-  }, 120_000);
+  });
 });

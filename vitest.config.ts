@@ -7,6 +7,5 @@ export default defineConfig({
     // test takes about 45 s; it runs under `pnpm test:runner`.
     exclude: [...configDefaults.exclude, "test/pages/**", "test/faults/**", ...(process.env.PK_RUNNER_TEST ? [] : ["test/runner/**"])],
     environment: "node",
-    passWithNoTests: true,
   },
 });

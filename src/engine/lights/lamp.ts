@@ -57,7 +57,8 @@
 //   haze, unhazed, as the sky is (AIR_ON_SKY).
 import { kelvinToLinear, type Ramp, type Vec3 } from "../palette.ts";
 import type { AirOptions, Light, Uniforms } from "../types.ts";
-import { behindOf, lambert, NO_SPEC, paletteLight, shadowOf, specularOf, type ShadowOptions } from "./basic.ts";
+import { rad, scale, sub, unit } from "../vec.ts";
+import { behindOf, KEY_DEFAULT_TINT, lambert, NO_SPEC, paletteLight, shadowOf, specularOf, type ShadowOptions } from "./basic.ts";
 
 export type LampOptions = {
   at: Vec3;
@@ -143,7 +144,7 @@ export function haloLight(lamp: Pick<LampOptions, "at" | "aim" | "scatter">, col
   const L = pageToSheet(lamp.at, aspect);
   const da = sub(L, pageToSheet(lamp.aim, aspect));
   const ref2 = Math.max(da[0] ** 2 + da[1] ** 2 + da[2] ** 2, 1e-4);
-  const intensity = ref2 / Math.max(norm(da)[2], 0.2);
+  const intensity = ref2 / Math.max(unit(da)[2], 0.2);
   const p = sub(point, L);
   const b = p[0] * view[0] + p[1] * view[1] + p[2] * view[2];
   const r = HALO_BULB / Math.max(air.metres, 1e-6);
@@ -167,11 +168,6 @@ export function sheetToPage([x, y, z]: Vec3, aspect: number): Vec3 {
   return [x / sx + 0.5, 0.5 - y / sy, z];
 }
 
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const norm = (a: Vec3): Vec3 => {
-  const l = Math.hypot(...a) || 1;
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
 
 /**
  * Where a ray from the lamp meets the sheet (z 0), as a page-frame point [x, y], or null if the ray misses it.
@@ -206,10 +202,10 @@ export function lampRingPoint(lamp: Pick<LampOptions, "at" | "aim">, aspect: num
 /** The ray turned `offDeg` off the aim toward `along * e_along + across * e_across`, met with the sheet. */
 function turnToSheet(lamp: Pick<LampOptions, "at" | "aim">, aspect: number, offDeg: number, along: number, across: number): [number, number] | null {
   const L = pageToSheet(lamp.at, aspect);
-  const a = norm(sub(pageToSheet(lamp.aim, aspect), L));
+  const a = unit(sub(pageToSheet(lamp.aim, aspect), L));
   const flat = Math.hypot(a[0], a[1]);
   // The two directions of the turn: in the aim's vertical plane, away from the foot; and sideways.
-  const eAlong: Vec3 = flat > 1e-6 ? norm([-a[0] * a[2], -a[1] * a[2], flat * flat]) : [0, -1, 0];
+  const eAlong: Vec3 = flat > 1e-6 ? unit([-a[0] * a[2], -a[1] * a[2], flat * flat]) : [0, -1, 0];
   const eAcross: Vec3 = flat > 1e-6 ? [-a[1] / flat, a[0] / flat, 0] : [1, 0, 0];
   // With (along, across) one of (1, 0), (0, 1), (-1, 0), (0, -1) each product is exact, so a quarter turn gives
   // the same direction as turning by -offDeg or offDeg along one axis.
@@ -222,8 +218,6 @@ function turnToSheet(lamp: Pick<LampOptions, "at" | "aim">, aspect: number, offD
   return [p[0], p[1]];
 }
 
-const scale = (c: Vec3, k: number): number[] => c.map((v) => v * k);
-const rad = (deg: number) => (deg * Math.PI) / 180;
 
 /**
  * A spot light; see the file header for the frame of `at` and `aim`. Test positions: the declared lamp, and the
@@ -231,7 +225,8 @@ const rad = (deg: number) => (deg * Math.PI) / 180;
  * ruled by the Task 5 driver over the plan's "slides its `at`", so the pool of light moves rather than pivots).
  */
 export function lamp(opts: LampOptions, declared: LampOptions = opts): Light {
-  const tint = opts.tint ?? 0.15;
+  if (opts.at.every((v, i) => v === opts.aim[i])) throw new RangeError(`paint-kit: lights.lamp's aim must be a point away from the bulb, got ${JSON.stringify(opts.aim)} for both at and aim`);
+  const tint = opts.tint ?? KEY_DEFAULT_TINT;
   const outer = Math.max(opts.cone, 0.1);
   const inner = Math.max(outer - Math.max(opts.soft, 0.1), 0);
   const behind = behindOf("lamp", opts.behind, opts.at[2], "at z", opts.shadow ? ["shadow"] : []);

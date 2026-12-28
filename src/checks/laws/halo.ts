@@ -43,10 +43,11 @@
 //   go over the limit, so (d) would pass unread (a page whose closed form is everywhere flatter than the floor).
 // Partial when no light in the air is on, the page has no air, the bulb's foot is off the frame at a test position, or
 // the page has bare ground and no bare-ground pixel is read (c's first half). Any error from the linear read fails the law with its message.
+import { lumAt } from "../../engine/colour.ts";
 import { readSheet } from "./surface.ts";
 import { haloIntegral, HALO_BULB, pageToSheet } from "../../engine/lights/lamp.ts";
 import type { Vec3 } from "../../engine/palette.ts";
-import type { AirOptions } from "../../engine/types.ts";
+import { lightOn, type AirOptions } from "../../engine/types.ts";
 import { round } from "../frames.ts";
 import type { CheckOpts, Scheme, Target } from "../types.ts";
 import { lawVerdict, json, restore, type Ctx, type LawResult, type LightInfo, lawSchemeReading, type LawPart } from "./ctx.ts";
@@ -57,13 +58,10 @@ import type { ThresholdName } from "../threshold.ts";
 /** Texels (builder) every bare-ground pixel keeps from a covered texel: two, so the sheet's filtering at the strip's edge reaches no read pixel (haze.ts HAZE_ERODE's reason). */
 export const HALO_ERODE = 2;
 
-/** Linear luminance of one RGBA pixel (Rec. 709 weights). */
-const lum = (d: ArrayLike<number>, k: number) => 0.2126 * d[k]! + 0.7152 * d[k + 1]! + 0.0722 * d[k + 2]!;
-
 /** The halo alone per pixel: the luminance of `on` minus that of `off`. */
 export function haloAlone(on: ArrayLike<number>, off: ArrayLike<number>, n: number): Float32Array {
   const out = new Float32Array(n);
-  for (let p = 0; p < n; p++) out[p] = lum(on, 4 * p) - lum(off, 4 * p);
+  for (let p = 0; p < n; p++) out[p] = lumAt(on, 4 * p) - lumAt(off, 4 * p);
   return out;
 }
 
@@ -189,7 +187,6 @@ export type HaloReading =
 /** The limits: `relight.haloCentre` px, `relight.haloFit`, `relight.haloBand` (a ratio). */
 export type HaloLimits = { centre: number; fit: number; band: number };
 
-const WORD = { pass: "pass", fail: "FAIL", partial: "PARTIAL" } as const;
 
 /** The measured keys of a reading (none when it was not read). */
 export function haloMeasured(r: HaloReading): Record<string, number> {
@@ -259,7 +256,7 @@ export function haloVerdict(r: HaloReading, lim: HaloLimits): LawResult {
           : { tag: "d", status: "pass", text: `${t}, at or under ${lim.band}` },
     );
   }
-  return lawVerdict("halo", parts, haloMeasured(r), { a: ["haloCentre"], b: ["haloFit"], d: ["haloBand"] });
+  return lawVerdict("halo", parts, haloMeasured(r), { a: ["haloCentre"], b: ["haloFit"], d: ["haloBand"] }, r);
 }
 
 /** (c)'s skip on a page with no bare ground: the words the line names it by, and where the first half is proven. */
@@ -307,7 +304,7 @@ export function barePixels(g: Grid, w: number, h: number, bare: number): Int32Ar
 
 /** The halo law's reading on an open page (header). Puts every light back. */
 export async function readHalo(c: Ctx): Promise<HaloReading> {
-  const i = c.lights.findIndex((l) => l.inAir && (l.level === undefined || l.level > 0));
+  const i = c.lights.findIndex((l) => l.inAir && lightOn(l));
   if (i < 0) return { notRead: "no light in the air (a lamp with scatter) is on" };
   const air = await c.h.hook<AirOptions | null>("__paint.air()");
   if (!air) return { notRead: "the page has no air, so no halo can be drawn" };

@@ -33,6 +33,5 @@ prints `control: quiet` or `control: flagged`. It is not a bar to copy.
 
 Build from `REFERENCE.md` and tell the person. Nothing in this table covers: moving particles,
 liquids beyond a pool and a sea, a sky with no sea under it (bar 15's sky is built for open water), or a grown field as a page (`fields.reactionDiffusion` is proven on
-`test/pages/grown.html`, not a bar). Also not covered: a plain weave (linen, canvas). `fields.twill`
-is twill only, so build a plain weave as your own `fields.shape` (threads as height) on the paper
-or matte material, as `test/smoke/linen-card/` does, and say so to the person.
+`test/pages/grown.html`, not a bar). A plain weave (linen, canvas) has no bar, but the kit draws it: use `fields.weave`
+on `materials.matte`, as `swatches/cloth/` does.

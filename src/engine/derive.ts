@@ -11,10 +11,7 @@
 //      the shade dispatch gives the texel's slot to this material, else 0). A mip then holds the own texels' sum and
 //      their share, so the shade read (glsl/sample.ts `pkDerivedRead`) divides one by the other: a pixel beside a slot
 //      boundary averages only its own material's texels (part F3), never the neighbour's;
-//    - the slope moments, opt-in (`Material.moments`) and on a float sheet only: E[sx], E[sy] and E[sx^2 + sy^2] of the
-//      height's slope at each texel (`MOMENTS`), so a mip of them holds the footprint's mean slope and mean squared
-//      slope, and the shade pass recovers the slope variance the mip averaged away (glsl/moments.ts);
-// 2. builds the mip chain of the sheet, the direction image, every derived image and the moments (gl.ts `Target.mips`).
+// 2. builds the mip chain of the sheet, the direction image and every derived image (gl.ts `Target.mips`).
 // The shade pass then reads them through one helper, `pkSheetRead` (glsl/sample.ts), by the pixel's footprint.
 //
 // It runs only when its source changed: `version` is the paint's count of field draws (paint.ts `drawFields`), so a
@@ -25,12 +22,8 @@ import { HEADER, VS_FULLSCREEN, bindTexture, locations, program, quad, target, t
 import { GLSL_SHEET_CODEC, sheetDefines, type SheetStore } from "./sheet.ts";
 import type { Material } from "./types.ts";
 
-/**
- * What `prepare` has run since the painter was made: derive passes (one per prepared sheet), mip chains built, and
- * slope-moment passes (one per prepared sheet on a page whose materials opt in, on a float sheet; the moments image is
- * allocated by the first of them, so 0 passes means none was allocated).
- */
-export type DeriveCounts = { derives: number; mipGens: number; moments: number };
+/** What `prepare` has run since the painter was made: derive passes (one per prepared sheet) and mip chains built. */
+export type DeriveCounts = { derives: number; mipGens: number };
 
 export type Derive = {
   counts: DeriveCounts;
@@ -42,44 +35,8 @@ export type Derive = {
   sampling(sheet: SheetStore, on: boolean): void;
   /** Material n's derived image, or null when it derives nothing (or nothing is prepared yet). */
   derived(n: number): WebGLTexture | null;
-  /** The slope moments' image, or null when no material opts in, the sheet is 8-bit, or nothing is prepared yet. */
-  moments(): Target | null;
   dispose(): void;
 };
-
-/**
- * Whether a page's slope moments run: some material opts in (`Material.moments`) and the sheet is float. On the 8-bit
- * sheet they are off whatever a material asks: E[s.s]'s 8-bit step is about the size of the whole signal, so the
- * subtraction recovers noise (EXP-001 report, section 5). shadeSource compiles their read by the same rule.
- */
-export const momentsOn = (materials: Material[], float: boolean): boolean => float && materials.some((m) => m.moments);
-
-/**
- * The slope moments pass (opt-in, float sheet only). At each texel of the committed sheet, at level 0: the height's
- * slope s = (sx, sy) in short-side units per short-side unit (dh/dq), by the central differences the shade pass's ortho
- * normal takes on a float sheet (one texel each way, K = 1; clamped at the edge as the sheet's CLAMP_TO_EDGE read is),
- * stored as (E[sx], E[sy], E[sx^2 + sy^2], 1) in an RGBA16F image of the sheet's size. Slopes, never heights: the lobe
- * widens by the slope's variance (the LEAN mapping, Olano and Baker 2010), and a height's variance is another quantity
- * with other units. A linear mip of the image is the footprint's mean of each moment, so E[s.s] - |E[s]|^2 >= 0 is the
- * slope variance inside the footprint (a mean of squares is never below the square of the mean).
- */
-const MOMENTS = /* glsl */ `
-uniform sampler2D uSheet;
-out vec4 o;
-float h(ivec2 p) { return sheetDecode(texelFetch(uSheet, clamp(p, ivec2(0), textureSize(uSheet, 0) - 1), 0)).x; }
-void main() {
-  // The pass draws into its own sheet-sized target at viewport (0, 0): the fragment is its texel.
-  ivec2 p = ivec2(gl_FragCoord.xy);
-  vec2 size = vec2(textureSize(uSheet, 0));
-  float side = min(size.x, size.y);
-  float sx = (h(p + ivec2(1, 0)) - h(p - ivec2(1, 0))) * side * 0.5;
-  float sy = (h(p + ivec2(0, 1)) - h(p - ivec2(0, 1))) * side * 0.5;
-  o = vec4(sx, sy, sx * sx + sy * sy, 1.0);
-}
-`;
-
-/** The moments pass's whole source (float sheet only: momentsOn). */
-export const momentsSource = (): string => HEADER + sheetDefines(true) + GLSL_SHEET_CODEC + MOMENTS;
 
 /**
  * The derive pass's source for one material's `derive` GLSL (`$` named "m": the pass is the material's own program).
@@ -106,7 +63,7 @@ export const deriveSource = (glsl: string, float: boolean): string =>
 type Derived = { glsl: string; t: Target };
 
 export function createDerive(gl: WebGL2RenderingContext, float: boolean): Derive {
-  const counts: DeriveCounts = { derives: 0, mipGens: 0, moments: 0 };
+  const counts: DeriveCounts = { derives: 0, mipGens: 0 };
   const progs = new Map<string, { prog: WebGLProgram; loc: (name: string) => WebGLUniformLocation | null }>();
   const progOf = (glsl: string) => {
     let p = progs.get(glsl);
@@ -118,27 +75,15 @@ export function createDerive(gl: WebGL2RenderingContext, float: boolean): Derive
     return p;
   };
   let derived = new Map<number, Derived>();
-  // The slope moments' image: allocated by the first moments pass (a page whose materials opt in, on a float sheet),
-  // dropped when no material opts in any more.
-  let moments: Target | null = null;
-  let momentsProg: { prog: WebGLProgram; loc: (name: string) => WebGLUniformLocation | null } | null = null;
-  const momentsProgOf = () => {
-    if (!momentsProg) {
-      const prog = program(gl, VS_FULLSCREEN, momentsSource());
-      momentsProg = { prog, loc: locations(gl, prog) };
-    }
-    return momentsProg;
-  };
   let last: { sheet: SheetStore; version: number; key: string } | null = null;
-  const keyOf = (materials: Material[]) => JSON.stringify(materials.map((m) => [m.derive ?? null, m.moments ?? null]));
-  const mipTargets = (sheet: SheetStore): Target[] => [sheet.a, ...(sheet.dir ? [sheet.dir] : []), ...[...derived.values()].map((d) => d.t), ...(moments ? [moments] : [])];
+  const keyOf = (materials: Material[]) => JSON.stringify(materials.map((m) => m.derive ?? null));
+  const mipTargets = (sheet: SheetStore): Target[] => [sheet.a, ...(sheet.dir ? [sheet.dir] : []), ...[...derived.values()].map((d) => d.t)];
 
   return {
     counts,
     build(sheet, materials) {
       if (sheet.writesDir) sheet.buildShare();
       for (const m of materials) if (m.derive) progOf(m.derive);
-      if (momentsOn(materials, float)) momentsProgOf();
     },
     prepare(sheet, version, materials) {
       const key = keyOf(materials);
@@ -172,23 +117,6 @@ export function createDerive(gl: WebGL2RenderingContext, float: boolean): Derive
         quad(gl);
       }
       counts.derives++;
-      // The slope moments, opt-in and float only (momentsOn). Nothing is allocated, compiled or run otherwise.
-      if (momentsOn(materials, float)) {
-        if (moments && (moments.w !== sheet.w || moments.h !== sheet.h)) {
-          moments.dispose();
-          moments = null;
-        }
-        moments ??= target(gl, sheet.w, sheet.h, true);
-        const p = momentsProgOf();
-        moments.bind();
-        gl.useProgram(p.prog);
-        bindTexture(gl, p.loc("uSheet"), 0, sheet.a.tex);
-        quad(gl);
-        counts.moments++;
-      } else if (moments) {
-        moments.dispose();
-        moments = null;
-      }
       // 2. The mip chains.
       gl.activeTexture(gl.TEXTURE0);
       for (const t of mipTargets(sheet)) {
@@ -202,14 +130,9 @@ export function createDerive(gl: WebGL2RenderingContext, float: boolean): Derive
       for (const t of mipTargets(sheet)) t.mipped(on);
     },
     derived: (n) => derived.get(n)?.t.tex ?? null,
-    moments: () => moments,
     dispose() {
       for (const d of derived.values()) d.t.dispose();
       derived = new Map();
-      moments?.dispose();
-      moments = null;
-      if (momentsProg) gl.deleteProgram(momentsProg.prog);
-      momentsProg = null;
       for (const p of progs.values()) gl.deleteProgram(p.prog);
       progs.clear();
       last = null;

@@ -15,6 +15,7 @@
 // The tint law reads a light by a circle. The ember lights a band along the whole front, so `region(t)` gives the
 // circle that holds every pixel it lights at t: centred on the front's middle, with the radius to the band's far
 // corners (a bottom burn) or the front's radius plus the reach (a burn from a point).
+import { luminance } from "../colour.ts";
 import { kelvinToLinear, type Ramp, type Vec3 } from "../palette.ts";
 import { pullToRamp } from "../spectrum.ts";
 import type { BurnField } from "../fields/burn.ts";
@@ -78,12 +79,11 @@ const SPECK_RISE = 0.014;
 
 const DRAPER = 798;
 const PULL = 0.25;
-const luminanceOf = (c: Vec3) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 
 /** Heat colour at `k` kelvin, pulled toward the ramp by `pull` and scaled to luminance 1. */
 export function emberColour(k: number, ramp: Ramp, pull: number): Vec3 {
   const c = pullToRamp(kelvinToLinear(k), ramp, pull, "nearest");
-  const y = luminanceOf(c);
+  const y = luminance(c);
   return y > 0 ? (c.map((v) => v / y) as Vec3) : c;
 }
 

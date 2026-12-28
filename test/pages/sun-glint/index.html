@@ -61,7 +61,7 @@ vec4 field(vec2 uv, vec2 q) {
     detail: 0.6,
     palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
     fields: [discs],
-    materials: [materials.sheen({ roughness: 0.3 })],
+    materials: [materials.sheen({ roughness: 0.15 })],
     // test/pages/islands.html's key, as a sun with the same props (kelvin the default, D65, as there).
     lights: [lights.sun({ dir: [-0.45, 0.55, 0.7], level: 0.6 }), lights.ambient(0.3)],
   });

@@ -10,11 +10,12 @@
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/pool-depth/pool-depth.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import { lawStatus, partText, partsAt } from "../../verdict.ts";
+import { seedsToRun } from "../seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 let server: { url: string; close(): Promise<void> };
@@ -39,7 +40,7 @@ const BOTH = ["light", "dark"] as const;
 const PAGES = ["pool-depth", "pool-step"] as const;
 
 describe("the absorb law on the pool pages", () => {
-  it.each(PAGES.flatMap((page) => [1, 2, 3].flatMap((seed) => BOTH.map((scheme) => ({ page, seed, scheme })))))(
+  it.each(PAGES.flatMap((page) => seedsToRun().flatMap((seed) => BOTH.map((scheme) => ({ page, seed, scheme })))))(
     "$page passes the absorb law: seed $seed $scheme",
     async ({ page, seed, scheme }) => {
       const part = await absorbOn(`test/pages/${page}`, seed, scheme);
@@ -47,7 +48,6 @@ describe("the absorb law on the pool pages", () => {
       expect(partsAt(part, "pass", "ab"), part.line).toEqual(["a", "b"]);
       expect(lawStatus(part, "absorb")).toBe("pass");
     },
-    120_000,
   );
 
   it.each([{ fault: "absorb-flat-tint" }, { fault: "absorb-flat-tint-step" }].flatMap((f) => BOTH.map((scheme) => ({ ...f, scheme }))))(
@@ -58,7 +58,6 @@ describe("the absorb law on the pool pages", () => {
       expect(partText(part, "a", "fail")).toMatch(/^the channels do not fall with depth along a line/);
       expect(partsAt(part, "fail", "b"), "the deep end's tint shows at no depth").toEqual(["b"]);
     },
-    120_000,
   );
 
   it.each([{ fault: "absorb-grey" }, { fault: "absorb-grey-step" }].flatMap((f) => BOTH.map((scheme) => ({ ...f, scheme }))))(
@@ -70,12 +69,11 @@ describe("the absorb law on the pool pages", () => {
       expect(part.line, "the lines still fit").not.toMatch(/along a line/);
       expect(partsAt(part, "fail", "b"), "at no depth it keeps the floor's colour").toEqual([]);
     },
-    120_000,
   );
 
   it("a page with no depth spread to read is partial: bars/05-pool-light, seed 1 light", async () => {
     const part = await absorbOn("bars/05-pool-light", 1, "light");
     expect(part.status, part.line).toBe("partial");
     expect(lawStatus(part, "absorb"), part.line).toBe("partial");
-  }, 120_000);
+  });
 });

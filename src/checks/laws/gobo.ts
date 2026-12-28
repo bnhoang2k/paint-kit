@@ -32,6 +32,7 @@
 // Verdict (`goboVerdict`): (a) the measured slide is within `relight.goboShift` of the oracle's (partial when the
 // oracle's slide is itself no longer than that: a slide could not be told from none); (b) the dark part keeps over
 // `relight.goboFill` of the unshadowed fill; (c) the spread share with the light at level 0 is under `relight.goboGone`.
+import { overKnee, yOf } from "./pixels.ts";
 import { isBare, readSheet, texelOf } from "./surface.ts";
 import { goboShift } from "../../engine/glsl/gobo.ts";
 import type { Vec3 } from "../../engine/palette.ts";
@@ -39,7 +40,7 @@ import { lightOn } from "../../engine/types.ts";
 import { round } from "../frames.ts";
 import type { Rgba } from "../harness.ts";
 import type { CheckOpts, Scheme, Target } from "../types.ts";
-import { lawVerdict, json, LIN8, MIN_SET_PX, peakShift, restore, SHOULDER_KNEE, surroundLight, type Ctx, type LawResult, lawSchemeReading, type LawPart } from "./ctx.ts";
+import { lawVerdict, json, MIN_SET_PX, peakShift, restore, surroundLight, type Ctx, type LawResult, lawSchemeReading, type LawPart } from "./ctx.ts";
 
 /** The gobo law's reading; `notRead` when it cannot read (no gobo on, a tilted page, no pattern in the frame). */
 export type GoboReading =
@@ -116,12 +117,9 @@ export function goboVerdict(r: GoboReading, lim: GoboLimits): LawResult {
   // (c)
   const t = `with the light at level 0 the gobo alone spreads ${round(r.spreadOff, 5)}, ${round(n.gone, 4)} of its ${round(r.spreadOn, 4)} with the light on`;
   parts.push(n.gone < lim.gone ? { tag: "c", status: "pass", text: `${t}, under ${lim.gone}` } : { tag: "c", status: "fail", text: `the pattern shows with its light off: ${t}, not under ${lim.gone}` });
-  return lawVerdict("gobo", parts, goboMeasured(r), { a: ["goboShift"], b: ["goboFill"], c: ["goboGone"] });
+  return lawVerdict("gobo", parts, goboMeasured(r), { a: ["goboShift"], b: ["goboFill"], c: ["goboGone"] }, r);
 }
 
-const W3 = [0.2126, 0.7152, 0.0722];
-const yOf = (f: Rgba, p: number) => W3[0]! * LIN8[f.data[p * 4]!]! + W3[1]! * LIN8[f.data[p * 4 + 1]!]! + W3[2]! * LIN8[f.data[p * 4 + 2]!]!;
-const overKnee = (f: Rgba, p: number) => LIN8[f.data[p * 4]!]! > SHOULDER_KNEE || LIN8[f.data[p * 4 + 1]!]! > SHOULDER_KNEE || LIN8[f.data[p * 4 + 2]!]! > SHOULDER_KNEE;
 
 /** The ratio map on/off over the set, less its mean there, 0 off it; and its spread (standard deviation) over the set. */
 function ratioMap(on: Rgba, off: Rgba, set: Int32Array): { map: Float32Array; spread: number } {

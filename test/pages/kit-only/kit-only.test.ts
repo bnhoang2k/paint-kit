@@ -9,7 +9,8 @@
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/kit-only/kit-only.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, resolveTarget, runEntry } from "../../../src/checks/gate.ts";
+import { CHECKS, runEntry } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 

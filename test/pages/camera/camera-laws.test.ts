@@ -11,7 +11,8 @@
 //   (d) mirror reads on a perspective page (camera-mirror, no tilt option): along the frame's columns, with each pixel's
 //       view angle from the camera, and passes its existing verdict (relight.mirrorFit);
 //   (e) an ortho page reads exactly as at the task's base: falloff and tint on test/pages/lights.html and shadow on
-//       test/pages/shadow.html give the same numbers as test/pages/camera/ortho-base.json (read on dist built at 68a468a);
+//       test/pages/shadow.html give the same numbers as test/pages/camera/ortho-base.json (read on dist built at 68a468a,
+//       once for each kind of machine);
 //   (f) tint passes on camera-tint: each pixel's region (inside 0.6 x the glow's radius, beyond 1.2 x it) is its
 //       sheet distance from the glow, through the camera;
 //   (g) a law that maps frame pixels to sheet texels the ortho way reads partial under the camera and names it
@@ -38,11 +39,12 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { falloffTwin, shadowChecks, tintTwin } from "../../../src/checks/camera-checks.ts";
-import { resolveTarget } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import { threshold } from "../../../src/checks/threshold.ts";
+import { recorded } from "../machine.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 const SCHEMES = ["light", "dark"] as const;
@@ -127,7 +129,7 @@ describe("the relight laws under a perspective camera", () => {
     expect(angles.some((a) => ![0, 20, 40, 60, 80].includes(a))).toBe(true);
   });
 
-  const BASE = JSON.parse(readFileSync(path.join(ROOT, "test/pages/camera/ortho-base.json"), "utf8")) as { readings: Record<string, { status: string; measured: Record<string, number> }> };
+  const BASE = JSON.parse(readFileSync(path.join(ROOT, "test/pages/camera/ortho-base.json"), "utf8")) as { base: string; machines: Record<string, Record<string, { status: string; measured: Record<string, number> }>> };
   const ORTHO = (
     [
       ["test/pages/lights.html", "falloff"],
@@ -137,8 +139,12 @@ describe("the relight laws under a perspective camera", () => {
   ).flatMap(([page, name]) => SCHEMES.map((scheme) => ({ page, name, scheme })));
   it.each(ORTHO)("(e) an ortho page reads exactly as at the base: $name on $page, $scheme", async ({ page, name, scheme }) => {
     const p = await law(page, name, scheme);
-    const want = BASE.readings[`${page} ${name} ${scheme}`]!;
-    expect({ status: p.status, measured: p.measured }).toEqual(want);
+    const want = recorded("test/pages/camera/ortho-base.json", BASE.base, BASE.machines)[`${page} ${name} ${scheme}`]!;
+    expect(p.status, p.line).toBe(want.status);
+    expect(Object.keys(p.measured).sort()).toEqual(Object.keys(want.measured).sort());
+    // Exact but for the last digits of the law's own arithmetic in Node: they turn on the order of two sums, not on the
+    // page. One level of one 8-bit pixel moves a reading by far more.
+    for (const [k, v] of Object.entries(want.measured)) expect(Math.abs(p.measured[k]! - v), `${k}: ${p.measured[k]} against ${v}`).toBeLessThanOrEqual(1e-12 * Math.abs(v));
   });
 
   it.each(SCHEMES)("(f) tint passes on camera-tint, its region read through the camera: %s", async (scheme) => {

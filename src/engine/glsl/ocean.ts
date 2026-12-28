@@ -1,14 +1,16 @@
-// The ocean in GLSL: its shade chunk, the ocean's provider of `pkWater` (glsl/water.ts), 64 analytic waves (Phase 4
+// The ocean in GLSL: its shade chunk, the ocean's provider of `pkWater` (glsl/water.ts), analytic waves (Phase 4
 // Task 4), and the sea's glint lobe (Task 6). The FFT grid's passes (Task 37) were removed on 2026-12-03: no bar ran them.
 import { ANALYTIC } from "../ocean/analytic.ts";
+import { hashGlsl } from "./noise.ts";
 import { GLSL_WATER_SAMPLE } from "./water.ts";
 
 /**
- * The sea's shade chunk (`fields.ocean`), the ocean's provider of `pkWater`: 64 waves summed in the shader, ported from the experiment's sea (ocean/analytic.ts is its TypeScript twin).
+ * The sea's shade chunk (`fields.ocean`), the ocean's provider of `pkWater`: its waves (64 at 10 m/s) summed in the shader, ported from the experiment's sea (ocean/analytic.ts is its TypeScript twin).
  * The list is computed here, in float32, from the seed uniform `uSeaSeed`: a list printed from the CPU would shift each
  * phase by a float32 step, which near the eye is about 1e-3 rad. The list's shape (64 waves log-spaced 60 m to 3 cm,
  * steepness 0.035 and 0.042 under 1 m, heading spread mix(0.45, 1.6, u) about the wind, deep-water dispersion, a raised
- * sine on waves over 4 m, shape 1.2) is analytic.ts's header. Each wave is filtered by the footprint along its own
+ * sine on waves over 4 m, shape 1.2) is analytic.ts's header. That is the sea at 10 m/s; another wind starts the list at `first`
+ * (under 0 in more wind: waves over 60 m) and sets `uSeaSteep` (analytic.ts `seaState`). Each wave is filtered by the footprint along its own
  * heading: drawn where `lambda / foot` runs 2.5 to 8 (smoothstep), its lost slope variance `(1 - wr^2) 0.5 steep^2 dir dir`
  * added to `spread`. Gust patches (simplex noise, 70 x 260 m and 18 x 60 m about the wind, clamped 0.55 to 1.4) scale the
  * waves under 4 m. Waves under 1 m are drawn at `mix(0.15, 1, uDetail)`: fine structure only, so macro relief stays at
@@ -16,35 +18,33 @@ import { GLSL_WATER_SAMPLE } from "./water.ts";
  * sheet units (its columns along the screen's x and y); `pkWater(q, t, foot)` calls it with `pkFootprint()` under a
  * camera, and under the ortho camera with one sheet texel's axes (the material passes 0 there, and the standalone path's
  * text does not change: test/unit pins it, so the texel is taken here, not in materials/water.ts). Both set `pkSeaP`
- * (the rest point, metres) and `pkSeaFoot` (the footprint, metres: the square root of the matrix's determinant). The
- * `uOceanOn` is always 1 (nothing is allocated, so no float target is needed).
+ * (the rest point, metres) and `pkSeaFoot` (the footprint, metres: the square root of the matrix's determinant).
  * The chunk also keeps `pkSeaVTot`, the sea's whole slope variance about its mean plane (every wave, drawn or not, the
  * same at any footprint), for the glint's masks; shadeSource defines PK_SEA_VTOT with PK_SEA_GLINT, so no other page has it.
  */
-export function analyticShadeGlsl(): string {
+export function analyticShadeGlsl(first: number): string {
   const N = ANALYTIC.count;
   return /* glsl */ `
 #define PK_OCEAN
 #ifdef PK_CAMERA
 #define PK_FIELD_UNBOUNDED
 #endif
-uniform float uOceanOn;
 uniform float uSeaSeed; // not-colour: the page's seed
 uniform float uSeaMetres; // not-colour: metres per short-side unit
 uniform vec2 uSeaWind; // not-colour: the wind's heading as a unit vector
+uniform vec2 uSeaSteep; // not-colour: the wind's factors on the steepness of the waves over 1 m and under it
 ${GLSL_WATER_SAMPLE}
 vec2 pkSeaP = vec2(0.0); // not-colour: the rest point, metres
 float pkSeaFoot = 1.0; // not-colour: the footprint, metres
 #ifdef PK_SEA_VTOT
 vec2 pkSeaVTot = vec2(0.0); // not-colour: the sea's whole slope variance per axis about its mean plane, whatever the footprint
 #endif
-float expSeaHash(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+${hashGlsl("expSeaHash")}
 WaterSample pkWaterAt(vec2 q, float t, mat2 F) {
   WaterSample w = WaterSample(0.0, vec2(0.0), vec2(0.0));
 #ifdef PK_SEA_VTOT
   pkSeaVTot = vec2(0.0);
 #endif
-  if (uOceanOn < 0.5) return w;
 #ifdef PK_FAULT_SEA_FLAT
   pkSeaP = q * uSeaMetres; // the rest point, set before the return
   return w; // the test fault 'sea-flat': a sea with no waves, so no height and no slope
@@ -61,7 +61,13 @@ WaterSample pkWaterAt(vec2 q, float t, mat2 F) {
 #ifdef PK_SEA_VTOT
   vec2 vt = vec2(0.0); // not-colour: the whole slope variance, drawn or not
 #endif
+#ifdef PK_FAULT_OCEAN_WIND_IGNORED
   for (int i = 0; i < ${N}; i++) {
+    vec2 steepBy = vec2(1.0); // the test fault 'ocean-wind-ignored': the 10 m/s sea in any wind
+#else
+  for (int i = ${first}; i < ${N}; i++) {
+    vec2 steepBy = uSeaSteep;
+#endif
     float fi = float(i);
     float u = (fi + 0.25 + 0.5 * expSeaHash(uSeaSeed * 1.71 + fi * 3.13)) / ${N}.0;
     float lam = 60.0 * pow(0.03 / 60.0, u);
@@ -72,7 +78,7 @@ WaterSample pkWaterAt(vec2 q, float t, mat2 F) {
 #ifdef PK_FAULT_OCEAN_ANALYTIC_AGAINST
     dir = -dir; // the test fault 'ocean-analytic-against': every wave travels against its heading
 #endif
-    float steep = lam > 1.0 ? 0.035 : 0.042;
+    float steep = lam > 1.0 ? 0.035 * steepBy.x : 0.042 * steepBy.y;
 #ifdef PK_FAULT_OCEAN_ANALYTIC_FLAT
     steep *= k; // the test fault 'ocean-analytic-flat': steepness scaled by k, so every wave's amplitude is the same
 #endif
@@ -215,9 +221,6 @@ ${fixed ? `#ifdef PK_FAULT_SEA_GLINT_FIXED
 }
 #endif
 `;
-
-/** `glslSeaGlint()` with no planted fault. */
-export const GLSL_SEA_GLINT = glslSeaGlint();
 
 /** The same entry where the page has no ocean chunk to give it `pkSeaP` and `pkSeaFoot`: no glint (`paint` rejects the page; this keeps the source compiling). */
 export const GLSL_SEA_GLINT_NONE = /* glsl */ `

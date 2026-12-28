@@ -77,8 +77,8 @@ export function needs(gl: WebGL2RenderingContext, p: WebGLProgram): void {
   const d = unbuilt.get(p);
   if (!d) return;
   const list = deferring.get(gl);
-  if (list) list.push(d);
-  else d.build();
+  if (!list) d.build();
+  else if (!list.includes(d)) list.push(d);
 }
 
 /** Runs `make` with no program built, and returns what it made with the programs it needs, for the caller to build before anything draws. */
@@ -92,19 +92,107 @@ export function deferPrograms<T>(gl: WebGL2RenderingContext, make: () => T): { m
   }
 }
 
-const vaos = new WeakMap<WebGL2RenderingContext, WebGLVertexArrayObject>();
+/**
+ * What paint-kit makes once per context and keeps there for the next painter: the sheet's programs (sheet.ts) and the empty
+ * vertex array (`quad`), each by its name. `mark` is a shader with no text, the lightest object GL can answer for: it lives
+ * as long as the context's objects do.
+ */
+type Kept = { readonly mark: WebGLShader | null; readonly made: Map<string, unknown> };
+const kept = new WeakMap<WebGL2RenderingContext, Kept>();
+
+/** `make`'s result, made once per context under `name`. */
+export function keep<T>(gl: WebGL2RenderingContext, name: string, make: () => T): T {
+  let k = kept.get(gl);
+  if (!k) kept.set(gl, (k = { mark: gl.createShader(gl.VERTEX_SHADER), made: new Map() }));
+  if (!k.made.has(name)) k.made.set(name, make());
+  return k.made.get(name) as T;
+}
+
+/**
+ * A program that every owner of the same shaders on a context draws with. `use` makes it the current one, with this owner's
+ * uniforms as it left them or all at 0: never what another owner set. `release` gives it back: call it once, on dispose.
+ */
+export type SharedProgram = { readonly loc: ReturnType<typeof locations>; use(): void; release(): void };
+type SharedEntry = { readonly prog: WebGLProgram; readonly loc: ReturnType<typeof locations>; users: number; last?: SharedProgram; clear?: () => void };
+/** Programs nobody draws with that stay built, so a field made again (new options, a new seed) compiles nothing. */
+const SPARE_PROGRAMS = 8;
+const sharedPrograms = (gl: WebGL2RenderingContext) => keep(gl, "shared programs", () => new Map<string, SharedEntry>());
+
+/**
+ * What puts the uniforms of the program in use back to 0, as they are in one just linked. It clears what `setUniform` can set,
+ * floats and bools alone or in a vector (GL takes `uniform1f` to `uniform4f` for no other type). A field sets its textures and
+ * whole numbers itself on every draw.
+ */
+function clearing(gl: WebGL2RenderingContext, prog: WebGLProgram): () => void {
+  const sizes = new Map<number, 1 | 2 | 3 | 4>([
+    [gl.FLOAT, 1], [gl.FLOAT_VEC2, 2], [gl.FLOAT_VEC3, 3], [gl.FLOAT_VEC4, 4],
+    [gl.BOOL, 1], [gl.BOOL_VEC2, 2], [gl.BOOL_VEC3, 3], [gl.BOOL_VEC4, 4],
+  ]);
+  const all = Array.from({ length: gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS) as number }, (_, i) => {
+    const { name, type, size } = gl.getActiveUniform(prog, i)!;
+    const n = sizes.get(type);
+    return n ? [{ loc: gl.getUniformLocation(prog, name), set: `uniform${n}fv` as const, zero: new Float32Array(n * size) }] : [];
+  }).flat();
+  return () => all.forEach(({ loc, set, zero }) => gl[set](loc, zero));
+}
+
+/** The program of these shaders, compiled once per context however many fields draw with it. */
+export function sharedProgram(gl: WebGL2RenderingContext, vertexSource: string, fragmentSource: string): SharedProgram {
+  const all = sharedPrograms(gl);
+  const key = `${vertexSource}\0${fragmentSource}`;
+  let e = all.get(key);
+  if (e) needs(gl, e.prog);
+  else {
+    const prog = program(gl, vertexSource, fragmentSource);
+    e = { prog, loc: locations(gl, prog), users: 0 };
+  }
+  e.users++;
+  all.delete(key); // laid last again: the spares go oldest first
+  all.set(key, e);
+  const entry = e;
+  let held = true;
+  const mine: SharedProgram = {
+    loc: entry.loc,
+    use() {
+      gl.useProgram(entry.prog);
+      if (entry.last && entry.last !== mine) (entry.clear ??= clearing(gl, entry.prog))();
+      entry.last = mine;
+    },
+    release() {
+      if (!held) return;
+      held = false;
+      entry.users--;
+      dropSpares(gl, all, SPARE_PROGRAMS);
+    },
+  };
+  return mine;
+}
+
+/** Deletes the shared programs nobody draws with, but for the `most` used last. A painter that goes leaves none behind. */
+export function dropSpares(gl: WebGL2RenderingContext, all = sharedPrograms(gl), most = 0): void {
+  const spare = [...all].filter(([, e]) => e.users === 0);
+  for (const [key, e] of spare.slice(0, Math.max(0, spare.length - most))) {
+    all.delete(key);
+    gl.deleteProgram(e.prog);
+  }
+}
+
+/**
+ * Forgets what was kept on a context that was lost and came back: the context object is the same one, but everything
+ * made on it before is dead, and a painter that used it would draw nothing. Each painter calls this once, at the start.
+ */
+export function dropDead(gl: WebGL2RenderingContext): void {
+  const k = kept.get(gl);
+  if (k && !(k.mark && gl.isShader(k.mark))) kept.delete(gl);
+}
+
 /**
  * Draws one full-screen triangle with the current program. It binds its own empty vertex array (one per context) on
  * every call, so it assumes nothing about the vertex array bound on entry: a host's in host mode, or the one a field's
  * own pass left bound (fields.halftone's).
  */
 export function quad(gl: WebGL2RenderingContext): void {
-  let vao = vaos.get(gl);
-  if (!vao) {
-    vao = gl.createVertexArray()!;
-    vaos.set(gl, vao);
-  }
-  gl.bindVertexArray(vao);
+  gl.bindVertexArray(keep(gl, "vertex array", () => gl.createVertexArray()!));
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 }
 

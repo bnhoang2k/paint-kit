@@ -2,7 +2,7 @@
 // shade pass turns that into a surface with no light at all: a black dot. SwiftShader gives a plain number there, so no
 // page test on it can see the dot. Read from the linear frame (`__paint.linear`), before grain and rounding: a pixel is
 // broken when a channel is no finite number, or when the surface covers it (alpha over 0) and a colour channel is exactly 0
-// (NaN reaches this read as 0: `pkLinearOut` cuts light below 0). No limit is chosen: the pages read 0 such pixels, and the
+// (a chip may answer the cut of light below 0, `pkLinearOut`, with 0 for a NaN). No limit is chosen: the pages read 0 such pixels, and the
 // sea of 0.2.0 reads 24 to 42 a frame. A page with `pure` in the list has sound pixels with a channel at 0, so there only a
 // pixel with no light in any channel is broken, and a NaN in one channel goes unseen.
 // It does not see a NaN in the coverage itself, which leaves a hole as bare ground does.

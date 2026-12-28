@@ -22,7 +22,7 @@ beforeAll(async () => {
   // Loaded by a script tag: an import() inside page.evaluate is rewritten by vitest and does not run in the page.
   await h.page.addScriptTag({ type: "module", content: 'import * as kit from "paint-kit"; import * as host from "/test/pages/host/host.js"; window.K = { kit, host };' });
   await h.page.waitForFunction("window.K !== undefined");
-}, 120_000);
+});
 afterAll(async () => {
   await h?.close();
   await server?.close();
@@ -89,13 +89,13 @@ describe("a touch in host mode", () => {
     expect(r.far).toBeLessThan(EDGE);
     expect(r.compiled).toBe(0);
     expect(h.errors).toEqual([]);
-  }, 60_000);
+  });
   it("lands elsewhere when the press leaves the host's camera out (the planted fault)", async () => {
     const r = await press(100.4, "none");
     console.log(`host touch, no camera: ${JSON.stringify(r)}`);
     expect(r.far).toBeGreaterThan(1.2 * EDGE);
-  }, 60_000);
+  });
   it("is gone after its life on the host's clock", async () => {
     expect((await press(101.2, "camera")).n).toBe(0);
-  }, 60_000);
+  });
 });

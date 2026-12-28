@@ -8,7 +8,7 @@ import type { Vec3 } from "../../src/engine/palette.ts";
 import { water as waterField } from "../../src/engine/fields/water.ts";
 import { water } from "../../src/engine/materials/water.ts";
 import { sky } from "../../src/engine/lights/sky.ts";
-import { mixUniforms, PART_STALE, TEST_FAULTS } from "../../src/engine/paint.ts";
+import { mixUniforms, PART_STALE, TEST_FAULTS } from "../../src/engine/faults.ts";
 import { fieldChunks, shadeSource } from "../../src/engine/shade.ts";
 import { mirrorGeometry, mirrorNumbers, mirrorVerdict, MOVE_STEPS, moveShare, normalInv, ditherVar, SEA_TAPS, seaFacets, seaMeans, seaNodes, TILTS, waterIor, type MirrorReading } from "../../src/checks/laws/mirror.ts";
 import { SURROUND_DIFFUSE, surroundTerms } from "../../src/engine/lights/surround.ts";

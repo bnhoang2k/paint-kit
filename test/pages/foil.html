@@ -13,7 +13,8 @@
      URL: ?pull= (default 0.3, builder: enough pull that the page's palette shows in the foil without losing the
      line colour; the look review sets bar 10's), ?target=nearest|ground (default nearest), ?spacing= in um (default
      1.5, the middle of the 1.0 to 2.0 um that holo film is sold at), ?orders= (default 2).
-     foil.test.ts reads the two regions at the boxes in window.__foil (CSS px). -->
+     foil.test.ts reads the two regions at the boxes in window.__foil (CSS px). ?fill=<level> adds a second key at that
+     level from the other side, and ?soft with it gives that key no highlight (specular 0): an honest page either way. -->
 <style>
   :root {
     --ground: oklch(0.93 0.02 85);
@@ -82,7 +83,11 @@ vec2 fieldDir(vec2 uv, vec2 q) {
     palette,
     fields: [panel],
     materials: [materials.matte({ tone: 0 }), materials.foil({ spacing: num("spacing", 1.5), orders: num("orders", 2), pull: num("pull", 0.3), pullTarget: target })],
-    lights: [lights.key({ dir: [0.55, 0.05, 0.83], level: 0.85 }), lights.ambient(0.25)],
+    lights: [
+      lights.key({ dir: [0.55, 0.05, 0.83], level: 0.85 }),
+      ...(q.has("fill") ? [lights.key({ dir: [-0.5, 0.3, 0.81], level: Number(q.get("fill")), specular: q.has("soft") ? 0 : 1 })] : []),
+      lights.ambient(0.25),
+    ],
     tilt: { max: 20, drive: "none" },
   });
 

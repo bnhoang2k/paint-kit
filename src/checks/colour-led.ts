@@ -1,7 +1,7 @@
 // What a page's materials claim about themselves. A page is colour-led when EVERY material slot it has says so
 // (`materials.matte({ colourLed })`, a stated reason): the detail check then reads its unlit colour picture, where its dial's
 // structure is. The claim excuses it from no law. A page is plain paint when every slot is `materials.matte({ plain })`, which
-// also implies colour-led: a swatch of it skips the relief law, and fails it when its slope is over the floor (relight.ts `plainRelief`).
+// also implies colour-led: a swatch of it skips the relief law, and fails it when its slope is over the floor (laws/relief.ts `plainRelief`).
 import type { PageHandle } from "./harness.ts";
 
 /** The distinct colour-led reasons when every slot in `mats` is colour-led (at least one slot), else null. Pure, for unit tests. */

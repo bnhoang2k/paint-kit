@@ -2,6 +2,7 @@
 // canvas's parent shows the ground token, and the page's own HTML text shows in the ink token. The hook stays,
 // so checks can still read the page: it reports `webgl: false` and a still page.
 import { checkCamera, checkCameraUse } from "./camera.ts";
+import { linearToSrgb } from "./colour.ts";
 import { EXPORT_NEEDS_FLOAT } from "./export.ts";
 import { LINEAR_NEEDS_FLOAT, fieldReport, installHook, propsNow } from "./hook.ts";
 import type { PaletteSource, Vec3 } from "./palette.ts";
@@ -32,19 +33,52 @@ export const lawsOf = (materials: Material[], lights: Light[], t = 0): Law[] => 
 
 const encode = (v: number) => {
   const c = Math.min(1, Math.max(0, v));
-  return Math.round(255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055));
+  return Math.round(255 * linearToSrgb(c));
 };
 
 /** The ground as a CSS colour. Linear sRGB channels, so no conversion is lost on the way. */
 const cssColour = (c: Vec3) => `color(srgb-linear ${c.map((v) => v.toFixed(5)).join(" ")})`;
 
+/** The look a fallback puts on an element more than one of them may share: what the page had comes back when the last one goes. */
+function sharedLook() {
+  const held = new Map<HTMLElement, { by: number; undo: () => void }>();
+  /** `take` reads what the page has and returns how to put it back. */
+  return (el: HTMLElement, take: () => () => void): (() => void) => {
+    const h = held.get(el) ?? { by: 0, undo: take() };
+    held.set(el, h);
+    h.by++;
+    let gone = false;
+    return () => {
+      if (gone || ((gone = true), --h.by > 0)) return;
+      held.delete(el);
+      h.undo();
+    };
+  };
+}
+const holdRoot = sharedLook();
+const holdParent = sharedLook();
+
 export function enterFallback(canvas: HTMLCanvasElement, input: FallbackInput): Fallback {
+  const root = document.documentElement;
+  const parent = canvas.parentElement;
+  // What the page had, for `dispose`: a page that swaps views keeps its root element and may keep the parent.
+  const display = canvas.style.display;
+  const letRootGo = holdRoot(root, () => {
+    const had = root.dataset.paint;
+    return () => {
+      if (had === undefined) delete root.dataset.paint;
+      else root.dataset.paint = had;
+    };
+  });
+  const letParentGo = parent && holdParent(parent, () => {
+    const had = parent.style.backgroundColor;
+    return () => void (parent.style.backgroundColor = had);
+  });
   canvas.style.display = "none";
-  document.documentElement.dataset.paint = "fallback";
+  root.dataset.paint = "fallback";
   // The text field shows its own elements again when it is disposed (the engine disposes fields before this on
   // context loss); without WebGL at the start no field ran, so no text was hidden.
 
-  const parent = canvas.parentElement;
   let ground: Vec3 | null = null;
   const paintGround = () => {
     try {
@@ -62,8 +96,11 @@ export function enterFallback(canvas: HTMLCanvasElement, input: FallbackInput): 
   let camera = input.camera;
   const hook = installHook({
     setTime() {},
-    // Nothing the page sets changes the flat ground, so there is nothing to hold.
+    // Nothing the page sets changes the flat ground, so there is nothing to hold or to put off.
     hold() {},
+    defer() {},
+    flush() {},
+    closeUp() {},
     time: () => 0,
     setPointerPath() {},
     // The fallback draws the flat ground: nothing to tip.
@@ -105,7 +142,6 @@ export function enterFallback(canvas: HTMLCanvasElement, input: FallbackInput): 
     },
     sheetGrid: () => ({ height: [], coverage: [], ink: [], slot: [], param: [] }),
     sheetRegion: () => ({ height: [], coverage: [], ink: [], slot: [], param: [] }),
-    slopeMoments: () => null,
     // No GL, so no probe pass.
     surroundProbe: () => null,
     waterProbe: () => null,
@@ -124,13 +160,16 @@ export function enterFallback(canvas: HTMLCanvasElement, input: FallbackInput): 
     setMaterials() {},
     setFields() {},
     motion: () => "still",
-    info: () => ({ frames: 0, dpr: input.dpr, webgl: false, sheetW: 0, sheetH: 0, compiles: 0, settle: 0, output: "display" as const, prep: { fieldDraws: 0, derives: 0, mipGens: 0, moments: 0 } }),
+    info: () => ({ frames: 0, dpr: input.dpr, webgl: false, sheetW: 0, sheetH: 0, compiles: 0, settle: 0, output: "display" as const, prep: { fieldDraws: 0, derives: 0, mipGens: 0 } }),
   });
   hook.ready = true;
 
   return {
     dispose() {
       unwatch();
+      canvas.style.display = display;
+      letRootGo();
+      letParentGo?.();
       if (window.__paint === hook) delete window.__paint;
     },
   };

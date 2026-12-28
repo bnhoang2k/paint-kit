@@ -34,7 +34,7 @@ const ACCENTS = [0.25, 0.5, 0.75];
 
 /**
  * The time a moving glow's test positions read its `at` at: 2 s, the time the checks freeze a page at
- * (src/checks/relight.ts). Both test positions hold still there, so moveLight gives the same light at any t.
+ * (`RELIGHT_T`, src/checks/laws/ctx.ts). Both test positions hold still there, so moveLight gives the same light at any t.
  */
 export const GLOW_TEST_TIME = 2;
 

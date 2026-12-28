@@ -35,7 +35,10 @@ export async function serveRoot(root: string): Promise<{ url: string; close(): P
       res.end("not found");
     }
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject); // no free port, or no right to listen: say so, or the caller waits for good
+    server.listen(0, "127.0.0.1", resolve);
+  });
   const addr = server.address();
   if (addr === null || typeof addr === "string") throw new Error("no port");
   return {

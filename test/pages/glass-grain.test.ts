@@ -63,5 +63,5 @@ describe("backlit glass keeps its grain past white", () => {
     // The page drives a tile past white (its brightest glass pixel reads 1.000), so there are pixels to read.
     expect(n).toBeGreaterThan(0);
     expect(grain).toBeGreaterThanOrEqual(threshold("grain.floor", null));
-  }, 120_000);
+  });
 });

@@ -14,13 +14,16 @@
 //   a level, plus one for the read-back's rounding.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, gate, resolveTarget } from "../../src/checks/gate.ts";
+import { CHECKS, gate } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { open } from "../../src/checks/frames.ts";
 import { closeBrowsers, openPage, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
-import { checkScheme, FILM_E_NOT_READ, FILM_OPD_BIN, filmBins, filmKeyTurn, filmOpd, filmTexels, type FilmTexels } from "../../src/checks/relight.ts";
+import { checkScheme } from "../../src/checks/relight.ts";
+import { FILM_E_NOT_READ, FILM_OPD_BIN, filmBins, filmKeyTurn, filmOpd, filmTexels, type FilmTexels } from "../../src/checks/laws/film.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold } from "../../src/checks/threshold.ts";
 import { linearToOklab, type Vec3 } from "../../src/engine/palette.ts";
+import { seedsToRun } from "../../test/pages/seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PAGE = "bars/11-heat-tint/";
@@ -35,7 +38,7 @@ const LOGGED = 38;
 const KNEE = 0.8;
 const PARAM_TOL = 1.5 / 255;
 const SCHEMES = ["light", "dark"] as const;
-const CASES = SCHEMES.flatMap((scheme) => [1, 2, 3].map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
+const CASES = SCHEMES.flatMap((scheme) => seedsToRun().map((seed) => ({ scheme, seed, name: `${scheme} seed ${seed}` })));
 
 type Box = { x: number; y: number; w: number; h: number };
 type Heat = { body: Box; hot: "top"; range: [number, number] };
@@ -148,17 +151,8 @@ function expectOrder(read: { nm: number; hue: number; name: string; n: number }[
   expect([...at].sort((p, q) => p - q), `the runs leave the order blue, purple, brown, straw: ${runs.join(", ")}`).toEqual(at);
 }
 
-/** The iridescence law alone, as the gate reads it, in one scheme at one seed. */
-async function filmLaw(scheme: "light" | "dark", seed: number) {
-  const t = resolveTarget(BAR, {}, server.url);
-  const part = await checkScheme(t, { seed }, scheme, ["iridescence"]);
-  const m = Object.fromEntries(Object.entries(part.measured).filter(([k]) => k.startsWith("iridescence.")));
-  console.log(`BAR 11 law ${scheme} seed ${seed}: ${part.line}\n  ${JSON.stringify(m)}`);
-  return { line: part.line, status: part.status, m };
-}
-
 /**
- * The law's bins, as its (b), (d) and (e) read them (relight.ts filmReading): the film texels, the key at its declared
+ * The law's bins, as its (b), (d) and (e) read them (laws/film.ts filmReading): the film texels, the key at its declared
  * place (A) and turned 30 degrees (B), the key alone at detail 0 and grain 0, each pixel binned by its OPD at A.
  */
 async function lawBins(scheme: "light" | "dark", seed: number) {
@@ -206,12 +200,18 @@ describe("11-heat-tint", () => {
     ["detail", (n) => n === "detail"],
     ["the other checks", (n) => n !== "relight" && n !== "detail"],
   ];
-  for (const seed of [1, 2, 3])
+  for (const seed of seedsToRun())
     for (const [label, pick] of GROUPS)
       it(`11-heat-tint ${label} pass at seed ${seed}`, async () => {
         const r = await gate(BAR, { seeds: [seed] }, CHECKS.filter((c) => pick(c.name)));
         console.log(r.lines.join("\n"));
         expect(r.verdict, r.lines.join("\n")).toBe("passed");
+        // The film's (e) must be read on this bar, not left out, at every seed in both schemes.
+        const relight = r.results.find((c) => c.name === "relight");
+        if (relight) {
+          expect(relight.line).not.toContain(FILM_E_NOT_READ);
+          for (const scheme of SCHEMES) expect(relight.measured[`iridescence.film.spread.${scheme}`], relight.line).toBeDefined();
+        }
       });
 
   it.each(SCHEMES)("the bands keep their order from the hot end: %s", async (scheme) => {
@@ -264,13 +264,6 @@ describe("11-heat-tint", () => {
       expect(left[0]!, "pointer left, the key does not come from the left").toBeLessThan(0);
       expect(off(right) - off(over), "the pointer does not turn the key off the eye").toBeGreaterThan(30);
     });
-  });
-
-  // The film branch's carry-forward (Task 18): (e) must be read on this bar at every seed in both schemes.
-  it.each(CASES)("the iridescence law reads (e): $name", async ({ scheme, seed }) => {
-    const r = await filmLaw(scheme, seed);
-    expect(r.line, r.line).not.toContain(FILM_E_NOT_READ);
-    expect(r.m["iridescence.film.spread"], r.line).toBeDefined();
   });
 
   // Logged for notes.md: the OPD arcs the law's counted bins cover at A and B, any gap of uncounted bins, and each

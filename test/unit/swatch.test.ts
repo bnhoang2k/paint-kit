@@ -1,8 +1,8 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadSwatch } from "../../src/swatch.ts";
+import { tempFolder } from "../temp.ts";
 
 const good = {
   id: "swatch-brick",
@@ -18,7 +18,7 @@ const good = {
 };
 
 function dirOf(json: unknown): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "paint-kit-swatch-"));
+  const dir = tempFolder("swatch");
   writeFileSync(path.join(dir, "swatch.json"), JSON.stringify(json));
   return dir;
 }
@@ -28,6 +28,9 @@ describe("loadSwatch", () => {
     const s = loadSwatch(dirOf(good));
     expect(s.name).toBe("brick_red");
     expect(s.tile).toEqual({ metres: 0.5, repeat: true });
+    // One default view for the checks and the export: with two, the relit page and the live one opened at different sizes.
+    expect(s.view).toEqual({ width: 640, height: 640 });
+    expect(loadSwatch(dirOf({ ...good, view: { width: 700, height: 700 } })).view).toEqual({ width: 700, height: 700 });
     expect(s.seeds).toEqual([1, 2, 3]);
   });
   it("rejects metres 0, naming tile.metres", () => {

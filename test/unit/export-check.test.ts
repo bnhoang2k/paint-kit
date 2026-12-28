@@ -4,13 +4,6 @@ import { checkPictureSize, exportVerdict, frameDistance, maxAbsDiff, periodicity
 
 const LIM = { meanDE: 1, worstTenthDE: 2, keyDrift: 2, seam: { color: 4, normal: 1, rough: 1 } };
 
-/** An n x n RGBA picture from a function of (x, y) giving one grey level. */
-function picture(n: number, f: (x: number, y: number) => number): Uint8Array {
-  const px = new Uint8Array(n * n * 4);
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) px.set([f(x, y), f(x, y), f(x, y), 255], (y * n + x) * 4);
-  return px;
-}
-
 describe("periodicityOf", () => {
   // `a` is a picture, `b` the same picture drawn with its domain shifted by half a tile: b[x, y] = a[(x + n/2) % n, (y + n/2) % n].
   const n = 64;
@@ -88,6 +81,12 @@ describe("exportVerdict", () => {
     plain: null,
   };
   it("passes an honest reading", () => expect(exportVerdict(honest, LIM).status).toBe("pass"));
+  it("is partial when the swatch has no key light to move: nothing showed that the colour picture holds no light", () => {
+    const r = exportVerdict({ ...honest, keyDrift: null, positions: 1 }, LIM);
+    expect(r.status).toBe("partial");
+    expect(r.line).toContain("keyDrift not read (no key light to move)");
+    expect(r.measured).not.toHaveProperty("keyDrift");
+  });
   it.each<[string, Partial<ExportReading>]>([
     ["the relit swatch is off the live one", { meanDE: 1.5 }],
     ["the worst tenth of its pixels is off", { worstTenthDE: 3 }],

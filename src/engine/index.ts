@@ -38,7 +38,7 @@ export { GLSL_TWILL, TWILL_RATIO } from "./glsl/twill.ts";
 /** The water surface and its optics as GLSL chunks; see ./glsl/water.ts. `fields.water` builds from them. */
 export { GLSL_WATER, GLSL_WATER_OPTICS, GLSL_WATER_RAIN, GLSL_WATER_RING } from "./glsl/water.ts";
 /** Pure water's absorption per metre at the sRGB primaries (Pope and Fry 1997) and its oracle; see ./glsl/absorb.ts. */
-export { WATER_ABSORB, WATER_ABSORB_MEAN, absorbCoefficients, absorbGoal, absorbTarget, absorbTransmit } from "./glsl/absorb.ts";
+export { WATER_ABSORB, absorbTarget } from "./glsl/absorb.ts";
 /** Light that physics colours (a wavelength, a temperature) and its pull toward the page's ramp; see ./spectrum.ts. */
 export { CIE_1931_2DEG, blackbodyXyz, pullToRamp, spectrumLut, wavelengthToLinear, type CmfRow, type PullTarget } from "./spectrum.ts";
 /** The spectrum and the pull as a GLSL chunk (`pk_spectrum`, `pk_pull`); see ./glsl/spectrum.ts. */
@@ -102,7 +102,7 @@ export { skyGather, skyRadiance, type SkyOptions } from "./lights/sky.ts";
 export { artistColours, artistGather, artistRadiance, type ArtistColours, type ArtistSkyOptions, type Tone } from "./lights/artist-sky.ts";
 export { STUDIO_EDGE_DEG, STUDIO_PANELS, panelFrame, panelPixel, panelSolidAngle, studioColours, studioGather, studioRadiance, type StudioOptions, type StudioPanel, type StudioRoom } from "./lights/studio.ts";
 export { surroundAt, surroundOf, type SurroundInfo } from "./lights/surround-twin.ts";
-export { SUN_DISC, SUN_DISC_GAIN, SUN_GLOW, glowPeak, skyData, sunDome, type SunOptions } from "./lights/sun.ts";
+export { SUN_DISC, SUN_DISC_GAIN, SUN_GLOW, skyData, sunDome, type SunOptions } from "./lights/sun.ts";
 export { sunDiscPixel } from "./camera.ts";
 export type { BurnField, BurnOptions } from "./fields/burn.ts";
 export type { OceanOptions } from "./fields/ocean.ts";

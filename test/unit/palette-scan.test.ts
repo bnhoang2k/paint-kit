@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { COLOUR_API, farAccent, farColours, scanHtml, scanText, structureFindings, tokenMismatch } from "../../src/checks/palette.ts";
+import { COLOUR_API, farAccent, farColours, pageFiles, scanHtml, scanText, staticFindings, structureFindings, structureOf, tokenMismatch } from "../../src/checks/palette.ts";
 import { movedShare } from "../../src/checks/image.ts";
 import { linearToOklch, parseCssColor } from "../../src/engine/palette.ts";
 
@@ -127,5 +130,67 @@ describe("palette token names", () => {
     expect(tokenMismatch(bar, { ...t([]), named: { sky: "--sky" } })).toBeNull();
     expect(tokenMismatch(bar, t([]))).toBeNull();
     expect(tokenMismatch(bar, { ...t([]), named: { sky: "--other" } })).not.toBeNull();
+  });
+});
+
+describe("the files the palette check reads", () => {
+  /** A site with the engine's stamp file, a page, and the page's own files. */
+  function site(files: Record<string, string>): string {
+    const dir = mkdtempSync(path.join(tmpdir(), "paint-kit-palette-"));
+    for (const [name, text] of Object.entries({ "dist/src/engine/index.js": "ctx.fillStyle = '#fa0';", ...files })) {
+      mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+      writeFileSync(path.join(dir, name), text);
+    }
+    return dir;
+  }
+  const names = (dir: string, hasBar = false) => pageFiles(path.join(dir, "page/index.html"), hasBar).map((f) => path.relative(dir, f).split(path.sep).join("/")).sort();
+
+  it("follows a script, a stylesheet and what they import, with or without a bar.json, and a module out of the page's folder", () => {
+    const dir = site({
+      "page/index.html": '<link rel="stylesheet" href="look.css"><script type="module" src="./scene.mjs?v=2"></script><script type="module">import "/shared/root.js";</script>',
+      "page/look.css": '@import url("parts/type.css");',
+      "page/parts/type.css": "p { color: coral; }",
+      "page/scene.mjs": 'import { sea } from "../shared/sea.js"; const late = import("./late.js");',
+      "page/late.js": "",
+      "page/unused.js": "",
+      "shared/sea.js": 'import { paint } from "../dist/src/engine/index.js"; import "./deep.js"; export const sea = "#123456";',
+      "shared/deep.js": "",
+      "shared/root.js": "getComputedStyle(document.body);",
+      "dist/src/engine/index.js": "",
+    });
+    const loaded = ["page/late.js", "page/look.css", "page/parts/type.css", "page/scene.mjs", "shared/deep.js", "shared/root.js", "shared/sea.js"];
+    expect(names(dir)).toEqual(loaded);
+    expect(names(dir, true)).toEqual([...loaded, "page/unused.js"].sort());
+    const html = path.join(dir, "page/index.html");
+    expect(staticFindings(html, false).map((f) => f.replace(/^.*\//, ""))).toEqual(expect.arrayContaining(["sea.js:1 hex colour #123456", "type.css:1 named colour coral in CSS"]));
+    expect(structureOf(html, false).reads.join()).toContain("calls getComputedStyle");
+  });
+
+  it("leaves the site's own files out: a classic script or a stylesheet outside the page's folder, and a library by name or in node_modules", () => {
+    const dir = site({
+      "page/index.html": '<style>@import "/site.css";</style><link rel="stylesheet" href="/site.css"><script src="../vendor/chart.js"></script><script type="importmap">{"imports":{"lib":"/vendor/lib.js"}}</script><script type="module">import "lib"; import "./node_modules/anim/index.js"; import "/node_modules/anim/index.js";</script>',
+      "page/node_modules/anim/index.js": 'export const coral = "#ff7f50";',
+      "node_modules/anim/index.js": 'export const coral = "#ff7f50";',
+      "site.css": "p { color: #123456; }",
+      "vendor/chart.js": 'ctx.fillStyle = "#123456";',
+      "vendor/lib.js": "",
+    });
+    expect(names(dir)).toEqual([]);
+    expect(names(dir, true)).toEqual([]);
+  });
+
+  it("reads a path as the browser does: `..` stops at the folder the gate serves, and a stray `%` names no file", () => {
+    const dir = site({
+      "page/index.html": '<script type="module">import "../../../up.js"; import "/../../root.js"; import "./100%.js";</script><script type=module src="../plain.js"></script>',
+      "plain.js": "",
+      "up.js": "",
+      "root.js": "",
+    });
+    expect(names(dir)).toEqual(["plain.js", "root.js", "up.js"]);
+  });
+
+  it("leaves out a file from another site and one that is not there", () => {
+    const dir = site({ "page/index.html": '<script src="https://example.com/x.js"></script><script src="//example.com/y.js"></script><script src="gone.js"></script>' });
+    expect(names(dir)).toEqual([]);
   });
 });

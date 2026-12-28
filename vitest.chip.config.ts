@@ -1,5 +1,6 @@
 import { defineConfig } from "vitest/config";
 import { CHIP_TESTS, SWIFTSHADER_ONLY } from "./test/chip/list.ts";
+import { pageWorkers } from "./test/pages/limits.ts";
 
 // The list holds full names as the JSON report writes them, joined by a space. Vitest matches the pattern against the
 // same names joined by " > ", and a name does not say which of its spaces is a join, so each space matches both.
@@ -16,6 +17,6 @@ export default defineConfig({
     environment: "node",
     testTimeout: 120_000,
     hookTimeout: 120_000,
-    maxWorkers: 2,
+    maxWorkers: pageWorkers(2),
   },
 });

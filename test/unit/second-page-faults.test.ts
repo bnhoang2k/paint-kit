@@ -1,13 +1,13 @@
 // Phase 4 Task 43, step 2: every planted fault the plan's table names has a folder on its test page and one on a second page
-// (spec 44). A folder holds a fault when its name is the fault's, starts with it plus a dash (a test-page copy:
-// bounce-constant-card, fresnel-constant-studio) or ends with a dash plus it (a bar copy: relight-15-golden-sea-sun-fixed,
-// parts-15-golden-sea-parts-custom-material). The faults in GAPS cannot fail on the second page the table names, so no copy
-// exists; the reasons and the gate lines are in .planning/sdd/2026-12-01-phase-4-bar15-water/task-43-report.md. A gap that
-// gets a second page must leave GAPS (the last row fails until it does), so the list cannot go stale. The foam law's and
-// the FFT ocean's faults left the table on 2026-12-03 with the code they edited (no bar ran it).
+// (spec 44). A folder that turns a switch on (fault.json) holds that switch's fault. A folder with a page of its own holds the
+// fault it is named for: the fault's name, or the name with a dash and a page after it (bounce-constant-card) or before it
+// (parts-15-golden-sea-parts-custom-material). The faults in GAPS cannot fail on the second page the table names, so none
+// exists; each says why. A gap that gets a second page must leave GAPS (the last row fails until it does), so the list
+// cannot go stale. The foam law's and the FFT ocean's faults left the table on 2026-12-03 with the code they edited.
 import { readdirSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { faultSwitch } from "../../src/checks/fault-page.ts";
 
 const FAULT_DIR = path.resolve(import.meta.dirname, "../../test/faults");
 
@@ -41,7 +41,19 @@ const GAPS: Record<string, string> = {
 };
 
 const folders = readdirSync(FAULT_DIR);
-const pagesOf = (fault: string): string[] => folders.filter((f) => f === fault || f.startsWith(`${fault}-`) || f.endsWith(`-${fault}`));
+const named = (folder: string, fault: string) => folder === fault || folder.startsWith(`${fault}-`) || folder.endsWith(`-${fault}`);
+/**
+ * The pages a fault is planted on. A folder with a switch (fault.json) counts for the switch it turns on, whatever it is
+ * called, once for each live page; a folder with a page of its own counts by its name.
+ */
+const pagesOf = (fault: string): string[] => [
+  ...new Set(
+    folders.flatMap((f) => {
+      const s = faultSwitch(path.join(FAULT_DIR, f));
+      return s ? (s.switch === fault ? [`${s.page}${s.query ? `?${s.query}` : ""}`] : []) : named(f, fault) ? [f] : [];
+    }),
+  ),
+];
 
 describe("every planted fault of a new law has two pages", () => {
   const all = Object.values(TABLE).flat();

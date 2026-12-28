@@ -15,7 +15,9 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CHECKS, gate } from "../../src/checks/gate.ts";
 import { closeBrowsers, openPage, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
+import { lumAt } from "../../src/engine/colour.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
+import { seedsToRun } from "../../test/pages/seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PAGE = "bars/12-burn-card/";
@@ -64,7 +66,7 @@ function spread(f: Rgba, b: Box): number {
   for (let y = Math.max(0, Math.round(b.y)); y < Math.min(f.h, Math.round(b.y + b.h)); y++)
     for (let x = Math.max(0, Math.round(b.x)); x < Math.min(f.w, Math.round(b.x + b.w)); x++) {
       const i = (y * f.w + x) * 4;
-      v.push(0.2126 * f.data[i]! + 0.7152 * f.data[i + 1]! + 0.0722 * f.data[i + 2]!);
+      v.push(lumAt(f.data, i));
     }
   const m = v.reduce((a, b2) => a + b2, 0) / v.length;
   return Math.sqrt(v.reduce((a, b2) => a + (b2 - m) ** 2, 0) / v.length);
@@ -79,7 +81,7 @@ describe("12-burn-card", () => {
     ["flash", (n) => n === "flash"],
     ["the other checks", (n) => n !== "relight" && n !== "detail" && n !== "flash"],
   ];
-  for (const seed of [1, 2, 3])
+  for (const seed of seedsToRun())
     for (const [label, pick] of GROUPS)
       it(`12-burn-card ${label} pass at seed ${seed}`, async () => {
         const r = await gate(BAR, { seeds: [seed] }, CHECKS.filter((c) => pick(c.name)));

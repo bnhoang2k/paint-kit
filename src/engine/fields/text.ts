@@ -11,16 +11,20 @@
 // on its text node, so wrapping, line breaks, justification and letter spacing are the browser's. A word split
 // over two lines (a hyphen break) is drawn one character at a time. Font, weight, size, style and letter and word
 // spacing come from the text node's computed style; the baseline sits where the font's ascent puts it in the box.
+// Text under a CSS rotate, scale or skew is drawn under the same turn: the browser gives only the upright box round each
+// turned word, and the word is centred in it. A turn that the surface's own canvas is under is left to CSS, which turns the
+// picture and its words together.
 // text-transform is applied with its context: capitalize raises only a word's first letter, even when the word is
 // drawn in pieces, and a transform that changes length (uppercase "ß" is "SS") is drawn no wider than its box.
 // The layout is read again on a resize of any matched element or of the page, a loaded font, a window resize or
 // a scroll; each asks the engine for one redraw.
 // The text is printed on the sheet, so it is carried: on a page whose fields move the surface (write "rest"), each
 // pixel reads the text where its point sat on the flat sheet, and the words sway and lift with a strip.
-import { HEADER, VS_FULLSCREEN, bindTexture, locations, program, quad } from "../gl.ts";
-import { TEXT_NEEDS_SURFACE } from "../surface.ts";
+import { HEADER, VS_FULLSCREEN, bindTexture, quad, sharedProgram, type SharedProgram } from "../gl.ts";
+import { TEXT_NEEDS_SURFACE, type Surface } from "../surface.ts";
 import { GLSL_SHEET, sheetDefines, type Sheet } from "../sheet.ts";
-import type { Field } from "../types.ts";
+import { withStill } from "./still.ts";
+import type { Field, FieldRuntime } from "../types.ts";
 
 export type TextOptions = {
   selector?: string;
@@ -96,15 +100,111 @@ function useHideRule(): () => void {
   };
 }
 
-/** Draws every matched element's text at its laid-out place. `origin` is the surface's client box (surface.ts). */
-function drawText(l: Layout, els: HTMLElement[], origin: DOMRect): void {
+type Colour = { value: string; priority: string };
+const colourOf = (el: HTMLElement): Colour => ({ value: el.style.getPropertyValue("color"), priority: el.style.getPropertyPriority("color") });
+const isHidden = (c: Colour) => c.value === "transparent" && c.priority === "important";
+/**
+ * The elements whose text is hidden under ink: each one's own inline colour, to put back exactly, and the text fields that
+ * ink it. Two canvases on a page may ink the same words, so the page's text shows again when the last field lets go.
+ */
+const inked = new Map<HTMLElement, { own: Colour; by: Set<object> }>();
+
+/** Hides `el`'s text for the field `me`. It writes nothing on an element that is hidden already: a write would tell the other field that the page changed it. */
+function hide(el: HTMLElement, me: object): void {
+  const now = colourOf(el);
+  let e = inked.get(el);
+  if (!e) inked.set(el, (e = { own: now, by: new Set() }));
+  // The page has set a colour of its own over the hidden one: that is the one to give back.
+  else if (!isHidden(now)) e.own = now;
+  e.by.add(me);
+  if (!el.hasAttribute(HIDDEN)) el.setAttribute(HIDDEN, "");
+  if (!isHidden(now)) el.style.setProperty("color", "transparent", "important");
+}
+
+function show(el: HTMLElement, me: object): void {
+  const e = inked.get(el);
+  if (!e?.by.delete(me) || e.by.size > 0) return;
+  inked.delete(el);
+  el.removeAttribute(HIDDEN);
+  if (e.own.value) el.style.setProperty("color", e.own.value, e.own.priority);
+  else el.style.removeProperty("color");
+}
+
+/** CSS `rotate` as a transform function: "10deg" turns in the page's plane, "x 10deg" and "1 0 0 10deg" name an axis. */
+function rotateFn(v: string): string {
+  const p = v.split(" ");
+  if (p.length === 1) return `rotate(${v})`;
+  const axis = { x: "1, 0, 0", y: "0, 1, 0", z: "0, 0, 1" }[p[0]!] ?? p.slice(0, 3).join(", ");
+  return `rotate3d(${axis}, ${p[p.length - 1]})`;
+}
+
+/** The box round `el` in the page as it is drawn: the slot it is shown in, else its parent, else its shadow tree's host. */
+const above = (el: Element): Element | null => {
+  const root = el.getRootNode();
+  return el.assignedSlot ?? el.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+};
+
+/**
+ * The turn, scale and skew that CSS puts on `el`: every `rotate`, `scale` and `transform` from the page's root down to it,
+ * in the order CSS applies them. Read its four linear numbers only: the moves in it are not placed about each box's own
+ * origin, and a word's box already holds them. Null where there is none.
+ */
+function turnOf(el: Element, seen: Map<Element, DOMMatrix | null>): DOMMatrix | null {
+  const known = seen.get(el);
+  if (known !== undefined) return known;
+  const box = above(el);
+  let m = box ? turnOf(box, seen) : null;
+  const cs = getComputedStyle(el);
+  // A transform does nothing to an inline box, though its style still names one.
+  if (cs.display !== "inline" && cs.display !== "contents" && (cs.rotate !== "none" || cs.scale !== "none" || cs.transform !== "none")) {
+    m = m ? DOMMatrix.fromMatrix(m) : new DOMMatrix();
+    if (cs.rotate !== "none") m.multiplySelf(new DOMMatrix(rotateFn(cs.rotate)));
+    if (cs.scale !== "none") m.multiplySelf(new DOMMatrix(`scale(${cs.scale.split(" ").slice(0, 2).join(", ")})`));
+    if (cs.transform !== "none") m.multiplySelf(new DOMMatrix(cs.transform));
+  }
+  seen.set(el, m);
+  return m;
+}
+
+/** A turn's four linear numbers, as a canvas takes them: x' = a x + c y, y' = b x + d y. */
+type Linear = { a: number; b: number; c: number; d: number };
+const UPRIGHT: Linear = { a: 1, b: 0, c: 0, d: 1 };
+
+/** `m` as a turn in the page's plane. Null for none, and for one that leaves the plane (a 3D turn): its text is drawn upright. */
+function inPlane(m: DOMMatrix | null): Linear | null {
+  if (!m?.is2D || Math.abs(m.a - 1) + Math.abs(m.b) + Math.abs(m.c) + Math.abs(m.d - 1) < 1e-6) return null;
+  return { a: m.a, b: m.b, c: m.c, d: m.d };
+}
+
+/** From the client's px back to the px of a turned surface: undoes `turn` about the centre of the surface's client box, which a turn keeps. */
+function backTo(el: HTMLElement, box: DOMRect, turn: Linear) {
+  const det = turn.a * turn.d - turn.b * turn.c;
+  if (Math.abs(det) < 1e-9) return null; // scaled to nothing: not on the screen
+  const back: Linear = { a: turn.d / det, b: -turn.b / det, c: -turn.c / det, d: turn.a / det };
+  const [w, h] = [el.offsetWidth, el.offsetHeight];
+  const at = (x: number, y: number): [number, number] => {
+    const dx = x - (box.left + box.width / 2);
+    const dy = y - (box.top + box.height / 2);
+    return [back.a * dx + back.c * dy + w / 2, back.b * dx + back.d * dy + h / 2];
+  };
+  const then = (t: Linear): Linear => ({ a: back.a * t.a + back.c * t.b, b: back.b * t.a + back.d * t.b, c: back.a * t.c + back.c * t.d, d: back.b * t.c + back.d * t.d });
+  return { w, h, at, then };
+}
+
+/** Draws every matched element's text at its laid-out place on `surface` (surface.ts). */
+function drawText(l: Layout, els: HTMLElement[], surface: Surface): void {
   const { ctx, w, h } = l;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, w, h);
-  const sx = w / Math.max(1, origin.width);
-  const sy = h / Math.max(1, origin.height);
-  // Client px to sheet px.
-  ctx.setTransform(sx, 0, 0, sy, -origin.left * sx, -origin.top * sy);
+  const origin = surface.rect();
+  const turns = new Map<Element, DOMMatrix | null>();
+  const under = surface.element ? inPlane(turnOf(surface.element, turns)) : null;
+  const page = under ? backTo(surface.element!, origin, under) : null;
+  const sx = w / Math.max(1, page ? page.w : origin.width);
+  const sy = h / Math.max(1, page ? page.h : origin.height);
+  // Client px to sheet px; on a turned surface, the surface's own px to sheet px.
+  if (page) ctx.setTransform(sx, 0, 0, sy, 0, 0);
+  else ctx.setTransform(sx, 0, 0, sy, -origin.left * sx, -origin.top * sy);
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
   const range = document.createRange();
@@ -118,6 +218,8 @@ function drawText(l: Layout, els: HTMLElement[], origin: DOMRect): void {
       ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
       ctx.letterSpacing = spacing(cs.letterSpacing);
       ctx.wordSpacing = spacing(cs.wordSpacing);
+      ctx.fontKerning = cs.fontKerning as CanvasFontKerning;
+      ctx.fontVariantCaps = cs.fontVariantCaps as CanvasFontVariantCaps;
       const m = ctx.measureText("Hg");
       const asc = m.fontBoundingBoxAscent;
       const content = asc + m.fontBoundingBoxDescent;
@@ -127,10 +229,22 @@ function drawText(l: Layout, els: HTMLElement[], origin: DOMRect): void {
       const baseline = (r: DOMRect) => Math.round((Math.round(r.top) + (r.height - content) / 2 + asc - origin.top) * sy) / sy + origin.top;
       const data = node.data;
       const how = cs.textTransform;
+      const own = inPlane(turnOf(parent, turns));
+      const turn = page ? page.then(own ?? UPRIGHT) : own;
       /** Draws `data[from, to)` in the box the browser gave it. */
       const put = (from: number, to: number, r: DOMRect) => {
         if (r.width <= 0) return;
         const str = shown(data, from, to, how);
+        if (turn) {
+          // A turn, a scale and a skew all keep a box's centre in the middle of the upright box round it.
+          const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
+          ctx.save();
+          ctx.translate(...(page ? page.at(cx, cy) : ([cx, cy] as const)));
+          ctx.transform(turn.a, turn.b, turn.c, turn.d, 0, 0);
+          ctx.fillText(str, -ctx.measureText(str).width / 2, asc - content / 2);
+          ctx.restore();
+          return;
+        }
         // A transform that changed the length shows text the DOM offsets do not describe: keep it inside its box.
         if (str.length !== to - from && ctx.measureText(str).width > r.width) ctx.fillText(str, r.left, baseline(r), r.width);
         else ctx.fillText(str, r.left, baseline(r));
@@ -168,6 +282,7 @@ export function text(opts: TextOptions = {}): Field {
     writes: ["ink"],
     props: { ...opts },
     with: (p) => text({ ...opts, ...p } as TextOptions),
+    report: () => ({ kind: "ink", selector }),
     init(gl, fctx) {
       if (!fctx.surface) throw new Error(TEXT_NEEDS_SURFACE);
       const canvas = document.createElement("canvas");
@@ -183,30 +298,18 @@ export function text(opts: TextOptions = {}): Field {
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
       gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      let built: { float: boolean; carried: boolean; prog: WebGLProgram; loc: ReturnType<typeof locations> } | undefined;
+      let built: { float: boolean; carried: boolean; shared: SharedProgram } | undefined;
       let dirty = true;
       const elements = () => Array.from(document.querySelectorAll<HTMLElement>(selector));
-      // Each hidden element's own inline colour, to put back exactly.
-      const saved = new Map<HTMLElement, { value: string; priority: string }>();
+      const mine = new Set<HTMLElement>();
       const releaseRule = useHideRule();
-      const hide = (el: HTMLElement) => {
-        if (!saved.has(el)) saved.set(el, { value: el.style.getPropertyValue("color"), priority: el.style.getPropertyPriority("color") });
-        el.setAttribute(HIDDEN, "");
-        el.style.setProperty("color", "transparent", "important");
-      };
-      const show = (el: HTMLElement) => {
-        const c = saved.get(el);
-        saved.delete(el);
-        el.removeAttribute(HIDDEN);
-        if (c?.value) el.style.setProperty("color", c.value, c.priority);
-        else el.style.removeProperty("color");
-      };
-
       const stale = () => {
         dirty = true;
         fctx.invalidate();
       };
       const ro = new ResizeObserver(stale);
+      // New words, a class or an inline style may change what the ink shows and leave the box as it was.
+      const mo = new MutationObserver(stale);
       // Observing only new elements: an observer fires once when it starts watching, so re-observing all of
       // them on every layout would ask for a redraw after every redraw.
       const watched = new Set<Element>();
@@ -215,13 +318,35 @@ export function text(opts: TextOptions = {}): Field {
           if (watched.has(el)) continue;
           watched.add(el);
           ro.observe(el);
+          if (el !== document.documentElement) mo.observe(el, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["class", "style"] });
         }
       };
       observe([document.documentElement, ...elements()]);
       const fonts = document.fonts;
       fonts?.addEventListener("loadingdone", stale);
       window.addEventListener("resize", stale);
-      window.addEventListener("scroll", stale, { passive: true });
+      // A CSS transition or animation on the words, the canvas or a box round either moves them with no other sign.
+      const onMoved = (e: Event) => {
+        const box = e.target;
+        if (box instanceof Element && [...elements(), ...(surface.element ? [surface.element] : [])].some((el) => box.contains(el) || el.contains(box))) stale();
+      };
+      const MOVED = ["transitionend", "animationend"] as const;
+      for (const type of MOVED) document.addEventListener(type, onMoved);
+      // Where each inked element sits on the surface: a scroll that moves none of them (all fixed) lays nothing out again.
+      const places = () => {
+        const o = surface.rect();
+        return elements().map((el) => {
+          const r = el.getBoundingClientRect();
+          return `${r.left - o.left} ${r.top - o.top}`;
+        }).join();
+      };
+      let placed = "";
+      const onScroll = (e: Event) => {
+        const inside = e.target instanceof Element && e.target.closest(selector) !== null;
+        if (!dirty && (inside || places() !== placed)) stale();
+      };
+      // On the way down: a scroll inside the page (an element with its own scroll bar) does not bubble.
+      window.addEventListener("scroll", onScroll, { passive: true, capture: true });
 
       const relayout = (w: number, h: number) => {
         if (canvas.width !== w || canvas.height !== h) {
@@ -233,10 +358,12 @@ export function text(opts: TextOptions = {}): Field {
         const els = elements();
         const now = new Set(els);
         // An element that no longer matches shows its text again.
-        for (const el of [...saved.keys()]) if (!now.has(el)) show(el);
-        for (const el of els) hide(el);
+        for (const el of mine) if (!now.has(el)) (mine.delete(el), show(el, mine));
+        for (const el of els) (mine.add(el), hide(el, mine));
         observe(els);
-        drawText(layout, els, surface.rect());
+        mo.takeRecords(); // the hiding above is not a change of the page's
+        drawText(layout, els, surface);
+        placed = places();
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
@@ -247,25 +374,26 @@ export function text(opts: TextOptions = {}): Field {
       const builtFor = (sheet: Sheet) => {
         const carried = carries && !!sheet.rest && sheet.readsRest;
         if (!built || built.float !== sheet.float || built.carried !== carried) {
-          if (built) gl.deleteProgram(built.prog);
-          const prog = program(gl, VS_FULLSCREEN, HEADER + (carried ? "#define PK_CARRIED\n" : "") + sheetDefines(sheet.float) + GLSL_SHEET + FS);
-          built = { float: sheet.float, carried, prog, loc: locations(gl, prog) };
+          const shared = sharedProgram(gl, VS_FULLSCREEN, HEADER + (carried ? "#define PK_CARRIED\n" : "") + sheetDefines(sheet.float) + GLSL_SHEET + FS);
+          built?.shared.release();
+          built = { float: sheet.float, carried, shared };
         }
         return built;
       };
 
-      return {
+      const rt: FieldRuntime = {
         stateful: false,
+        local: true,
         build: (sheet) => void builtFor(sheet),
         draw(sheet) {
           if (dirty || layout.w !== sheet.w || layout.h !== sheet.h) relayout(sheet.w, sheet.h);
-          const built = builtFor(sheet);
+          const { carried, shared } = builtFor(sheet);
           sheet.out.bind();
-          gl.useProgram(built.prog);
-          if (built.carried) bindTexture(gl, built.loc("uRest"), 1, sheet.rest!.tex);
+          shared.use();
+          if (carried) bindTexture(gl, shared.loc("uRest"), 1, sheet.rest!.tex);
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, tex);
-          gl.uniform1i(built.loc("uText"), 0);
+          gl.uniform1i(shared.loc("uText"), 0);
           quad(gl);
         },
         resize() {
@@ -273,17 +401,21 @@ export function text(opts: TextOptions = {}): Field {
         },
         dispose() {
           ro.disconnect();
+          mo.disconnect();
           watched.clear();
           fonts?.removeEventListener("loadingdone", stale);
           window.removeEventListener("resize", stale);
-          window.removeEventListener("scroll", stale);
-          for (const el of [...saved.keys()]) show(el);
+          for (const type of MOVED) document.removeEventListener(type, onMoved);
+          window.removeEventListener("scroll", onScroll, { capture: true });
+          for (const el of mine) show(el, mine);
+          mine.clear();
           releaseRule();
-          if (built) gl.deleteProgram(built.prog);
+          built?.shared.release();
           built = undefined;
           gl.deleteTexture(tex);
         },
       };
+      return withStill(rt, () => !dirty);
     },
   };
 }

@@ -15,6 +15,7 @@
 // highlight.
 import type { Material } from "../types.ts";
 import type { PullTarget } from "../spectrum.ts";
+import { METAL_BODY } from "../glsl/metal.ts";
 import { TONE_GLSL, resolveTone, tonePosition, type ToneOptions } from "./tone.ts";
 
 /** Groove spacing range in um: holo film is sold at 500 to 1000 lines per mm (bars/10-foil-card/study.md, "The grating mechanism"). */
@@ -147,11 +148,16 @@ MatOut mat_$(Surf s) {
     float side = min(uSheetSize.x, uSheetSize.y);
     vec2 p = s.rest * side * ${FOIL_GRAIN.cycles.toFixed(6)};
     vec2 grain = vec2(snoise(p + uSeed * 0.37), snoise(p.yx + vec2(17.3, -9.1) + uSeed * 0.53)); // not-colour: noise offsets
+#ifdef PK_CAMERA
+    // Under a perspective camera the grain is drawn as far as the pixel's footprint shows it (glsl/footprint.ts). What is
+    // left out widens nothing: at the default roughness its slopes add under 2% to the
+    // highlight's own spread.
+    grain *= pkDrawnRound(${(1 / FOIL_GRAIN.cycles).toFixed(4)} / side, pkFootprint());
+#endif
     m.n = normalize(s.n + vec3(grain * ${FOIL_GRAIN.slope.toFixed(4)} * uDetail, 0.0)); // not-colour: a normal vector
   }
   // A metal returns most of its light in its highlight: its body is dim, as sheen's.
-  bool inkDark = dot(uInk, vec3(0.2126, 0.7152, 0.0722)) < dot(u_$_tone, vec3(0.2126, 0.7152, 0.0722)); // not-colour: Rec. 709 luminance weights
-  m.albedo = 0.6 * mixOklab(inkDark ? uInk : u_$_tone, inkDark ? u_$_tone : uInk, 0.3);
+${METAL_BODY}
   m.spec = 0.9;
   m.rough = u_$_rough;
   m.aniso = 0.0;
@@ -173,7 +179,7 @@ MatOut mat_$(Surf s) {
   if (length(dbl) > 1e-3) m.tdir = vec2(cos(half_), sin(half_)); // not-colour: a groove direction
 #endif
 #ifdef PK_FAULT_IRIDESCENCE_NO_GROOVE
-  // The planted fault iridescence-no-groove (paint.ts TEST_FAULTS): the grooves ignore the direction image and all
+  // The planted fault iridescence-no-groove (faults.ts TEST_FAULTS): the grooves ignore the direction image and all
   // run up the sheet, so every groove region shows one colour.
   m.tdir = vec2(0.0, 1.0); // not-colour: a groove direction
 #endif

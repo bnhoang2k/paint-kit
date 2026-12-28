@@ -13,7 +13,7 @@
 // whole cell counts; the angle is 0 or 90 only, since a ridge at another angle has no whole count along both axes. The field sets
 // `tiles: true`. Every look number is `BRUSHED_LOOK` below, each with its row in swatches/trim_paint/notes.md.
 import type { Field } from "../types.ts";
-import { glFloat } from "./wood.ts";
+import { glFloat, TILE_SEED, wholeFor } from "./tile.ts";
 import { shape } from "./shape.ts";
 
 export type BrushedOptions = {
@@ -46,11 +46,7 @@ export const BRUSHED_LOOK = {
   fibreCells: [480, 12] as const,
 } as const;
 
-/** Throws unless `x` is a whole number: a lattice count that must divide into the tile. */
-function whole(name: string, x: number): number {
-  if (!Number.isInteger(x)) throw new RangeError(`brushed: ${name} must be a whole number so the field tiles, got ${x}`);
-  return x;
-}
+const whole = wholeFor("brushed");
 
 /** Throws unless every count that has to be whole for the field to repeat is whole, and a ridge's wander never turns its phase back (checked once, when a field is built). */
 function checkLook(opts: BrushedOptions): void {
@@ -73,7 +69,7 @@ export function brushedGlsl(opts: BrushedOptions): string {
 uniform vec4 uBrush; // not-colour: strokes per tile, angle flag (0 along y, 1 along x), unused, unused
 vec4 field(vec2 uv, vec2 q) {
   float strokes = uBrush.x;
-  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0)); // not-colour: noise seed offsets
+${TILE_SEED}
   // a runs across the ridges, b along them (the stroke direction).
   vec2 ab = uBrush.y > 0.5 ? uv.yx : uv; // not-colour: across and along coordinates
   float a = ab.x, b = ab.y;

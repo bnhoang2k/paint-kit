@@ -3,8 +3,8 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { faultSwitch, livePage, openedAs } from "../../src/checks/fault-page.ts";
-import { resolveTarget } from "../../src/checks/gate.ts";
-import { TEST_FAULTS } from "../../src/engine/paint.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
+import { TEST_FAULTS } from "../../src/engine/faults.ts";
 
 const DIR = path.resolve(import.meta.dirname, "../faults");
 const folders = readdirSync(DIR, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);

@@ -19,7 +19,10 @@
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../../src/checks/harness.ts";
+import { SHOULDER_KNEE } from "../../../src/checks/laws/ctx.ts";
+import { shoulder } from "../../../src/checks/laws/headroom.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
+import { linearToSrgb } from "../../../src/engine/colour.ts";
 import { parseCssColor } from "../../../src/engine/palette.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
@@ -160,12 +163,8 @@ describe("linear read: light over bare ground adds without alpha", () => {
   });
 });
 
-/** sRGB encode and the finish's shoulder (src/engine/finish.ts `srgbEncode`, `_shoulder`), on the CPU. */
-const encode = (c: number) => (c < 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
-const KNEE = 0.8;
-const shoulder = (c: number) => Math.min(c, KNEE) + (1 - KNEE) * (1 - Math.exp(-Math.max(c - KNEE, 0) / (1 - KNEE)));
 /** RGBA16F keeps 11 significant bits: a value's rounding is at most 2^-11 of it. Its largest effect in 8-bit levels after the encode. */
-const halfLevels = (c: number) => 255 * Math.abs(encode(shoulder(c * (1 + 2 ** -11))) - encode(shoulder(c)));
+const halfLevels = (c: number) => 255 * Math.abs(linearToSrgb(shoulder(c * (1 + 2 ** -11))) - linearToSrgb(shoulder(c)));
 
 describe("linear read: a ground shadow composites to the display frame", () => {
   // shadow.html?bare=1&ground=1: a card 0.5 x 0.3 short-side units centred at q (-0.12, 0.06), raised 0.03, on bare
@@ -204,12 +203,12 @@ describe("linear read: a ground shadow composites to the display frame", () => {
           alpha[name] = [Math.min(lo, a!), Math.max(hi, a!)];
           [r!, g!, b!].forEach((c, k) => {
             const over = c + (1 - a!) * ground[k]!;
-            if (over > KNEE) above = true;
+            if (over > SHOULDER_KNEE) above = true;
             const v = shot.data[(y * shot.w + x) * 4 + k]!;
-            patchWorst = Math.max(patchWorst, Math.abs(255 * encode(shoulder(over)) - v) - halfLevels(over));
+            patchWorst = Math.max(patchWorst, Math.abs(255 * linearToSrgb(shoulder(over)) - v) - halfLevels(over));
             // Reported only: the same comparison with no shoulder (the display frame's linear value by the inverse
             // encode alone), which is unfair above the knee.
-            bare = Math.max(bare, Math.abs(255 * encode(Math.min(over, 1)) - v));
+            bare = Math.max(bare, Math.abs(255 * linearToSrgb(Math.min(over, 1)) - v));
           });
         });
         worst = Math.max(worst, patchWorst);

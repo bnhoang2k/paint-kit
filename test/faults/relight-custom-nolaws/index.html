@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>paint-kit fault: custom material, no laws</title>
-<!-- Planted fault for the relight check's custom materials (src/checks/relight.ts, header, "Custom materials"): an
+<!-- Planted fault for the relight check's custom materials (src/checks/laws/custom.ts): an
      honest diffuse material the page writes itself, on the islands discs, that declares no laws (`laws: []`, as the
      blind golden-sea page's material did). A material the page writes must name the laws it obeys, so relight fails
      it (test/pages/custom-material.test.ts). -->

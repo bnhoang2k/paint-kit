@@ -52,7 +52,7 @@ describe("glass etch", () => {
     const a = await frame(1);
     const b = await frame(1, 0.15);
     expect(Buffer.from(a.data).equals(Buffer.from(b.data))).toBe(true);
-  }, 120_000);
+  });
 
   it("a larger etch raises the detail dial's rise in dark", async () => {
     const base = await rise();
@@ -62,5 +62,5 @@ describe("glass etch", () => {
     // An option the shader ignores draws the same pixels at both, so the rises are equal. Measured when written:
     // 0.0788 at the default, 0.1309 at 0.45 (this page blows more of its glass to white than bar 06 does).
     expect(strong).toBeGreaterThan(base);
-  }, 120_000);
+  });
 });

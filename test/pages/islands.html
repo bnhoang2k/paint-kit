@@ -12,7 +12,8 @@
      side, as bar 06's tiles are. Lights: a key from the upper left (light 0) and ambient (light 1). The tokens are
      this page's palette, light and dark. `?screen=1` adds the finish's halftone screen after light (cell 8 CSS px,
      angle 45, bed at ramp 0.5: builder, halftone-slots.html's values copied, not tuned), so the linear read's alpha
-     rule can be read on a screened page with coverage edges (test/pages/linear/linear.test.ts, row d4). -->
+     rule can be read on a screened page with coverage edges (test/pages/linear/linear.test.ts, row d4). The query `fill=<level>` adds a second key at that level from the other side, and `soft` with it gives
+     that key no highlight (`specular: 0`): an honest page either way, whatever the level. -->
 <style>
   :root {
     --ground: oklch(0.95 0.015 85);
@@ -58,15 +59,17 @@ vec4 field(vec2 uv, vec2 q) {
 `,
   });
 
-  const screened = new URLSearchParams(location.search).get("screen") === "1";
+  const query = new URLSearchParams(location.search);
+  const screened = query.get("screen") === "1";
+  const fill = query.has("fill") ? [lights.key({ dir: [0.6, 0.2, 0.77], level: Number(query.get("fill")), specular: query.has("soft") ? 0 : 1 })] : [];
   paint(document.querySelector("canvas"), {
     ...(screened ? { finish: { halftone: { cell: 8, angle: 45, ground: 0.5 } } } : {}),
     seed: 1,
     detail: 0.6,
     palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
     fields: [discs],
-    materials: [materials.sheen({ roughness: 0.3 })],
-    lights: [lights.key({ dir: [-0.45, 0.55, 0.7], level: 0.6 }), lights.ambient(0.3)],
+    materials: [materials.sheen({ roughness: 0.15 })],
+    lights: [lights.key({ dir: [-0.45, 0.55, 0.7], level: 0.6 }), ...fill, lights.ambient(0.3)],
   });
 </script>
 </body>

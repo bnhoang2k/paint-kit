@@ -13,13 +13,14 @@
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/bounce/bounce.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { hideText, open } from "../../../src/checks/frames.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { LIN8, MIN_SET_PX, RELIGHT_T, SHOULDER_KNEE } from "../../../src/checks/laws/ctx.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import { lawLine, lawStatus, partText, partsAt } from "../../verdict.ts";
+import { seedsToRun } from "../seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 let server: { url: string; close(): Promise<void> };
@@ -94,7 +95,7 @@ async function bounceInShadow(rel: string, seed: number, scheme: "light" | "dark
   }
 }
 
-const HONEST =["test/pages/bounce", "test/pages/bounce-card"].flatMap((page) => [1, 2, 3].flatMap((seed) => (["light", "dark"] as const).map((scheme) => ({ page, seed, scheme }))));
+const HONEST =["test/pages/bounce", "test/pages/bounce-card"].flatMap((page) => seedsToRun().flatMap((seed) => (["light", "dark"] as const).map((scheme) => ({ page, seed, scheme }))));
 const BOTH = ["light", "dark"] as const;
 
 describe("the bounce law on the wall and the tipped card", () => {
@@ -103,40 +104,40 @@ describe("the bounce law on the wall and the tipped card", () => {
     expect(part.status, part.line).toBe("pass");
     expect(partsAt(part, "pass", "abc"), part.line).toEqual(["a", "b", "c"]);
     expect(lawStatus(part, "bounce")).toBe("pass");
-  }, 120_000);
+  });
 
   it.each(["bounce-constant", "bounce-constant-card"].flatMap((f) => BOTH.map((scheme) => ({ f, scheme }))))("$f (no key level in the term) fails (a): seed 1 $scheme", async ({ f, scheme }) => {
     const part = await bounceOn(`test/faults/${f}`, 1, scheme);
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "a", "fail")).toMatch(/^the bounce stays with its key off/);
     expect(partsAt(part, "fail", "bc"), "its ground colour and its faces are honest").toEqual([]);
-  }, 120_000);
+  });
 
   it.each(["bounce-white", "bounce-white-card"].flatMap((f) => BOTH.map((scheme) => ({ f, scheme }))))("$f (no ground colour in the term) fails (b): seed 1 $scheme", async ({ f, scheme }) => {
     const part = await bounceOn(`test/faults/${f}`, 1, scheme);
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "b", "fail")).toMatch(/^the bounce's colour does not follow the ground token/);
     expect(partsAt(part, "fail", "ac"), "it goes with its key and falls on the turned faces").toEqual([]);
-  }, 120_000);
+  });
 
   it.each(BOTH)("bounce-even (every face gets half) fails (c): seed 1 %s", async (scheme) => {
     const part = await bounceOn("test/faults/bounce-even", 1, scheme);
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "c", "fail")).toMatch(/^the bounce does not fall on faces turned from up/);
     expect(partsAt(part, "fail", "ab")).toEqual([]);
-  }, 120_000);
+  });
 
-  it.each([1, 2, 3].flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))("the key's shadow leaves its bounce (the wall's ?shadow=1): seed $seed $scheme", async ({ seed, scheme }) => {
+  it.each(seedsToRun().flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))("the key's shadow leaves its bounce (the wall's ?shadow=1): seed $seed $scheme", async ({ seed, scheme }) => {
     const r = await bounceInShadow("test/pages/bounce", seed, scheme);
     expect(r.shadowPx, "the card's shadow is on the wall").toBeGreaterThanOrEqual(MIN_SET_PX);
     expect(Math.abs(r.keep - 1), `the bounce in the shadow keeps ${r.keep} of itself`).toBeLessThan(SHADOW_KEEP_TOL);
-  }, 120_000);
+  });
 
   it.each(BOTH)("bounce-shadowed (the key's shadow masks its bounce) fails that row: seed 1 %s", async (scheme) => {
     const r = await bounceInShadow("test/faults/bounce-shadowed", 1, scheme);
     expect(r.shadowPx).toBeGreaterThanOrEqual(MIN_SET_PX);
     expect(Math.abs(r.keep - 1)).toBeGreaterThanOrEqual(SHADOW_KEEP_TOL);
-  }, 120_000);
+  });
 
   // The card held flat (`?tilt=0`) is not such a page: its ribs' faces turn 32 degrees from up, so they see the desk and
   // the bounce rightly shows there.
@@ -145,5 +146,5 @@ describe("the bounce law on the wall and the tipped card", () => {
     expect(part.status, part.line).toBe("partial");
     expect(lawStatus(part, "bounce"), part.line).toBe("partial");
     expect(lawLine(part, "bounce")).toMatch(/\d+ px of the \d+ read have n\.up under 0\.9, under 400: every face looks along up \(up \[0,0,1\]\)/);
-  }, 120_000);
+  });
 });

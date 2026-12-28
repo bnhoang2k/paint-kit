@@ -233,7 +233,7 @@ vec4 field(vec2 uv, vec2 q) {
     detail: 0.6,
     palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
     fields: [discs],
-    materials: [materials.sheen({ roughness: 0.3 })],
+    materials: [materials.sheen({ roughness: 0.15 })],
     lights: [lights.key({ dir: [-0.45, 0.55, 0.7], level: 0.6 }), lights.ambient(0.3)],
   };
 }
@@ -409,13 +409,13 @@ export function camera(plane = false) {
   return cameraScene({ fields, materials, lights, fromPage }, { plane });
 }
 
-/** prepare.test.ts: every part that builds programs of its own under a camera (the twill's direction image, denim's derived image, slope moments). */
+/** prepare.test.ts: every part that builds programs of its own under a camera (the twill's direction image, denim's derived image). */
 export function cloth() {
   return {
     seed: 1,
     palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
     fields: [fields.sheet({ warp: 0.35 }), fields.twill({ wales: 48, angle: 63, scale: 0.35 })],
-    materials: [{ ...materials.denim({ dye: "accent0", wear: 0.5 }), moments: true }],
+    materials: [materials.denim({ dye: "accent0", wear: 0.5 })],
     lights: [lights.key({ dir: [-0.45, 0.55, 0.7], level: 0.9 }), lights.ambient(0.3)],
   };
 }

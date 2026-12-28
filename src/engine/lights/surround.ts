@@ -83,8 +83,8 @@
 //     degrees and 48% at 70 degrees near the horizon, where the taps also drop rays into the surface. That limit is stated,
 //     not fixed. The limit is the slope spread sigma, not the roughness: about 0.15 validated (a round lobe at roughness
 //     0.7: exponent 44, sigma = 1 / sqrt 44), about 0.35 failing (roughness 1: exponent 8). A streaked lobe reaches it at
-//     modest roughness: sigma = rough (1 + aniso) / sqrt 2 along the grain. The sheen strips (up to 0.7 round) and ink
-//     (0.5) blur inside it. One page blurs a little past it: bar 10's varnished card face under its studio (paper's
+//     modest roughness: sigma = rough (1 + aniso) / sqrt 2 along the grain. The reflect page's sheen strips (sigma up to
+//     0.148) and ink (0.5) blur inside it. One page blurs a little past it: bar 10's varnished card face under its studio (paper's
 //     varnish, VARNISH_ROUGH 0.75: exponent 38, sigma 1 / sqrt 38 = 0.162), past the validated 0.15 and well under the
 //     failing 0.35. The figures above give no error at 0.162: they bracket it, between roughness 0.6 to 0.7 (the room
 //     summed 1.4 to 2.2% high, the sky within 5.4%) and roughness 1 (the room summed 12% low, the sky up to 19% at 40
@@ -387,7 +387,8 @@ vec3 pkSkyAmbient = vec3(0.0); // not-colour: empty light sum
 `;
 
 /** The default diffuse: the surround's fill, scaled by its share. A surround may pass its own block (its faults). */
-export const SURROUND_DIFFUSE = /* glsl */ `  r.diffuse = u_$_fill * pkSurroundFill(s.n);
+export const SURROUND_DIFFUSE = /* glsl */ `  r.diffuse = vec3(0.0); // not-colour: a fill of 0 gathers nothing
+  if (u_$_fill > 0.0) r.diffuse = u_$_fill * pkSurroundFill(s.n);
 `;
 
 /**

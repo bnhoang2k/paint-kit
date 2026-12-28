@@ -17,7 +17,7 @@
 // Without float render targets (`ctx.float` false: no EXT_color_buffer_float, or `?nofloat=1`) the plate cannot be
 // stepped: the field draws nothing (the "no effect" layer). It logs nothing itself: the engine's one console
 // warning says so, and the field would otherwise warn again on every replay (each replay re-inits it).
-import { HEADER, VS_FULLSCREEN, locations, program, quad } from "../gl.ts";
+import { HEADER, VS_FULLSCREEN, quad, sharedProgram, type SharedProgram } from "../gl.ts";
 import { STEP, tickClock } from "../loop.ts";
 import { GLSL_SHEET, sheetDefines, type Sheet } from "../sheet.ts";
 import type { Field } from "../types.ts";
@@ -173,21 +173,20 @@ export function reactionDiffusion(opts: ReactionDiffusionOptions = {}): Field {
       };
       let read: Plate | undefined;
       let write: Plate | undefined;
-      let sim: { prog: WebGLProgram; loc: ReturnType<typeof locations> } | undefined;
+      let sim: SharedProgram | undefined;
       if (canStep) {
         read = plate();
         write = plate();
-        const prog = program(gl, VS_FULLSCREEN, HEADER + SIM);
-        sim = { prog, loc: locations(gl, prog) };
+        sim = sharedProgram(gl, VS_FULLSCREEN, HEADER + SIM);
       }
-      let draw: { float: boolean; prog: WebGLProgram; loc: ReturnType<typeof locations> } | undefined;
+      let draw: { float: boolean; shared: SharedProgram } | undefined;
       const clock = tickClock();
 
       /** Runs `count` ticks after the first `from`. */
       const step = (from: number, count: number) => {
         if (!sim || !read || !write || count <= 0) return;
-        const { prog, loc } = sim;
-        gl.useProgram(prog);
+        const { loc } = sim;
+        sim.use();
         gl.uniform2f(loc("uFK"), F0, K0);
         gl.uniform2f(loc("uAmp"), amp[0]!, amp[1]!);
         gl.uniform4fv(loc("uFreqF"), freqF);
@@ -210,11 +209,11 @@ export function reactionDiffusion(opts: ReactionDiffusionOptions = {}): Field {
 
       const drawFor = (sheet: Sheet) => {
         if (!draw || draw.float !== sheet.float) {
-          if (draw) gl.deleteProgram(draw.prog);
-          const prog = program(gl, VS_FULLSCREEN, HEADER + sheetDefines(sheet.float) + GLSL_SHEET + DRAW);
-          draw = { float: sheet.float, prog, loc: locations(gl, prog) };
+          const shared = sharedProgram(gl, VS_FULLSCREEN, HEADER + sheetDefines(sheet.float) + GLSL_SHEET + DRAW);
+          draw?.shared.release();
+          draw = { float: sheet.float, shared };
         }
-        return draw;
+        return draw.shared;
       };
 
       return {
@@ -226,13 +225,14 @@ export function reactionDiffusion(opts: ReactionDiffusionOptions = {}): Field {
           const from = clock.ticks;
           step(from, clock.advance(t, dt));
           if (!read) return; // cannot step: leave the "no effect" layer the engine cleared
-          const { prog, loc } = drawFor(sheet);
+          const shared = drawFor(sheet);
+          const { loc } = shared;
           // Cover fit: the long side spans the plate. One plate texel is long / N sheet px, short-side units below.
           const long = Math.max(sheet.w, sheet.h);
           const short = Math.min(sheet.w, sheet.h);
           const cover = sheet.w >= sheet.h ? [1, sheet.h / sheet.w] : [sheet.w / sheet.h, 1];
           sheet.out.bind();
-          gl.useProgram(prog);
+          shared.use();
           gl.activeTexture(gl.TEXTURE0);
           gl.bindTexture(gl.TEXTURE_2D, read.tex);
           gl.uniform1i(loc("uState"), 0);
@@ -247,8 +247,8 @@ export function reactionDiffusion(opts: ReactionDiffusionOptions = {}): Field {
             gl.deleteFramebuffer(p.fbo);
             gl.deleteTexture(p.tex);
           }
-          if (sim) gl.deleteProgram(sim.prog);
-          if (draw) gl.deleteProgram(draw.prog);
+          sim?.release();
+          draw?.shared.release();
           read = write = undefined;
           sim = draw = undefined;
         },

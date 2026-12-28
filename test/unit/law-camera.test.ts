@@ -7,7 +7,10 @@ import { schlick } from "../../src/engine/glsl/fresnel.ts";
 import { pageToSheet } from "../../src/engine/lights/lamp.ts";
 import type { Vec3 } from "../../src/engine/palette.ts";
 import type { Camera, Law } from "../../src/engine/types.ts";
-import { CAMERA_MAPS, LAWS, reliefChange, reliefSums, shadowOracle, sheetPixels, tintDistances } from "../../src/checks/relight.ts";
+import { CAMERA_MAPS, LAWS } from "../../src/checks/relight.ts";
+import { reliefChange, reliefSums, sheetPixels } from "../../src/checks/laws/relief.ts";
+import { shadowOracle } from "../../src/checks/laws/shadow.ts";
+import { tintDistances } from "../../src/checks/laws/tint.ts";
 import { HOST_CAMERA_READ } from "../../src/engine/camera.ts";
 import { bandSky, cameraBands, mirrorNumbers, type MirrorReading } from "../../src/checks/laws/mirror.ts";
 import { cameraVerdict, frameStep, frameToPage, hostVerdict, lawCamera, pageToFrame, texelsInFrame, type LawView } from "../../src/checks/laws/view.ts";
@@ -154,8 +157,6 @@ describe("the mirror law's perspective bands", () => {
 });
 
 describe("the camera maps the laws read through (fix round 1)", () => {
-  const V: LawView = { camera: STEEP, w: 960, h: 600 };
-
   it("tintDistances gives each pixel its sheet distance from the glow: 0 where the glow draws, d where a point d away draws", () => {
     const small: LawView = { camera: STEEP, w: 96, h: 60 };
     const at: [number, number] = [0.5, 0.63743]; // the page point STEEP's centre ray meets (camera-tint/notes.md)

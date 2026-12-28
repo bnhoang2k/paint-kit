@@ -1,8 +1,9 @@
 // `shape` fields: a formula drawn by a fragment shader into the sheet. `fields.sheet` is the plain paper sheet.
-import { HEADER, VS_FULLSCREEN, bindTexture, locations, program, quad, setUniform } from "../gl.ts";
+import { HEADER, VS_FULLSCREEN, bindTexture, quad, setUniform, sharedProgram, type SharedProgram } from "../gl.ts";
 import { GLSL_FBM, GLSL_HASH, GLSL_NOISE, GLSL_TILE_NOISE } from "../glsl/noise.ts";
 import { GLSL_SHEET, sheetDefines, type Sheet } from "../sheet.ts";
-import type { Field, SheetChannel, Uniforms } from "../types.ts";
+import { oncePerFrame, withStill } from "./still.ts";
+import type { Field, FieldRuntime, SheetChannel, Uniforms } from "../types.ts";
 
 /**
  * What a shape's GLSL sees: `uTime`, `uDt`, `uDetail` (0..1), `uSeed`, `uRes` (sheet px), hash, snoise and fbm.
@@ -62,7 +63,7 @@ void main() {
 export type ShapeOptions = {
   glsl: string;
   uniforms?: Uniforms;
-  /** Uniforms read at each draw's time, set over `uniforms`. */
+  /** Uniforms read at each frame's time, set over `uniforms`. Called once a frame. */
   frame?(t: number): Uniforms;
   writes: SheetChannel[];
   /**
@@ -74,6 +75,19 @@ export type ShapeOptions = {
   /** True when the shape's GLSL repeats exactly across a whole tile (it builds on `pkTileNoise` or `pkTileFbm`). Copied to the field's `tiles`. */
   tiles?: boolean;
 };
+
+/** Every uniform a runtime has set, at the most numbers it has given it. */
+type Held = Map<string, number[]>;
+/** `held` with `u` set over it. A uniform `u` leaves out, or gives fewer numbers, keeps the rest of its old value, as in GL. */
+const setOver = (held: Held, u: Uniforms): Held => {
+  const next = new Map(held);
+  for (const [k, v] of Object.entries(u)) {
+    const now = typeof v === "number" ? [v] : [...v];
+    next.set(k, [...now, ...(held.get(k) ?? []).slice(now.length)]);
+  }
+  return next;
+};
+const valuesOf = (u: Uniforms) => Object.entries(u).map(([k, v]) => `${k} ${v}`).join("\n");
 
 type Pass = "main" | "dir" | "param" | "rest";
 
@@ -91,36 +105,43 @@ export function shape(opts: ShapeOptions): Field {
     with: (p) => shape({ ...opts, ...p } as ShapeOptions),
     init(gl, ctx) {
       // Compiled on first draw, for the sheet's format and whether it is carried by a rest image.
-      type Built = { float: boolean; carried: boolean; progs: { pass: Pass; prog: WebGLProgram; loc: ReturnType<typeof locations> }[] };
+      type Built = { float: boolean; carried: boolean; progs: { pass: Pass; shared: SharedProgram }[] };
       let built: Built | undefined;
+      // Every field is asked before the first one draws, so a page's object that serves two of them is copied at once.
+      const frame = oncePerFrame((t): Uniforms => Object.fromEntries(Object.entries(opts.frame?.(t) ?? {}).map(([k, v]) => [k, typeof v === "number" ? v : [...v]])));
+      /** What the page gives a draw, `given` over its `uniforms`: read after `given`, for `frame` may write into them. */
+      const under = (given: Uniforms): Uniforms => ({ ...opts.uniforms, ...given });
+      let held: Held = new Map();
+      /** What the last draw was given, as text. The page may write into `uniforms` between two frames, so the values count, not the object. */
+      let drawnWith = "";
       const build = (float: boolean, carried: boolean) => {
         const src = (pass: Pass) =>
           HEADER + define[pass] + (carried ? "#define PK_CARRIED\n" : "") + sheetDefines(float) + GLSL_HASH + GLSL_NOISE + GLSL_FBM + GLSL_TILE_NOISE + GLSL_SHEET + PRELUDE + opts.glsl + MAIN;
-        const progs = passes.map((pass) => {
-          const prog = program(gl, VS_FULLSCREEN, src(pass));
-          return { pass, prog, loc: locations(gl, prog) };
-        });
-        built?.progs.forEach((p) => gl.deleteProgram(p.prog));
+        const progs = passes.map((pass) => ({ pass, shared: sharedProgram(gl, VS_FULLSCREEN, src(pass)) }));
+        built?.progs.forEach((p) => p.shared.release());
         built = { float, carried, progs };
         return built;
       };
-      // `restPass`: the rest pass alone (drawRest), or every other pass (draw).
       const builtFor = (sheet: Sheet) => {
         const carried = !!opts.carried && !writesRest && !!sheet.rest && sheet.readsRest;
         return built && built.float === sheet.float && built.carried === carried ? built : build(sheet.float, carried);
       };
+      // `restPass`: the rest pass alone (drawRest), or every other pass (draw).
       const run = (sheet: Sheet, t: number, dt: number, restPass: boolean) => {
-        const b = builtFor(sheet);
-        const carried = b.carried;
-        for (const { pass, prog, loc } of b.progs) {
+        const uniforms = under(frame.got(t));
+        drawnWith = valuesOf(uniforms);
+        held = setOver(held, uniforms);
+        const { carried, progs } = builtFor(sheet);
+        for (const { pass, shared } of progs) {
+          const { loc } = shared;
           if ((pass === "rest") !== restPass) continue;
           const out = pass === "main" ? sheet.out : pass === "dir" || pass === "param" ? sheet.outDir : sheet.rest;
           if (!out) continue;
           out.bind();
           // Direction and param share one image: each pass writes only its own components.
-          const shared = writesParam && (pass === "dir" || pass === "param");
-          if (shared) gl.colorMask(pass === "dir", pass === "dir", pass === "param", pass === "param");
-          gl.useProgram(prog);
+          const oneImage = writesParam && (pass === "dir" || pass === "param");
+          if (oneImage) gl.colorMask(pass === "dir", pass === "dir", pass === "param", pass === "param");
+          shared.use();
           if (carried) bindTexture(gl, loc("uRest"), 0, sheet.rest!.tex);
           gl.uniform1f(loc("uTime"), t);
           gl.uniform1f(loc("uDt"), dt);
@@ -128,21 +149,27 @@ export function shape(opts: ShapeOptions): Field {
           gl.uniform1f(loc("uSeed"), ctx.seed);
           gl.uniform2f(loc("uTileShift"), ctx.tileShift?.[0] ?? 0, ctx.tileShift?.[1] ?? 0);
           gl.uniform2f(loc("uRes"), sheet.w, sheet.h);
-          for (const [k, v] of Object.entries({ ...opts.uniforms, ...opts.frame?.(t) })) setUniform(gl, loc(k), v);
+          for (const [k, v] of held) setUniform(gl, loc(k), v);
           quad(gl);
-          if (shared) gl.colorMask(true, true, true, true);
+          if (oneImage) gl.colorMask(true, true, true, true);
         }
       };
-      return {
+      const rt: FieldRuntime = {
         draw: (sheet, t, dt) => run(sheet, t, dt, false),
         build: (sheet) => void builtFor(sheet),
+        // A carried shape reads the rest image at its own texel only.
+        local: !writesRest,
         ...(writesRest ? { drawRest: (sheet: Sheet, t: number, dt: number) => run(sheet, t, dt, true) } : {}),
         resize() {},
         dispose() {
-          built?.progs.forEach((p) => gl.deleteProgram(p.prog));
+          built?.progs.forEach((p) => p.shared.release());
           built = undefined;
         },
       };
+      return withStill(rt, (t) => {
+        const same = valuesOf(under(frame.ask(t))) === drawnWith;
+        return same && !!built && built.progs.every((p) => !p.shared.loc("uTime") && !p.shared.loc("uDt"));
+      });
     },
   };
 }

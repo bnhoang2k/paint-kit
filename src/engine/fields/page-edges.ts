@@ -11,7 +11,7 @@
 // Nyquist). The gaps (0.12 to 0.4 of a pitch) and the ridge sides are sub-pixel at a 4 px pitch, so each pixel is the mean of 8 taps across a 1 px box
 // along the leaf coordinate (from fwidth); live page and exported pictures run the same code. Every look number is `PAGE_EDGES_LOOK` below, each with its row in swatches/pages/notes.md.
 import type { Field } from "../types.ts";
-import { glFloat } from "./wood.ts";
+import { glFloat, TILE_SEED, wholeFor } from "./tile.ts";
 import { shape } from "./shape.ts";
 
 export type PageEdgesOptions = {
@@ -30,7 +30,6 @@ export const PAGE_EDGES_LOOK = {
   gapMax: 0.4,
   /** The cross-section's sharpness: height = 1 - |2u - 1|^profilePower across the ridge (2: a soft rounded ridge, mean 1 - 1/3 = 2/3; the owner's decision of 2026-12-04, rounder ridges). */
   profilePower: 2,
-  profileMean: 2 / 3,
   /** Along each leaf, a tiling noise with this many cells per tile (whole) lifts or lowers it by up to this share. */
   alongCells: 6,
   alongShare: 0.25,
@@ -47,11 +46,7 @@ export const PAGE_EDGES_LOOK = {
   toneGap: 0.5,
 } as const;
 
-/** Throws unless `x` is a whole number. */
-function whole(name: string, x: number): number {
-  if (!Number.isInteger(x)) throw new RangeError(`pageEdges: ${name} must be a whole number so the field tiles, got ${x}`);
-  return x;
-}
+const whole = wholeFor("pageEdges");
 
 /** Throws unless `leaves` is a whole number of at least 2 and the look numbers are sound (checked once, when a field is built). */
 function checkLook(opts: PageEdgesOptions): void {
@@ -74,7 +69,7 @@ uniform vec4 uPages; // not-colour: leaves per tile, unused, unused, unused
 // One leaf sample at (x, y): (height, profile, cover, tone number). Called at several taps across the pixel (the anti-alias rule below).
 vec4 pageLeaf(float x, float y, float n, vec2 seed) {
   float t = fract(y * n);
-  float id = floor(mod(floor(y * n) + 0.5, n)); // not-colour: wrapped leaf id
+  float id = pkWrap(floor(y * n), n); // not-colour: wrapped leaf id
   float rGap = hash21(vec2(id, 1.0) + seed * 157.0); // not-colour: seeded gap number
   float rLift = hash21(vec2(id, 2.0) + seed * 157.0); // not-colour: seeded protrusion number
   float rTone = hash21(vec2(id, 3.0) + seed * 157.0); // not-colour: seeded tone number
@@ -87,7 +82,7 @@ vec4 pageLeaf(float x, float y, float n, vec2 seed) {
   return vec4(lift * prof, prof, smoothstep(0.0, 0.2, prof), rTone);
 }
 vec4 field(vec2 uv, vec2 q) {
-  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0)); // not-colour: noise seed offsets
+${TILE_SEED}
   float n = uPages.x;
   // Anti-alias rule (the kit's, not a look number): the gaps and the ridge sides are drawn narrower than a pixel, which is above Nyquist, so the
   // live page and the exported pictures would alias differently. Each pixel is the mean of ${TAPS} taps across a box along the leaf coordinate,

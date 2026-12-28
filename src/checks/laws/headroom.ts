@@ -34,6 +34,7 @@
 // 1.0"), the brightest patch reads above `relight.headroomAboveWhite` (one half-float step past 1.0); at level 1 or
 // under, (b) is not judged and the line says "(b) not judged" with the level; (c) the largest finish difference is at
 // or under `relight.headroomFinish`. A light whose contribution is 0 everywhere is partial (no lit pixel).
+import { W709, linearToSrgb, lumAt } from "../../engine/colour.ts";
 import { LINEAR_NEEDS_FLOAT } from "../../engine/hook.ts";
 import type { Vec3 } from "../../engine/palette.ts";
 import { lightOn } from "../../engine/types.ts";
@@ -110,7 +111,6 @@ export const PATCH = 8;
 export const WHITE = 1;
 /** RGBA16F keeps 11 significant bits: a value's rounding is at most 2^-11 of it ((c) takes it off; (a) reads raw). */
 const HALF = 2 ** -11;
-const W709 = [0.2126, 0.7152, 0.0722] as const;
 
 /** The headroom law's reading; `notRead` when it cannot read. */
 export type HeadroomReading =
@@ -166,11 +166,11 @@ export function headroomVerdict(r: HeadroomReading, lim: HeadroomLimits): LawRes
   const a = `doubling ${who} multiplies its own linear light by ${round(r.ratioLeast, 4)} to ${round(r.ratioMost, 4)} over ${r.px} lit px (${round(r.ratioSums, 4)} summed): at worst ${round(r.ratio, 4)} from 2`;
   parts.push(r.ratio < lim.ratio ? { tag: "a", status: "pass", text: `${a}, under ${lim.ratio}` } : { tag: "a", status: "fail", text: `the light has a ceiling: ${a}, not under ${lim.ratio}` });
   const b = `its brightest ${PATCH} x ${PATCH} px patch reads ${round(r.bright, 4)} linear luminance`;
-  if (!(r.level > WHITE)) parts.push({ tag: "b", status: "pass", text: `not judged: level ${r.level} is not above white (${WHITE}), so the light declares no light above white (${b})` });
+  if (!(r.level > WHITE)) parts.push({ tag: "b", status: "skip", text: `not judged: level ${r.level} is not above white (${WHITE}), so the light declares no light above white (${b})` });
   else parts.push(r.bright > lim.white ? { tag: "b", status: "pass", text: `${b}, above ${lim.white}` } : { tag: "b", status: "fail", text: `light above white does not stay above it: ${b}, not above ${lim.white}` });
   const c = `the display frame against the linear frame put through the finish (grain 0) differs by at most ${round(r.finish, 3)} 8-bit levels (at level ${r.finishAt} x ${r.level}${r.screened ? ", fully covered px only: the halftone screen draws" : ""})`;
   parts.push(r.finish <= lim.finish ? { tag: "c", status: "pass", text: `${c}, within ${lim.finish}` } : { tag: "c", status: "fail", text: `the display is not the linear output's finish: ${c}, over ${lim.finish}` });
-  return lawVerdict("headroom", parts, headroomMeasured(r), { a: ["headroomRatio"], b: ["headroomAboveWhite"], c: ["headroomFinish"] });
+  return lawVerdict("headroom", parts, headroomMeasured(r), { a: ["headroomRatio"], b: ["headroomAboveWhite"], c: ["headroomFinish"] }, r);
 }
 
 /** The light the law reads: the first that declares headroom and is on, else the first key, else the first lamp that is on; -1 when none. */
@@ -181,18 +181,17 @@ export function headroomLight(c: Pick<Ctx, "lights">): number {
   return key >= 0 ? key : c.lights.findIndex((l) => l.id === "lamp" && lightOn(l));
 }
 
-/** sRGB encode and the finish's shoulder (finish.ts `srgbEncode`, `_shoulder`), on the CPU. */
-export const encode = (c: number) => (c < 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+/** The finish's shoulder (finish.ts `_shoulder`), on the CPU. */
 export const shoulder = (c: number) => Math.min(c, SHOULDER_KNEE) + (1 - SHOULDER_KNEE) * (1 - Math.exp(-Math.max(c - SHOULDER_KNEE, 0) / (1 - SHOULDER_KNEE)));
 /** The CPU finish with grain 0 and no dither, in 8-bit levels. */
-export const finish8 = (c: number) => 255 * encode(shoulder(Math.max(c, 0)));
+export const finish8 = (c: number) => 255 * linearToSrgb(shoulder(Math.max(c, 0)));
 
 type Lin = { w: number; h: number; data: Float32Array };
 
 /** Each pixel's Rec. 709 luminance of a linear frame. */
 export function luminance(f: Lin): Float64Array {
   const y = new Float64Array(f.w * f.h);
-  for (let p = 0; p < y.length; p++) y[p] = W709[0] * f.data[p * 4]! + W709[1] * f.data[p * 4 + 1]! + W709[2] * f.data[p * 4 + 2]!;
+  for (let p = 0; p < y.length; p++) y[p] = lumAt(f.data, p * 4);
   return y;
 }
 

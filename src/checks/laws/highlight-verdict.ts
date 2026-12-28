@@ -1,12 +1,10 @@
-// The highlight law's pure verdict and its centroid helpers (moved here from src/checks/relight.ts in Phase 4 Task 25,
-// so the sky law's part (c), src/checks/laws/sky.ts, judges the sun's highlight with the same verdict without an import
-// cycle: a law in its own file stands on src/checks/laws/ctx.ts, not on relight.ts). relight.ts re-exports every name.
+// The highlight law's pure verdict and its centroid helpers. The sky law's part (c) (sky.ts) judges the sun's highlight
+// with the same verdict.
 import { round } from "../frames.ts";
+import { onlyMeasured } from "../measured.ts";
 import type { Rgba } from "../harness.ts";
-import { srgb8ToLinear as srgbToLinear, type LawResult } from "./ctx.ts";
-
-/** A frame's linear luminance at byte offset o (sRGB 8-bit decoded, Rec. 709 weights). */
-export const linLum = (fr: Rgba) => (o: number) => 0.2126 * srgbToLinear(fr.data[o]!) + 0.7152 * srgbToLinear(fr.data[o + 1]!) + 0.0722 * srgbToLinear(fr.data[o + 2]!);
+import { type LawResult, MIN_SET_PX } from "./ctx.ts";
+import { linLum } from "./pixels.ts";
 
 /**
  * The highlight's centroid [x, y] in px: the centroid of `on` minus `off` (linear luminance, positive part, as
@@ -72,8 +70,8 @@ export type HighlightReading = {
   dull: string[];
   /** Declaring materials whose slot has no pixels on the frame. */
   offFrame: string[];
-  /** Per declaring material on the frame: its own slot's specular and brightest-1% centroids at each position. */
-  slots: { name: string; slot: number; specular: [[number, number] | null, [number, number] | null]; bright: [[number, number] | null, [number, number] | null] }[];
+  /** Per declaring material on the frame: its own slot's fully covered pixels (`px`), specular and brightest-1% centroids at each position. */
+  slots: { name: string; slot: number; px: number; specular: [[number, number] | null, [number, number] | null]; bright: [[number, number] | null, [number, number] | null] }[];
 };
 
 /** Shift of centroid `a` to `b` along the light's screen motion (its direction's x right, y up; screen y runs down). */
@@ -110,14 +108,14 @@ export function highlightVerdict(r: HighlightReading, minShift: number, minBrigh
   // a brightest part that stays put is painted on. A random drape's own gloss has no direction (cloth.html's denim:
   // -3.2 to 10.2 px), and the brightest 1% of a slot with many peaks jumps between them (its denim: -22.9 to 32.4 px).
   let judged: { name: string; slot: number; shift: number; bright: number } | undefined;
-  for (const sl of r.slots ?? []) {
+  for (const sl of r.slots) {
     const [a0, a1] = sl.specular;
     const [c0, c1] = sl.bright;
     const shift = a0 && a1 ? shiftAlong(a0, a1, r.dir[0], r.dir[1]) : NaN;
     const bright = c0 && c1 ? shiftAlong(c0, c1, r.dir[0], r.dir[1]) : NaN;
     if (Number.isFinite(shift)) measured[`highlight.shift.slot${sl.slot}`] = shift;
     if (Number.isFinite(bright)) measured[`highlight.brightShift.slot${sl.slot}`] = bright;
-    if (Number.isFinite(shift) && Number.isFinite(bright) && (!judged || shift > judged.shift)) judged = { name: sl.name, slot: sl.slot, shift, bright };
+    if (sl.px >= MIN_SET_PX && Number.isFinite(shift) && Number.isFinite(bright) && (!judged || shift > judged.shift)) judged = { name: sl.name, slot: sl.slot, shift, bright };
   }
   const [b0, b1] = r.bright;
   if (b0 && b1) measured["highlight.brightShift.frame"] = shiftAlong(b0, b1, r.dir[0], r.dir[1]);
@@ -127,11 +125,11 @@ export function highlightVerdict(r: HighlightReading, minShift: number, minBrigh
     if (judged.bright < minBright) problems.push(`the brightest 1% of ${judged.name} moves ${round(judged.bright, 1)} px along the light's motion, under ${minBright}, while its own specular highlight moves ${round(judged.shift, 1)} px: its brightest part stays put, as a highlight painted into the colour does`);
   }
   if (problems.length) return { status: "fail", line: `highlight FAIL (${problems.join("; ")})`, measured };
-  if (!judged) return { status: "partial", line: `highlight PARTIAL (no material that declares the highlight law has fully covered pixels and its own specular highlight at both test positions, so the brightest 1% of its slot cannot be read; ${facts})`, measured };
+  if (!judged) return { status: "partial", line: `highlight PARTIAL (no material that declares the highlight law has fully covered pixels (${MIN_SET_PX} or more) and its own specular highlight at both test positions, so the brightest 1% of its slot cannot be read; ${facts})`, measured };
   const all = `${facts} and the brightest 1% of ${judged.name} ${round(judged.bright, 1)} px along the light's motion, where its own specular highlight moves ${round(judged.shift, 1)} px`;
   if (r.offFrame.length) {
     measured["highlight.offFrame"] = r.offFrame.length;
     return { status: "partial", line: `highlight PARTIAL (${r.offFrame.join(", ")} declares the highlight law but has no pixels on the frame, so its own highlight cannot be read; ${all})`, measured };
   }
-  return { status: "pass", line: `highlight pass (${all})`, measured };
+  return onlyMeasured("highlight", { status: "pass", line: `highlight pass (${all})`, measured }, r, /^(dull|offFrame)$/);
 }

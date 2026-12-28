@@ -26,10 +26,3 @@ export function threshold(name: ThresholdName, bar: BarConfig | null): number {
   if (own === undefined) throw new Error(`unknown threshold "${name}"`);
   return own.value;
 }
-
-/** The art-page value of a threshold, whatever the target: for a definition that is stated against that floor (the plain-paint misuse guard). */
-export function artThreshold(name: ThresholdName, bar: BarConfig | null): number {
-  const own = bar?.thresholds?.[name] ?? TABLE[name];
-  if (own === undefined) throw new Error(`unknown threshold "${name}"`);
-  return own.value;
-}

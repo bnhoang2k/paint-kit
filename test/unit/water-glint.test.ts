@@ -6,7 +6,7 @@ import { water as waterField } from "../../src/engine/fields/water.ts";
 import { lights } from "../../src/engine/index.ts";
 import { materialReport } from "../../src/engine/hook.ts";
 import { assertGlintOcean, water } from "../../src/engine/materials/water.ts";
-import { TEST_FAULTS } from "../../src/engine/paint.ts";
+import { TEST_FAULTS } from "../../src/engine/faults.ts";
 import { fieldChunks, shadeSource } from "../../src/engine/shade.ts";
 
 const SEA = { wind: { speed: 10, heading: Math.PI / 2 }, metres: 100 };

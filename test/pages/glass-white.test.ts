@@ -87,7 +87,7 @@ it("backlit glass far past white keeps a colourless grain of its full size", asy
   } finally {
     await h.close();
   }
-}, 120_000);
+});
 
 it("bare ground on a glass page (light) has the grain of the same ground on an opaque page", async () => {
   const read = async (query: string) => {
@@ -111,4 +111,4 @@ it("bare ground on a glass page (light) has the grain of the same ground on an o
   expect(ground.length).toBeGreaterThan(100_000);
   expect(shareBare, "the two pages' grounds differ before any grain: the comparison reads nothing").toBeLessThanOrEqual(0.01);
   expect(share, "bare ground on the glass page takes the glass finish path").toBeLessThanOrEqual(0.01);
-}, 120_000);
+});

@@ -17,11 +17,12 @@
 //   npx vitest run -c vitest.pages.config.ts test/pages/mirror-sea/mirror-sea.test.ts -t "<row name part>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import { partText, partsAt } from "../../verdict.ts";
+import { seedsToRun } from "../seeds.ts";
 
 /** The fault rows' floor for (a)'s fit: relight.mirrorFit (0.038) times 1.5, the owner margin; a fault must read over it. */
 const MIRROR_FIT_FLOOR = 0.038 * 1.5;
@@ -75,21 +76,21 @@ describe("the mirror law on a sea", () => {
     expect(fitOf(part.line)).toBeLessThan(0.02);
     // (c): the sea's reflection takes about all of the expected colour change (1.009 to 1.019 measured).
     expect(Math.abs(moveOf(part.line) - 1), part.line).toBeLessThan(0.05);
-  }, 120_000);
+  });
 
-  it.each([1, 2, 3])("sea-fresnel-flat (Schlick from the plane's normal under the waves) fails (a) on bar 15's copy: seed %i light", async (seed) => {
+  it.each(seedsToRun())("sea-fresnel-flat (Schlick from the plane's normal under the waves) fails (a) on bar 15's copy: seed %i light", async (seed) => {
     const part = await mirrorOn("test/faults/sea-fresnel-flat", seed, "light");
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "a", "fail")).toMatch(/^the reflection does not follow Schlick's curve/);
     expect(partsAt(part, "fail", "bc"), "(b) and (c) hold").toEqual([]);
     expect(fitOf(part.line)).toBeGreaterThan(MIRROR_FIT_FLOOR);
-  }, 120_000);
+  });
 
   it.each(["light", "dark"] as const)("the analytic page passes: seed 1 %s", async (scheme) => {
     const part = await mirrorOn("test/pages/ocean-analytic.html", 1, scheme);
     expect(part.status, part.line).toBe("pass");
     expect(fitOf(part.line)).toBeLessThan(0.02);
-  }, 120_000);
+  });
 
   // (c) on a sea at relight.mirrorMove 0.587 (owner item 2, fix round): fill-stale-palette (every surround resolved against the first
   // palette) leaves the swapped sky and its reflection as they were, so (c) reads exactly 0.0000 of the expected change (seed 1
@@ -100,7 +101,7 @@ describe("the mirror law on a sea", () => {
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "c", "fail")).toMatch(/^the reflection does not follow the sky's tokens: .*: 0\.0000 of it/);
     expect(partsAt(part, "fail", "ab"), "(a) and (b) hold").toEqual([]);
-  }, 120_000);
+  });
 
   it("the analytic page with the fault surround-part-stale fails (c) alone: seed 1 light", async () => {
     const part = await mirrorOn("test/pages/ocean-analytic.html", 1, "light", "fault=surround-part-stale");
@@ -109,7 +110,7 @@ describe("the mirror law on a sea", () => {
     expect(partsAt(part, "fail", "ab"), "(a) and (b) hold").toEqual([]);
     expect(moveOf(part.line), part.line).toBeGreaterThanOrEqual(PART_STALE_BOUNDS[0]);
     expect(moveOf(part.line), part.line).toBeLessThanOrEqual(PART_STALE_BOUNDS[1]);
-  }, 120_000);
+  });
 
   it("sea-part-stale (a copy of bar 15, surround-part-stale) fails (c) alone: seed 1 light", async () => {
     const part = await mirrorOn("test/faults/sea-part-stale", 1, "light");
@@ -118,12 +119,12 @@ describe("the mirror law on a sea", () => {
     expect(partsAt(part, "fail", "ab"), "(a) and (b) hold").toEqual([]);
     expect(moveOf(part.line), part.line).toBeGreaterThanOrEqual(PART_STALE_BOUNDS[0]);
     expect(moveOf(part.line), part.line).toBeLessThanOrEqual(PART_STALE_BOUNDS[1]);
-  }, 120_000);
+  });
 
   it("the analytic page with the fault sea-fresnel-flat fails (a): seed 1 light", async () => {
     const part = await mirrorOn("test/pages/ocean-analytic.html", 1, "light", "fault=sea-fresnel-flat");
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "a", "fail")).toMatch(/^the reflection does not follow Schlick's curve/);
     expect(fitOf(part.line)).toBeGreaterThan(MIRROR_FIT_FLOOR);
-  }, 120_000);
+  });
 });

@@ -12,7 +12,7 @@
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/studio/studio.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { closeBrowsers, openPage, type PageHandle, type Rgba } from "../../../src/checks/harness.ts";
 import { LIN8, tokenColours } from "../../../src/checks/laws/ctx.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";

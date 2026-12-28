@@ -2,11 +2,13 @@
 // `window.__paint` and frozen at a fixed t and seed. The tolerances here are test constants, each with its reason.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, gate, resolveTarget, runEntry } from "../../src/checks/gate.ts";
-import { specularCentroid } from "../../src/checks/relight.ts";
+import { CHECKS, gate, runEntry } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
+import { specularCentroid } from "../../src/checks/laws/highlight-verdict.ts";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold } from "../../src/checks/threshold.ts";
+import { once } from "../once.ts";
 import { lawLine, lawStatus } from "../verdict.ts";
 
 type SheetSample = { height: number[]; coverage: number[]; ink: number[]; slot: number[]; dir?: [number, number][] };
@@ -43,7 +45,7 @@ const LP_TOL = 0.15;
 let server: { url: string; close(): Promise<void> };
 const url = () => `${server.url}/test/pages/cloth.html`;
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const gateRun = (rel: string) => gate(path.join(ROOT, rel), { baseUrl: server.url });
+const gateRun = (rel: string, checks: string[]) => gate(path.join(ROOT, rel), { baseUrl: server.url, checks });
 type GateRun = Awaited<ReturnType<typeof gateRun>>;
 const statusOf = (r: GateRun) => Object.fromEntries(r.results.map((c) => [c.name, c.status]));
 const measuredOf = (r: GateRun, name: string) => r.results.find((c) => c.name === name)!.measured;
@@ -64,6 +66,8 @@ async function runGroup(rel: string, g: Group): Promise<Res[]> {
   for (const c of CHECKS) if (inGroup(g)(c.name)) out.push(await runEntry(c, t, {}));
   return out;
 }
+/** The other checks on the healthy page, read once for all the faults. */
+const honestRest = once(() => runGroup("test/pages/cloth.html", "rest"));
 const pick = (rs: Res[], name: string) => rs.find((c) => c.name === name)!;
 /** The checks (outside `named`) that end worse on the fault than on cloth.html. */
 function worseThan(rs: Res[], base: Res[], named: string[]): string[] {
@@ -82,8 +86,8 @@ function clothFault(title: string, rel: string, f: Fault) {
       // relight and detail on cloth.html are asserted to pass by the "cloth passes relight (relief, highlight), detail
       // and palette" test below, so against them "not worse than cloth.html" is "does not end worse than pass", and
       // those two checks need no second run (detail alone is about 40 s each page). The other checks are run on
-      // cloth.html here, as they are cheap.
-      const base = g === "rest" ? await runGroup("test/pages/cloth.html", g) : rs.map((c) => ({ ...c, status: "pass" as const }));
+      // cloth.html once for every fault.
+      const base = g === "rest" ? await honestRest() : rs.map((c) => ({ ...c, status: "pass" as const }));
       expect(worseThan(rs, base, f.named)).toEqual([]);
     });
   }
@@ -315,7 +319,7 @@ describe("cloth page", () => {
   });
 
   it("cloth passes relight (relief, highlight), detail and palette", async () => {
-    const r = await gateRun("test/pages/cloth.html");
+    const r = await gateRun("test/pages/cloth.html", ["palette", "relight", "detail"]); // the other checks: `honestRest`
     logGate("cloth", r);
     // KNOWN GAP closed (check-fix (b) round 3): the probe check's per-token rule failed this honest page (its weft
     // and zipper pixels mix two tokens). The smoke test has no per-token rule; S1 and S2 find no read in its code.

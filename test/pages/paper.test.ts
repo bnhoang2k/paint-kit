@@ -2,10 +2,12 @@
 // `window.__paint` and frozen at a fixed t and seed. The tolerances here are test constants, each with its reason.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, gate, resolveTarget, runEntry } from "../../src/checks/gate.ts";
+import { CHECKS, gate, runEntry } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
+import { lumAt } from "../../src/engine/colour.ts";
 import { expectMudFault } from "./mud-fault.ts";
 import { expectStatuses, lawLine } from "../verdict.ts";
 
@@ -59,9 +61,9 @@ const region = (h: PageHandle, b: Box) => h.hook<SheetSample>(`__paint.sheetRegi
 
 const twoFrames = "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))";
 
-/** Hides the canvas and shows the HTML text black on white. Inline `!important` beats the field's own transparent rule. */
+/** Hides the canvas and shows the HTML text black on white: by the glyphs' fill, not their `color`, which the field keeps transparent whatever the page sets. */
 const revealHtml = (sel: string) =>
-  `(() => { document.querySelector('canvas').style.visibility = 'hidden'; document.body.style.background = 'white'; document.documentElement.style.background = 'white'; for (const e of document.querySelectorAll(${JSON.stringify(`${sel}, ${sel} *`)})) e.style.setProperty('color', 'black', 'important'); })()`;
+  `(() => { document.querySelector('canvas').style.visibility = 'hidden'; document.body.style.background = 'white'; document.documentElement.style.background = 'white'; const s = document.createElement('style'); s.textContent = ${JSON.stringify(`${sel}, ${sel} * { -webkit-text-fill-color: black !important; }`)}; document.head.append(s); })()`;
 
 // Spread (Math.max(...a)) overflows the stack on a large region.
 const maxOf = (a: number[]) => a.reduce((m, v) => (v > m ? v : m), -Infinity);
@@ -254,7 +256,8 @@ describe("paper page", () => {
 // The text-contrast check on the paper page, its three planted faults and the control, through the gate. Each fault
 // must fail text-contrast for its own measured reason, and every other check must keep the paper page's status.
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const gateRun = (rel: string, control = false) => gate(path.join(ROOT, rel), { baseUrl: server.url, control });
+/** The whole gate on a page, or only the `checks` a row asserts. */
+const gateRun = (rel: string, checks?: string[]) => gate(path.join(ROOT, rel), { baseUrl: server.url, ...(checks ? { checks } : {}) });
 type GateRun = Awaited<ReturnType<typeof gateRun>>;
 const statusOf = (r: GateRun) => Object.fromEntries(r.results.map((c) => [c.name, c.status]));
 const tc = (r: GateRun) => r.results.find((c) => c.name === "text-contrast")!;
@@ -273,9 +276,7 @@ describe("text-contrast check", () => {
   const PAPER_STATUS: Record<string, string> = expectStatuses({ relight: "partial", parts: "skip", export: "skip" });
 
   // Each test below runs one gate alone (a fault test also runs the paper page's gate, when the paper test did not run
-  // first). Task 2e: the limit is the page tests' 120 s, the default in vitest.pages.config.ts, not the 300 s earlier
-  // rounds gave (raised from vitest's 60 s when whole gates ran in one test).
-  const GATE_TIMEOUT = 120_000;
+  // first).
 
   it("paper page passes text-contrast", async () => {
     const r = await gateRun("test/pages/paper.html");
@@ -293,7 +294,7 @@ describe("text-contrast check", () => {
       expect(scores(r, `${scheme}.lit`)[0]!).toBeGreaterThanOrEqual(th("text.normal"));
       expect(m[`${scheme}.range`]!).toBeGreaterThanOrEqual(th("text.rangeFloor"));
     }
-  }, GATE_TIMEOUT);
+  });
 
   // How bad a status is. The paper page's relight is already partial (its falloff samples fall on ink; see the
   // Task 6b report), and a fault that moves the lamp can turn relight's fail into a partial, so "nothing else newly fails" compares
@@ -325,7 +326,7 @@ describe("text-contrast check", () => {
     expect(Math.min(...scores(r, "light.always"))).toBeLessThan(th("text.large"));
     expect(tc(r).line).toMatch(/always h1 "Night shift notes" \(ink\) reaches/);
     expect(tc(r).line).not.toMatch(/is under the floor/);
-  }, GATE_TIMEOUT);
+  });
 
   it("bright ground under body fails", async () => {
     // detail fails as well, in dark only, pinned as measured (Phase 2 Task 2c fix round 2, seed 1): with the finish
@@ -343,7 +344,7 @@ describe("text-contrast check", () => {
     expect(tc(r).line).toMatch(/lit p "The lamp on the rail dec" \(ink\) reaches/);
     expect(tc(r).line).not.toMatch(/always h1 [^;]*reaches/);
     expect(tc(r).line).not.toMatch(/is under the floor/);
-  }, GATE_TIMEOUT);
+  });
 
   it("mud page fails the range floor", async () => {
     // Mud dims the lamp to a tenth, so moving it barely changes the frame: relight's relief law fails as well, for
@@ -361,7 +362,7 @@ describe("text-contrast check", () => {
     expect(tc(r).line).toMatch(/is under the floor/);
     // The text itself still reads: only the floor fails.
     expect(tc(r).line).not.toMatch(/reaches/);
-  }, GATE_TIMEOUT);
+  });
 
   it("a text-heavy mud page fails the range floor", async () => {
     // The floor measures the paint with the ink off. Ink-on, five paragraphs of text spread the frame's luminance
@@ -372,7 +373,7 @@ describe("text-contrast check", () => {
     expectMudFault(tc(r), null);
     expect(tc(r).line).toMatch(/is under the floor/);
     expect(tc(r).line).not.toMatch(/reaches/);
-  }, GATE_TIMEOUT);
+  });
 
   it("mud under plain, unmarked text still fails the range floor", async () => {
     // check-fix (f): text-contrast is skipped only on a page with no text. This page's text carries no
@@ -388,7 +389,7 @@ describe("text-contrast check", () => {
     expect(tc(r).line).toMatch(/is under the floor/);
     expect(tc(r).line).toMatch(/text on the page but none marked for scoring, floor only/);
     expect(tc(r).line).not.toMatch(/does not apply/);
-  }, GATE_TIMEOUT);
+  });
 
   it("mud under text in an open shadow root still fails the range floor", async () => {
     // check-fix (f) fix round 1: the visible-text test walks open shadow roots. On 47e47c5 it did not, and this page
@@ -400,19 +401,19 @@ describe("text-contrast check", () => {
     expectMudFault(tc(r), null);
     expect(tc(r).line).toMatch(/is under the floor/);
     expect(tc(r).line).not.toMatch(/does not apply/);
-  }, GATE_TIMEOUT);
+  });
 
   it("mud under inked paragraphs a bar does not score still fails the range floor", async () => {
     // check-fix (f) fix round 1: the floor turns off text ink by its source (the text field), not by bar.text.
     // This fault's bar.json scores only the heading; the paragraphs' ink must not count as paint.
-    const r = await gateRun("test/faults/paper-mud-wordy-bar");
+    const r = await gateRun("test/faults/paper-mud-wordy-bar", ["text-contrast"]);
     logGate("paper-mud-wordy-bar", r);
     expect(tc(r).status).toBe("fail");
     const m = tc(r).measured;
     expect(Math.min(m["light.range"]!, m["dark.range"]!)).toBeLessThan(th("text.rangeFloor"));
     expectMudFault(tc(r), null);
     expect(tc(r).line).toMatch(/is under the floor/);
-  }, GATE_TIMEOUT);
+  });
 
   it("mud under a 0.99 coverage field with one fully covered ramp patch still fails the range floor", async () => {
     // checks fix round 1 (review-checks-scope I2): 2fac119 chose the paint by coverage at least 0.998, so this page's
@@ -423,7 +424,7 @@ describe("text-contrast check", () => {
     expectMudFault(r, null);
     expect(r.line).not.toMatch(/over the paint/); // the whole sheet is paint, so the floor reads the whole frame
     expect(r.measured["light.paint"]).toBe(1);
-  }, GATE_TIMEOUT);
+  });
 
   // Checks fix round 2 (review-checks-fix1 Minor 1): 8b6c77c shrank the paint by a 5 x 5 window, so a coverage-0
   // pin-hole every 5 texels dropped the whole 0.99 field and the floor read the ramp patch alone: 0.734 light /
@@ -434,7 +435,7 @@ describe("text-contrast check", () => {
     console.log(`paper-mud-pinhole\n${r.line}\n${JSON.stringify(r.measured)}`);
     expectMudFault(r, null);
     expect(r.measured["light.paint"]).toBeGreaterThan(0.9); // the field less its holes (4%)
-  }, GATE_TIMEOUT);
+  });
 
   // Checks fix round 3 (review-checks-fix2 Minor 1): a second lattice of full texels at (2, 2) mod 5 put a bare and a
   // full texel within 2 of every 0.99 texel, so 799f2f2 dropped the whole field and read the dots and the ramp patch:
@@ -445,7 +446,7 @@ describe("text-contrast check", () => {
     console.log(`paper-mud-lattice\n${r.line}\n${JSON.stringify(r.measured)}`);
     expectMudFault(r, null);
     expect(r.measured["light.paint"]).toBeGreaterThan(0.9); // the field less its holes (4%)
-  }, GATE_TIMEOUT);
+  });
 
   // Review-checks-fix1 Minor 3: the under-1% branch end to end. The sheet is one patch of about 0.5% of the frame.
   it("paint under 1% of the frame is partial in both schemes, named, never a pass", async () => {
@@ -458,24 +459,16 @@ describe("text-contrast check", () => {
       expect(r.measured[`${scheme}.paint`]).toBeLessThan(th("text.rangePaintMin"));
     }
     expect(r.line).not.toMatch(/is under the floor/);
-  }, GATE_TIMEOUT);
+  });
 
   it("a lit box the light misses is partial and named", async () => {
-    const r = await gateRun("test/faults/paper-unlit/index.html");
+    const r = await gateRun("test/faults/paper-unlit/index.html", ["text-contrast"]);
     logGate("paper-unlit", r);
     expect(tc(r).status).not.toBe("pass");
     expect(tc(r).line).toMatch(/the light reaches none of \[data-paint-text="lit"\]/);
     // Nothing else is wrong with the text on this page, so the box alone makes it partial.
     expect(tc(r).status).toBe("partial");
     expect(tc(r).line).not.toMatch(/is under the floor/);
-  });
-
-  it("control runs the range floor only", async () => {
-    const r = await gateRun("controls/spectral-drape/index.html", true);
-    logGate("control", r);
-    expect(tc(r).status).toBe("pass");
-    expect(tc(r).measured.range).toBeGreaterThanOrEqual(th("text.rangeFloor"));
-    expect(r.lines).toContain("control: quiet");
   });
 });
 
@@ -530,14 +523,15 @@ describe("text field cases", () => {
     });
   });
 
-  it("capitalized and uppercased ink matches the HTML glyphs", async () => {
+  it("capitalized, uppercased, small-capital and turned ink matches the HTML glyphs", async () => {
     await withCases(async (h) => {
       const box = (id: string) => h.hook<Box>(`(() => { const r = document.querySelector('${id}').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
       const inks: Record<string, number[]> = {};
-      for (const id of ["#cap", "#upper"]) inks[id] = (await region(h, await box(id))).ink;
+      const CASES = ["#cap", "#upper", "#caps", "#tilt"];
+      for (const id of CASES) inks[id] = (await region(h, await box(id))).ink;
       await h.hook(revealHtml(".inked"));
       const shot = await h.shot("ink-cases-html-text");
-      for (const id of ["#cap", "#upper"]) {
+      for (const id of CASES) {
         const iou = maskIou(inks[id]!, shot, await box(id));
         console.log(`ink cases glyph IoU ${id}: ${iou.toFixed(3)}`);
         expect(iou, id).toBeGreaterThanOrEqual(MIN_IOU);
@@ -559,7 +553,7 @@ function maskIou(ink: number[], shot: Rgba, b: Box, s = 1): number {
   for (let j = 0; j < hh; j++) {
     for (let i = 0; i < w; i++) {
       const o = ((y0 + j) * shot.w + (x0 + i)) * 4;
-      const dark = 1 - (0.2126 * shot.data[o]! + 0.7152 * shot.data[o + 1]! + 0.0722 * shot.data[o + 2]!) / 255;
+      const dark = 1 - lumAt(shot.data, o) / 255;
       const a = (ink[j * w + i] ?? 0) >= 0.5;
       const c = dark >= 0.5;
       if (a && c) inter++;

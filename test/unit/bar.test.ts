@@ -1,8 +1,9 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadBar } from "../../src/bar.ts";
+import { tempFolder } from "../temp.ts";
 
 const good = {
   id: "paper",
@@ -16,7 +17,7 @@ const good = {
 };
 
 function barDir(json: unknown): string {
-  const dir = mkdtempSync(path.join(tmpdir(), "paint-kit-bar-"));
+  const dir = tempFolder("bar");
   writeFileSync(path.join(dir, "bar.json"), JSON.stringify(json));
   return dir;
 }

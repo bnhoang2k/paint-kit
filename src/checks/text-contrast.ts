@@ -66,9 +66,11 @@
 // is storage, not a ruling that dots are text. Text ink is told from picture ink by where it comes from (the
 // engine's `setInk(on, "text" | "picture")`: the text field's ink against any other field's), never by the
 // `bar.text` selectors: an unscored inked paragraph is still text and lends the floor nothing.
-import type { PageHandle, Rgba } from "./harness.ts";
+import { linearToSrgb, lumAt, luminance, srgbToLinear } from "../engine/colour.ts";
+import { PAINT_INFO, type PageHandle, type Rgba } from "./harness.ts";
 import { hasHook, hideText, open, round, sleep } from "./frames.ts";
 import { parseCssColor } from "../engine/palette.ts";
+import { linLumAt } from "./image.ts";
 import { threshold } from "./threshold.ts";
 import type { Applies, Check, CheckResult, Target } from "./types.ts";
 
@@ -76,7 +78,7 @@ const NAME = "text-contrast";
 const result = (status: CheckResult["status"], line: string, measured: Record<string, number>): CheckResult => ({ name: NAME, status, line: `${NAME}: ${line}`, measured });
 
 type Kind = "always" | "lit";
-type Box = { kind: Kind; selector: string; label: string; x: number; y: number; w: number; h: number; colour: string; size: number; weight: number };
+type Box = { kind: Kind; selector: string; label: string; x: number; y: number; w: number; h: number; colour: string; opacity: number; size: number; weight: number };
 
 /** The selectors for each kind. */
 export function textSelectors(target: Target): Record<Kind, string[]> {
@@ -84,17 +86,36 @@ export function textSelectors(target: Target): Record<Kind, string[]> {
   return { always: ['[data-paint-ink]:not([data-paint-text="lit"])', '[data-paint-text="always"]'], lit: ['[data-paint-text="lit"]'] };
 }
 
-/** WCAG relative luminance of an 8-bit sRGB pixel. */
-const lin = (v: number) => {
-  const c = v / 255;
-  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-};
-const relLum = (f: Rgba, o: number) => 0.2126 * lin(f.data[o]!) + 0.7152 * lin(f.data[o + 1]!) + 0.0722 * lin(f.data[o + 2]!);
 const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
+/** The alpha of a colour as `getComputedStyle` returns it: after the slash, or the fourth comma value of the old form; 1 with none. */
+export function cssAlpha(computed: string): number {
+  const m = /\/\s*([\d.]+)(%?)\s*\)$/.exec(computed) ?? /^rgba\((?:[^,]*,){3}\s*([\d.]+)(%?)\s*\)$/.exec(computed);
+  return m ? Math.min(1, Number(m[1]) / (m[2] ? 100 : 1)) : 1;
+}
+
+/**
+ * The relative luminance of a colour (`rgb`, linear) laid at `alpha` over the 8-bit pixel at `o`: the browser mixes in
+ * encoded sRGB, so text that lets the paint through is scored as it looks, not as if it were solid.
+ */
+export function overLum(rgb: readonly number[], alpha: number, f: Rgba, o: number): number {
+  const mix = (k: number) => (alpha >= 1 ? rgb[k]! : srgbToLinear(alpha * linearToSrgb(rgb[k]!) + (1 - alpha) * (f.data[o + k]! / 255)));
+  return luminance([mix(0), mix(1), mix(2)]);
+}
+
+/** The part of a box, in CSS pixels of the page, that lies on the canvas and inside the window; null when none does. */
+export function onCanvas(b: { x: number; y: number; w: number; h: number }, c: { cx: number; cy: number; cw: number; ch: number }, win: { w: number; h: number }): { x: number; y: number; w: number; h: number } | null {
+  const x0 = Math.max(b.x, c.cx, 0);
+  const y0 = Math.max(b.y, c.cy, 0);
+  const x1 = Math.min(b.x + b.w, c.cx + c.cw, win.w);
+  const y1 = Math.min(b.y + b.h, c.cy + c.ch, win.h);
+  if (x0 === b.x && y0 === b.y && x1 === b.x + b.w && y1 === b.y + b.h) return { x: b.x, y: b.y, w: b.w, h: b.h };
+  return x1 - x0 >= 1 && y1 - y0 >= 1 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
 /** The p-th percentile (0..1) of the values, by sort. */
-function percentile(v: number[], p: number): number {
-  const s = v.slice().sort((a, b) => a - b);
+function percentile(v: ArrayLike<number>, p: number): number {
+  const s = Float64Array.from(v).sort();
   return s[Math.min(s.length - 1, Math.max(0, Math.floor(p * (s.length - 1))))]!;
 }
 
@@ -108,7 +129,7 @@ export function lumaRange(f: Rgba, region: Uint8Array | null = null): number {
   for (let i = 0; i < f.w * f.h; i++) {
     if (region && !region[i]) continue;
     const o = i * 4;
-    hist[Math.min(1023, Math.floor(((0.2126 * f.data[o]! + 0.7152 * f.data[o + 1]! + 0.0722 * f.data[o + 2]!) / 255) * 1024))]!++;
+    hist[Math.min(1023, Math.floor((lumAt(f.data, o) / 255) * 1024))]!++;
     n++;
   }
   const at = (p: number) => {
@@ -133,7 +154,9 @@ async function boxesOf(h: PageHandle, sel: Record<Kind, string[]>): Promise<Box[
           if (r.width < 1 || r.height < 1) continue;
           const cs = getComputedStyle(el);
           const label = el.tagName.toLowerCase() + ' "' + (el.textContent || "").trim().replace(/\\s+/g, " ").slice(0, 24) + '"';
-          out.push({ kind, selector: s, label, x: r.x, y: r.y, w: r.width, h: r.height, colour: cs.color, size: parseFloat(cs.fontSize), weight: Number(cs.fontWeight) || 400 });
+          let opacity = 1;
+          for (let e = el; e; e = e.parentElement) opacity *= Number(getComputedStyle(e).opacity);
+          out.push({ kind, selector: s, label, x: r.x, y: r.y, w: r.width, h: r.height, colour: cs.color, opacity, size: parseFloat(cs.fontSize), weight: Number(cs.fontWeight) || 400 });
         }
       }
     }
@@ -141,7 +164,26 @@ async function boxesOf(h: PageHandle, sel: Record<Kind, string[]>): Promise<Box[
   })()`);
 }
 
-type Scored = { box: Box; ink: boolean; score: number | null; need: number; pixels: number };
+/**
+ * The selectors bar.json declares for which the page has no text to score. `missing`: nothing matches, so the page renamed
+ * it and it would go unscored unseen. `hidden`: it is there and takes no space, as text another view or a later beat shows.
+ */
+const declaredText = (h: PageHandle, declared: string[]) =>
+  h.hook<{ missing: string[]; hidden: string[] }>(`(() => {
+    const out = { missing: [], hidden: [] };
+    for (const s of ${JSON.stringify(declared)}) {
+      const found = [...document.querySelectorAll(s)];
+      if (found.length === 0) out.missing.push(s);
+      else if (!found.some((el) => { const r = el.getBoundingClientRect(); return r.width >= 1 && r.height >= 1; })) out.hidden.push(s);
+    }
+    return out;
+  })()`);
+
+/**
+ * One box's score. `off`: no part of it is on the canvas, so no paint is behind it. `unseen`: the page has it at opacity 0 and
+ * prints no ink for it, which is how a page keeps text for a later beat.
+ */
+type Scored = { box: Box; ink: boolean; score: number | null; off?: true; unseen?: true; need: number; pixels: number };
 
 /**
  * The floor's reading of one frame: the range over the paint, the whole frame's beside it, and the paint's share.
@@ -288,22 +330,25 @@ export function mudOf(f: Rgba, paint: Uint8Array | null, min: number): Mud {
 }
 
 /** Scores every box in one colour scheme; returns the scores and the floor's reading. */
-async function scoreScheme(target: Target, opts: Parameters<Check>[1], dark: boolean): Promise<{ scored: Scored[]; mud: Mud; errors: string[] }> {
+async function scoreScheme(target: Target, opts: Parameters<Check>[1], dark: boolean): Promise<{ scored: Scored[]; missing: string[]; hidden: string[]; mud: Mud; errors: string[] }> {
   const bar = target.bar;
   const t = bar && "t0" in bar.alive ? bar.alive.t0 : 1;
-  const h = await open(target, opts, { t, dark });
+  const h = await open(target, opts, { t, dark, hold: true });
   try {
     if (!(await hasHook(h))) throw new Error("the page has no window.__paint hook");
-    const boxes = await boxesOf(h, textSelectors(target));
-    const view = await h.hook<{ cw: number; ch: number; sw: number; sh: number; cx: number; cy: number }>(
-      "(() => { const r = document.querySelector('canvas').getBoundingClientRect(); const s = __paint.stats(); return { cw: r.width, ch: r.height, cx: r.x, cy: r.y, sw: s.sheetW, sh: s.sheetH }; })()",
+    const all = await boxesOf(h, textSelectors(target));
+    const { missing, hidden } = await declaredText(h, [...(bar?.text?.always ?? []), ...(bar?.text?.lit ?? [])]);
+    const view = await h.hook<{ cw: number; ch: number; sw: number; sh: number; cx: number; cy: number; w: number; h: number }>(
+      `(() => { const r = document.querySelector('canvas').getBoundingClientRect(); const s = ${PAINT_INFO}; return { cw: r.width, ch: r.height, cx: r.x, cy: r.y, sw: s.sheetW, sh: s.sheetH, w: innerWidth, h: innerHeight }; })()`,
     );
+    // Text off the canvas has no paint behind it: its box would read the canvas's edge pixels.
+    const placed = all.map((b) => ({ b, on: onCanvas(b, view, view) }));
     const sx = view.sw / view.cw;
     const sy = view.sh / view.ch;
     // Glyph cores are the text field's ink alone: read with the picture ink (halftone dots) off.
     await h.hook('__paint.setInk(false, "picture")');
     const regions: { ink: number[] }[] = [];
-    for (const b of boxes) regions.push(await h.hook<{ ink: number[] }>(`__paint.sheetRegion(${b.x - view.cx}, ${b.y - view.cy}, ${b.w}, ${b.h})`));
+    for (const { on } of placed) regions.push(on ? await h.hookPacked<{ ink: number[] }>(`{ ink: __paint.sheetRegion(${on.x - view.cx}, ${on.y - view.cy}, ${on.w}, ${on.h}).ink }`) : { ink: [] });
     await h.hook('__paint.setInk(true, "picture")');
     await hideText(h);
     const on = await h.shot();
@@ -311,19 +356,19 @@ async function scoreScheme(target: Target, opts: Parameters<Check>[1], dark: boo
     await h.hook('__paint.setInk(false, "text")');
     const off = await h.shot();
     await h.hook('__paint.setInk(true, "text")');
-    const dpr = on.w / Math.max(1, (await h.hook<number>("innerWidth")));
+    const dpr = on.w / Math.max(1, view.w);
 
-    const offLum: number[] = [];
-    for (let i = 0; i < off.w * off.h; i++) offLum.push(relLum(off, i * 4));
+    const offLum = Float64Array.from({ length: off.w * off.h }, (_, i) => linLumAt(off.data, i * 4));
     const litMin = threshold("text.litLevel", bar) * percentile(offLum, 0.99);
     const core = threshold("text.inkCore", bar);
-    const scored: Scored[] = boxes.map((b, k) => {
+    const boxes: Scored[] = placed.map(({ b, on: part }, k) => {
       const large = b.size >= 24 || (b.size >= 18.66 && b.weight >= 700);
       const need = threshold(large ? "text.large" : "text.normal", bar);
+      if (!part) return { box: b, ink: false, score: null, off: true, need, pixels: 0 };
       // The region the hook read, as readRegion clamps it, in sheet px.
-      const x0 = Math.max(0, Math.min(view.sw - 1, Math.floor((b.x - view.cx) * sx)));
-      const y0 = Math.max(0, Math.min(view.sh - 1, Math.floor((b.y - view.cy) * sy)));
-      const rw = Math.max(1, Math.min(view.sw - x0, Math.round(b.w * sx)));
+      const x0 = Math.max(0, Math.min(view.sw - 1, Math.floor((part.x - view.cx) * sx)));
+      const y0 = Math.max(0, Math.min(view.sh - 1, Math.floor((part.y - view.cy) * sy)));
+      const rw = Math.max(1, Math.min(view.sw - x0, Math.round(part.w * sx)));
       const ink = regions[k]!.ink;
       const pxOf = (i: number, j: number) => {
         const px = Math.min(on.w - 1, Math.floor(((x0 + i + 0.5) / sx + view.cx) * dpr));
@@ -336,26 +381,29 @@ async function scoreScheme(target: Target, opts: Parameters<Check>[1], dark: boo
         for (let n = 0; n < ink.length; n++) {
           if (ink[n]! < core) continue;
           const o = pxOf(n % rw, Math.floor(n / rw));
-          const bg = relLum(off, o);
+          const bg = linLumAt(off.data, o);
           if (b.kind === "lit" && bg < litMin) continue;
-          ratios.push(ratio(relLum(on, o), bg));
+          ratios.push(ratio(linLumAt(on.data, o), bg));
         }
       } else {
+        if (b.opacity === 0) return { box: b, ink: false, score: null, unseen: true, need, pixels: 0 };
         const c = parseCssColor(b.colour);
-        const tl = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-        const transparent = /rgba\(\s*0,\s*0,\s*0,\s*0\s*\)|transparent|\/\s*0\s*\)/.test(b.colour);
-        if (transparent) return { box: b, ink: false, score: 1, need, pixels: 0 };
+        const alpha = cssAlpha(b.colour) * b.opacity;
+        if (alpha === 0) return { box: b, ink: false, score: 1, need, pixels: 0 };
         for (let n = 0; n < ink.length; n++) {
           const o = pxOf(n % rw, Math.floor(n / rw));
-          if (b.kind === "lit" && relLum(off, o) < litMin) continue;
-          ratios.push(ratio(tl, relLum(on, o)));
+          if (b.kind === "lit" && linLumAt(off.data, o) < litMin) continue;
+          ratios.push(ratio(overLum(c, alpha, on, o), linLumAt(on.data, o)));
         }
       }
       return { box: b, ink: hasCores, score: ratios.length > 0 ? percentile(ratios, 0.1) : null, need, pixels: ratios.length };
     });
+    const scored = boxes.filter((s) => !s.unseen);
+    const unseen = boxes.flatMap((s) => (s.unseen ? [s.box.selector] : []));
+    hidden.push(...new Set(unseen.filter((s) => !scored.some((x) => x.box.selector === s) && !hidden.includes(s))));
     // The paint's range: the ink-off frame, so text cannot stand in for light structure, over the mud region.
     const mud = mudOf(off, await paintMask(h, view, off.w, off.h, dpr), threshold("text.rangePaintMin", bar));
-    return { scored, mud, errors: [...h.errors] };
+    return { scored, missing, hidden, mud, errors: [...h.errors] };
   } finally {
     await h.close();
   }
@@ -391,13 +439,15 @@ export const check: Check = async (target, opts) => {
         ? `range ${round(mud.range)} over the paint (${round(mud.paint, 3)} of the frame${mud.small ? `, under ${paintMin}: not judged` : ""}; whole frame ${round(mud.frameRange)})`
         : `range ${round(mud.range)}`,
     ];
+    if (s.missing.length > 0) problems.push(`${scheme}: bar.json declares text that is not in the page: ${s.missing.join(", ")}`);
+    if (s.hidden.length > 0) parts.push(`${s.hidden.join(", ")} not shown here, so not scored`);
     s.scored.forEach((x, i) => {
       const key = `${scheme}.${x.box.kind}${i}`;
       measured[`${key}.pixels`] = x.pixels;
       const what = `${x.box.kind} ${x.box.label} (${x.ink ? "ink" : "html"})`;
       if (x.score === null) {
         // Not scorable is not a pass: the check cannot say this text reads.
-        const why = x.box.kind === "lit" ? `the light reaches none of ${x.box.selector}` : `no pixels of ${x.box.selector} are on the canvas`;
+        const why = !x.off && x.box.kind === "lit" ? `the light reaches none of ${x.box.selector}` : `no pixels of ${x.box.selector} are on the canvas`;
         parts.push(`${what} not scored: ${why}`);
         unscored.push(`${scheme}: ${what}: ${why}`);
         return;
@@ -406,7 +456,9 @@ export const check: Check = async (target, opts) => {
       parts.push(`${what} ${x.score.toFixed(2)}`);
       if (x.score < x.need) problems.push(`${scheme}: ${what} reaches ${x.score.toFixed(2)}:1 at its worst tenth, needs ${x.need}`);
     });
-    if (s.scored.length === 0) parts.push("text on the page but none marked for scoring, floor only");
+    // The author marked text to score and none of it shows: the check cannot say the text reads.
+    if (s.scored.length === 0 && s.hidden.length > 0) unscored.push(`${scheme}: none of the text bar.json declares is shown (${s.hidden.join(", ")})`);
+    else if (s.scored.length === 0) parts.push("text on the page but none marked for scoring, floor only");
     facts.push(`${scheme}: ${parts.join(", ")}`);
   }
   const line = facts.join("; ");

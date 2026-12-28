@@ -18,13 +18,14 @@
 //   (h) a camera looking straight down, straight up and along the plane draws no NaN in the linear read, and a frame with
 //       the plane in view is not all black (Review Focus 5).
 // The planted faults (test/faults/camera-*/index.html, copies of test/pages/camera/index.html with the fault line):
-// camera-no-plane must fail (b), camera-view-fixed must fail (c). CAMERA_FAULT=<name> runs every camera-page row on that copy.
+// camera-no-plane must fail (b), camera-view-fixed must fail (c): each has its own row here.
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/camera/camera.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle } from "../../../src/checks/harness.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import { POINTER_LIGHT_NEEDS_ORTHO, POINTER_TILT_NEEDS_ORTHO, TEXT_NEEDS_ORTHO, cameraRay, hitPlane, sheetToPixel } from "../../../src/engine/camera.ts";
+import { lumAt } from "../../../src/engine/colour.ts";
 import type { Vec3 } from "../../../src/engine/palette.ts";
 import type { Camera } from "../../../src/engine/types.ts";
 import { CARD, KEY, PERSPECTIVE, SHEEN } from "./scene.js";
@@ -34,7 +35,7 @@ const W = 960;
 const H = 600;
 const VIEW = { w: W, h: H };
 const FROZEN: OpenOpts = { dpr: 1, width: W, height: H, t: 2, seed: 1 };
-const PAGE = process.env.CAMERA_FAULT ? `test/faults/${process.env.CAMERA_FAULT}/index.html` : "test/pages/camera/index.html";
+const PAGE = "test/pages/camera/index.html";
 type Perspective = Extract<Camera, { kind: "perspective" }>;
 // The page's own values, read from the scene module the page builds (scene.js; notes.md has their reasons).
 const DEFAULT: Perspective = PERSPECTIVE;
@@ -108,6 +109,83 @@ const coveredWidths = async (h: PageHandle, rows: { row: number }[], w: number) 
   return out;
 };
 
+/** Row (b) on `page`: the card's width near its far and near edge, each against sheetToPixel's. */
+async function cardWidthsFollowTheCamera(page: string): Promise<void> {
+  const rows = widthRows(DEFAULT, VIEW);
+  const got = await withPage(page, FROZEN, (h) => coveredWidths(h, rows, W));
+  rows.forEach((r, i) => console.log(`camera (b): sheet y ${r.sy} at row ${r.row}: covered ${got[i]} px, sheetToPixel ${r.want.toFixed(2)} px, tolerance ${r.tol.toFixed(2)}`));
+  const [near, far] = got as [number, number];
+  expect(far).toBeLessThan(near);
+  rows.forEach((r, i) => expect(Math.abs(got[i]! - r.want)).toBeLessThanOrEqual(r.tol));
+}
+
+/** Row (c) on `page`: for two eyes either side of the card's axis, the strip's brightness peak against the predicted one. */
+async function highlightFollowsTheEye(page: string): Promise<void> {
+  const eyes: Vec3[] = [
+    [-0.3, -1, 0.6],
+    [0.3, -1, 0.6],
+  ];
+  const cams = eyes.map((eye): Perspective => ({ ...DEFAULT, eye }));
+  const l = norm(KEY_DIR);
+  // sheen's lobe (shade.ts specLobe, its Ward branch: anisotropy above 0) on the flat strip: n = +z, the grain +x
+  // (no direction image), widths roughness x (1 + anisotropy) along it and roughness x (1 - 0.9 anisotropy) across.
+  const ax = Math.max(SHEEN.roughness * (1 + SHEEN.anisotropy), 0.02);
+  const ay = Math.max(SHEEN.roughness * (1 - 0.9 * SHEEN.anisotropy), 0.02);
+  const lobe = (view: Vec3) => {
+    const hv = norm([l[0] + view[0], l[1] + view[1], l[2] + view[2]]);
+    const hn = Math.max(hv[2], 1e-3);
+    return Math.exp(-((hv[0] / ax) ** 2 + (hv[1] / ay) ** 2) / (hn * hn));
+  };
+  // Bins along the strip in sheet x (builder: 48 bins of 0.02 short-side units, wider than a strip pixel's footprint,
+  // so every bin holds pixels). Pixels within two sheet texels of the strip's edge are left out (its slot is read
+  // bilinearly there).
+  const BINS = 48;
+  const margin = 2 / H;
+  const binOf = (x: number) => Math.min(BINS - 1, Math.floor(((x + CARD.strip[0]) / (2 * CARD.strip[0])) * BINS));
+  const centre = (b: number) => -CARD.strip[0] + ((b + 0.5) * 2 * CARD.strip[0]) / BINS;
+  const argmax = (a: number[]) => a.reduce((best, v, i) => (v > a[best]! ? i : best), 0);
+  const peaks = await withPage(page, FROZEN, async (h) => {
+    const out: { want: number; got: number }[] = [];
+    for (const c of cams) {
+      await setCamera(h, c);
+      // The strip's box on screen, from its corners.
+      const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => sheetToPixel(c, [sx * CARD.strip[0], sy * CARD.strip[1], 0], VIEW)!));
+      const x0 = Math.floor(Math.min(...corners.map((p) => p[0])));
+      const x1 = Math.ceil(Math.max(...corners.map((p) => p[0])));
+      const y0 = Math.floor(Math.min(...corners.map((p) => p[1])));
+      const y1 = Math.ceil(Math.max(...corners.map((p) => p[1])));
+      const lin = await h.linear(x0, y0, x1 - x0, y1 - y0);
+      const sum = new Array<number>(BINS).fill(0);
+      const want = new Array<number>(BINS).fill(0);
+      const count = new Array<number>(BINS).fill(0);
+      for (let y = 0; y < lin.h; y++)
+        for (let x = 0; x < lin.w; x++) {
+          const { ray, hit } = hitAt(c, x0 + x + 0.5, y0 + y + 0.5);
+          if (!hit || Math.abs(hit.q[0]) > CARD.strip[0] - margin || Math.abs(hit.q[1]) > CARD.strip[1] - margin) continue;
+          const p = (y * lin.w + x) * 4;
+          const b = binOf(hit.q[0]);
+          sum[b]! += lumAt(lin.data, p);
+          want[b]! += lobe([-ray.dir[0], -ray.dir[1], -ray.dir[2]]);
+          count[b]!++;
+        }
+      expect(Math.min(...count)).toBeGreaterThan(0);
+      const light = sum.map((v, i) => v / count[i]!);
+      // A highlight stands on the strip, or the brightest bin is a coin toss: at least twice the strip's median (builder;
+      // the honest page reads 13 times, and the fault below, which loses the highlight, 1.00 to 1.01).
+      expect(Math.max(...light) / [...light].sort((p, q) => p - q)[BINS / 2]!).toBeGreaterThan(2);
+      out.push({ want: centre(argmax(want.map((v, i) => v / count[i]!))), got: centre(argmax(light)) });
+    }
+    return out;
+  });
+  const [a, b] = peaks as [{ want: number; got: number }, { want: number; got: number }];
+  console.log(`camera (c): eye x -0.3: peak at sheet x ${a.got.toFixed(3)}, predicted ${a.want.toFixed(3)}; eye x 0.3: peak ${b.got.toFixed(3)}, predicted ${b.want.toFixed(3)}`);
+  // The setup: the two predicted peaks sit either side of the strip's middle.
+  expect(a.want).toBeLessThan(0);
+  expect(b.want).toBeGreaterThan(0);
+  expect(Math.abs(a.got - a.want)).toBeLessThan(Math.abs(a.got - b.want));
+  expect(Math.abs(b.got - b.want)).toBeLessThan(Math.abs(b.got - a.want));
+}
+
 describe("the camera", () => {
   it("(a) an explicit ortho camera draws paper.html's paint call pixel for pixel as no camera does", async () => {
     const shot = (q: string) => withPage(`test/pages/paper.html${q}`, FROZEN, (h) => h.shot());
@@ -119,76 +197,11 @@ describe("the camera", () => {
     expect(diff).toBe(0);
   });
 
-  it("(b) the card's far edge draws shorter than its near edge, each width as sheetToPixel puts it", async () => {
-    const rows = widthRows(DEFAULT, VIEW);
-    const got = await withPage(PAGE, FROZEN, (h) => coveredWidths(h, rows, W));
-    rows.forEach((r, i) => console.log(`camera (b): sheet y ${r.sy} at row ${r.row}: covered ${got[i]} px, sheetToPixel ${r.want.toFixed(2)} px, tolerance ${r.tol.toFixed(2)}`));
-    const [near, far] = got as [number, number];
-    expect(far).toBeLessThan(near);
-    rows.forEach((r, i) => expect(Math.abs(got[i]! - r.want)).toBeLessThanOrEqual(r.tol));
-  });
+  it("(b) the card's far edge draws shorter than its near edge, each width as sheetToPixel puts it", () => cardWidthsFollowTheCamera(PAGE));
+  it("(b) fails on a camera that draws no plane (camera-no-plane)", () => expect(cardWidthsFollowTheCamera("test/faults/camera-no-plane/index.html")).rejects.toThrow(/^expected /));
 
-  it("(c) the sheen strip's highlight follows the half vector from cameraRay as the eye moves", async () => {
-    const eyes: Vec3[] = [
-      [-0.3, -1, 0.6],
-      [0.3, -1, 0.6],
-    ];
-    const cams = eyes.map((eye): Perspective => ({ ...DEFAULT, eye }));
-    const l = norm(KEY_DIR);
-    // sheen's lobe (shade.ts specLobe, its Ward branch: anisotropy above 0) on the flat strip: n = +z, the grain +x
-    // (no direction image), widths roughness x (1 + anisotropy) along it and roughness x (1 - 0.9 anisotropy) across.
-    const ax = Math.max(SHEEN.roughness * (1 + SHEEN.anisotropy), 0.02);
-    const ay = Math.max(SHEEN.roughness * (1 - 0.9 * SHEEN.anisotropy), 0.02);
-    const lobe = (view: Vec3) => {
-      const hv = norm([l[0] + view[0], l[1] + view[1], l[2] + view[2]]);
-      const hn = Math.max(hv[2], 1e-3);
-      return Math.exp(-((hv[0] / ax) ** 2 + (hv[1] / ay) ** 2) / (hn * hn));
-    };
-    // Bins along the strip in sheet x (builder: 48 bins of 0.02 short-side units, wider than a strip pixel's footprint,
-    // so every bin holds pixels). Pixels within two sheet texels of the strip's edge are left out (its slot is read
-    // bilinearly there).
-    const BINS = 48;
-    const margin = 2 / H;
-    const binOf = (x: number) => Math.min(BINS - 1, Math.floor(((x + CARD.strip[0]) / (2 * CARD.strip[0])) * BINS));
-    const centre = (b: number) => -CARD.strip[0] + ((b + 0.5) * 2 * CARD.strip[0]) / BINS;
-    const argmax = (a: number[]) => a.reduce((best, v, i) => (v > a[best]! ? i : best), 0);
-    const peaks = await withPage(PAGE, FROZEN, async (h) => {
-      const out: { want: number; got: number }[] = [];
-      for (const c of cams) {
-        await setCamera(h, c);
-        // The strip's box on screen, from its corners.
-        const corners = [-1, 1].flatMap((sx) => [-1, 1].map((sy) => sheetToPixel(c, [sx * CARD.strip[0], sy * CARD.strip[1], 0], VIEW)!));
-        const x0 = Math.floor(Math.min(...corners.map((p) => p[0])));
-        const x1 = Math.ceil(Math.max(...corners.map((p) => p[0])));
-        const y0 = Math.floor(Math.min(...corners.map((p) => p[1])));
-        const y1 = Math.ceil(Math.max(...corners.map((p) => p[1])));
-        const lin = await h.linear(x0, y0, x1 - x0, y1 - y0);
-        const sum = new Array<number>(BINS).fill(0);
-        const want = new Array<number>(BINS).fill(0);
-        const count = new Array<number>(BINS).fill(0);
-        for (let y = 0; y < lin.h; y++)
-          for (let x = 0; x < lin.w; x++) {
-            const { ray, hit } = hitAt(c, x0 + x + 0.5, y0 + y + 0.5);
-            if (!hit || Math.abs(hit.q[0]) > CARD.strip[0] - margin || Math.abs(hit.q[1]) > CARD.strip[1] - margin) continue;
-            const p = (y * lin.w + x) * 4;
-            const b = binOf(hit.q[0]);
-            sum[b]! += 0.2126 * lin.data[p]! + 0.7152 * lin.data[p + 1]! + 0.0722 * lin.data[p + 2]!;
-            want[b]! += lobe([-ray.dir[0], -ray.dir[1], -ray.dir[2]]);
-            count[b]!++;
-          }
-        expect(Math.min(...count)).toBeGreaterThan(0);
-        out.push({ want: centre(argmax(want.map((v, i) => v / count[i]!))), got: centre(argmax(sum.map((v, i) => v / count[i]!))) });
-      }
-      return out;
-    });
-    const [a, b] = peaks as [{ want: number; got: number }, { want: number; got: number }];
-    console.log(`camera (c): eye x -0.3: peak at sheet x ${a.got.toFixed(3)}, predicted ${a.want.toFixed(3)}; eye x 0.3: peak ${b.got.toFixed(3)}, predicted ${b.want.toFixed(3)}`);
-    // The setup: the two predicted peaks sit either side of the strip's middle.
-    expect(a.want).toBeLessThan(0);
-    expect(b.want).toBeGreaterThan(0);
-    expect(Math.abs(a.got - a.want)).toBeLessThan(Math.abs(a.got - b.want));
-    expect(Math.abs(b.got - b.want)).toBeLessThan(Math.abs(b.got - a.want));
-  });
+  it("(c) the sheen strip's highlight follows the half vector from cameraRay as the eye moves", () => highlightFollowsTheEye(PAGE));
+  it("(c) fails on a view that stays with the default camera (camera-view-fixed)", () => expect(highlightFollowsTheEye("test/faults/camera-view-fixed/index.html")).rejects.toThrow(/^expected /));
 
   it("(d) a ray above the horizon has coverage 0 and sky 1: alpha 0 above the horizon, 1 on the plane below it", async () => {
     // Rows a quarter of the way from the horizon to the frame's top and to its bottom, at three columns.

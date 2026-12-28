@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type PageHandle } from "../../src/checks/harness.ts";
 import { VS_FULLSCREEN } from "../../src/engine/gl.ts";
 import { fields, lights, materials } from "../../src/engine/index.ts";
-import { FAULT_DEFINES } from "../../src/engine/paint.ts";
+import { FAULT_DEFINES } from "../../src/engine/faults.ts";
 import { fieldChunks, programSource, type ShadeSourceOptions } from "../../src/engine/shade.ts";
 import type { Light, Material } from "../../src/engine/types.ts";
 import { declarations } from "../unit/glsl-preprocess.ts";

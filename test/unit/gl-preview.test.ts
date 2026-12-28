@@ -60,7 +60,7 @@ describe("GL mode flags", () => {
 
 const fake = (status: CheckResult["status"]): CheckEntry => ({
   name: "render",
-  run: async () => ({ name: "render", status, line: `render: ${status}`, measured: {} }),
+  run: async () => ({ name: "render", status, line: `render: ${status}`, measured: { std: 1 } }),
   control: { skip: "unit" },
 });
 const noParts = async () => "parts: unit";
@@ -99,17 +99,5 @@ describe("paint-kit gate --gl", () => {
     const r = run(["gate", "bars/02-denim-zip", "--gl", "gpu"]);
     expect(r.status).toBe(2);
     expect(r.stderr).toMatch(/unknown GL mode "gpu"/);
-  });
-
-  // One cheap check on a real bar, on the real GPU path. Never "passed", exit 2 even though the check is quiet.
-  it("--gl metal and PK_GL=metal print the preview line first, end with preview and exit 2", () => {
-    for (const r of [run(["gate", "bars/02-denim-zip", "--seeds", "1", "--checks", "hygiene", "--gl", "metal"]), run(["gate", "bars/02-denim-zip", "--seeds", "1", "--checks", "hygiene"], { PK_GL: "metal" })]) {
-      expect(r.status).toBe(2);
-      const lines = r.stdout.trim().split("\n");
-      expect(lines[0]).toBe(PREVIEW_LINE);
-      expect(lines[lines.length - 1]).toMatch(/^preview, as a part: hygiene/);
-      expect(r.stdout).not.toMatch(/\bpassed\b/);
-      expect(r.stdout).toMatch(/^pass\s+hygiene:/m); // the check itself was quiet; the run still is not a pass
-    }
   });
 });

@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>paint-kit core</title>
 <!-- The engine core's test page: one sheet with a gentle warp, matte, a key light from the upper left and
-     ambient (in dark mode also a lamp; see the script). The tokens below are this page's palette, for light and dark. -->
+     ambient (in dark mode also a lamp; see the script). The tokens below are this page's palette, for light and dark.
+     ?later=<css> adds a line of text with that style, for the text check (test/pages/checks-basic.test.ts). -->
 <style>
   :root {
     --ground: oklch(0.93 0.03 250);
@@ -54,6 +55,13 @@
   });
   dark.addEventListener("change", () => painter.set({ lights: lightsFor(dark.matches) }));
   window.painter = painter; // core.test.ts reads its maxTextureSize
+
+  const later = new URLSearchParams(location.search).get("later");
+  if (later) {
+    const line = Object.assign(document.createElement("p"), { className: "later", textContent: "Text for a later beat." });
+    line.style.cssText = later;
+    document.body.append(line);
+  }
 </script>
 </body>
 </html>

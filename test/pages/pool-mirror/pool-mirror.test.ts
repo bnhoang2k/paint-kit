@@ -14,11 +14,12 @@
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/pool-mirror/pool-mirror.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { allViews, resolveTarget, viewTarget } from "../../../src/checks/gate.ts";
+import { allViews, resolveTarget, viewTarget } from "../../../src/checks/target.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import { lawLine, lawStatus, partsAt } from "../../verdict.ts";
+import { seedsToRun } from "../seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 let server: { url: string; close(): Promise<void> };
@@ -54,7 +55,7 @@ const moveOf = (line: string) => Number(/dither noise [0-9.]+\): (-?[0-9.]+) of 
 const PART_STALE_BOUNDS = [0.3, 0.367] as const;
 
 describe("the mirror law on the pool-mirror page", () => {
-  it.each([1, 2, 3].flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))(
+  it.each(seedsToRun().flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))(
     "pool-mirror passes the mirror law: seed $seed $scheme",
     async ({ seed, scheme }) => {
       const part = await mirrorOn("test/pages/pool-mirror", seed, scheme);
@@ -64,17 +65,15 @@ describe("the mirror law on the pool-mirror page", () => {
       // (c), the share of the expected reflection's colour change: a still pool's reflection takes all of it.
       expect(Math.abs(moveOf(part.line) - 1), part.line).toBeLessThan(0.001);
     },
-    120_000,
   );
 
-  it.each([1, 2, 3].flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))(
+  it.each(seedsToRun().flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))(
     "pool-mirror at ior 1.5 (the ior15 view) passes the mirror law: seed $seed $scheme",
     async ({ seed, scheme }) => {
       const part = await mirrorOn("test/pages/pool-mirror", seed, scheme, "ior15");
       expect(part.status, part.line).toBe("pass");
       expect(part.line).toMatch(/f0 0\.0400 from ior 1\.500\)/);
     },
-    120_000,
   );
 
   const FAULTS = [
@@ -97,7 +96,6 @@ describe("the mirror law on the pool-mirror page", () => {
         expect(moveOf(part.line), part.line).toBeLessThanOrEqual(PART_STALE_BOUNDS[1]);
       }
     },
-    120_000,
   );
 
   it("a page with a sky and no tilt option is partial: test/pages/rig, seed 1 light", async () => {
@@ -105,5 +103,5 @@ describe("the mirror law on the pool-mirror page", () => {
     expect(part.status, part.line).toBe("partial");
     expect(lawStatus(part, "mirror"), part.line).toBe("partial");
     expect(lawLine(part, "mirror")).toMatch(/the page has no tilt option/);
-  }, 120_000);
+  });
 });

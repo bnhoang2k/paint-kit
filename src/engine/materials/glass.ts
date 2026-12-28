@@ -13,9 +13,16 @@
 // (up to 30%) and the glass passes (up to `etch`, default 15%), at the rest position (it moves with the surface).
 // The pass unevenness is the only part a page lit from behind alone shows (the normal needs a front light, the body
 // an ambient), and the finish's shoulder flattens it on tiles blown past white, so it reads on the dimmer tiles.
+// Under a perspective camera etch finer than a pixel is left out and widens the front sheen, with its light kept.
 // Law: transmit.
 import type { Material } from "../types.ts";
+import { roundSpreadGlsl } from "../glsl/footprint.ts";
+import { INK_DARK } from "../glsl/metal.ts";
+import { SNOISE_VAR } from "../glsl/noise.ts";
 import { TONE_GLSL, resolveTone, tonePosition, type ToneOptions } from "./tone.ts";
+
+/** The etch's slope at detail 1, on each axis (builder). */
+export const GLASS_ETCH = 0.15;
 
 export type GlassOptions = ToneOptions & {
   /** Short-side units over which the frost spreads light from behind (0 clear glass; about half a tile reads as a diffuser). */
@@ -78,14 +85,28 @@ MatOut mat_$(Surf s) {
   float rim = clamp(2.0 * (1.0 - on / 8.0), 0.0, 1.0);
   // The etch: fine frost relief about 3 sheet px across, by detail, at the rest position.
   vec2 g = s.rest * side * 0.35 + uSeed * 0.41;
-  vec2 etch = vec2(snoise(g), snoise(g + vec2(17.0, 5.0))); // not-colour: a noise offset
-  m.n = normalize(s.n + vec3(etch * 0.15 * uDetail, 0.0)); // not-colour: a normal tilt
-  bool inkDark = dot(uInk, vec3(0.2126, 0.7152, 0.0722)) < dot(u_$_tone, vec3(0.2126, 0.7152, 0.0722)); // not-colour: Rec. 709 luminance weights
+  float drawn = 1.0;
+#ifdef PK_CAMERA
+  // Under a perspective camera the etch is drawn as far as the pixel's footprint shows it (glsl/footprint.ts); what it
+  // does not show it keeps as width, below.
+  drawn = pkDrawnRound(1.0 / (0.35 * side), pkFootprint());
+#endif
+  vec2 etch = drawn * vec2(snoise(g), snoise(g + vec2(17.0, 5.0))); // not-colour: a noise offset
+  m.n = normalize(s.n + vec3(etch * ${GLASS_ETCH.toFixed(2)} * uDetail, 0.0)); // not-colour: a normal tilt
+${INK_DARK}
   m.albedo = 0.25 * (inkDark ? u_$_tone : uInk) * (1.0 + 0.3 * uDetail * etch.x);
   m.wrap = 0.3;
   m.spec = u_$_gloss;
   m.rough = 0.35;
+#ifdef PK_CAMERA
+  // The etch's slopes that are not drawn, both axes, widen the highlight with its light kept.
+  if (drawn < 1.0) {
+    float lost = 2.0 * ${SNOISE_VAR.toFixed(3)} * ${GLASS_ETCH.toFixed(2)} * ${GLASS_ETCH.toFixed(2)} * uDetail * uDetail * (1.0 - drawn * drawn);
+${roundSpreadGlsl("lost")}
+  }
+#endif
   m.transmit = vec3(u_$_transmit * (1.0 + u_$_rim * rim) * (1.0 + u_$_etch * uDetail * etch.x)); // not-colour: a share of light
+  m.transmit *= 1.0 - clamp(s.ink, 0.0, 1.0); // printed ink is opaque, so the light behind stops at it, as on paper
   m.frost = u_$_frost;
   return printInk(m, s, 0.0, s.dir);
 }

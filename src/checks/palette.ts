@@ -20,14 +20,14 @@
 //      oklch(0.95 0.03 30) under the poles' midpoint 0.625, else the dark pole oklch(0.3 0.12 30)) and ink to the
 //      other pole, so the two never meet; each accent goes to the farther pole lightness, its own chroma, its hue
 //      turned 180 degrees. No probes, no per-token rule: S1 and S2 close the read-once holes the per-token rule chased.
-// S1 and S2 scan the target's inline <script> bodies (and bar-local .js and .glsl files when a bar exists), with
+// S1 and S2 scan the target's inline <script> bodies and the scripts and shaders among its own files (`pageFiles`), with
 // comments removed. Token names: with a bar, `bar.palette`; without one, `__paint.tokens()` (what fromPage lists);
 // without that, `--ground` and `--ink` and no accents. They are needed only by S3 (S1 bans the read, not a name).
 // The gate opens the page in the light scheme only; CheckOpts.dark opens the dark scheme for a one-off run.
 // With a bar, the bar's token names must be the ones the painter reads (`__paint.tokens()`, when it lists them):
 // otherwise the swap would move tokens the painter never reads, so the check is partial and names both.
 //
-// Static rule: scan the page's inline <style>, <script> and style="" attributes (and bar-local .js, .glsl and .css files when a bar exists).
+// Static rule: scan the page's inline <style>, <script> and style="" attributes (and the page's own files, `pageFiles`).
 // Bar-local files are walked from the page's folder, skipping `node_modules` and the engine copy `paint-kit init` writes
 // (`dist/src/engine`), so a page in its init folder is not judged by the kit's own code (`barFiles`).
 // A custom property DECLARATION in CSS (`--x: oklch(...)`) is the page's palette and is allowed: it is removed
@@ -40,7 +40,7 @@ import { hasHook, hideText, open, round } from "./frames.ts";
 import * as enginePalette from "../engine/palette.ts";
 import { linearToOklch, parseCssColor, type PaletteTokens, type Vec3 } from "../engine/palette.ts";
 import { movedShare } from "./image.ts";
-import { ENGINE_ENTRY, REPO_ROOT } from "./root.ts";
+import { ENGINE_ENTRY, REPO_ROOT, servedRootOf } from "./root.ts";
 import { threshold } from "./threshold.ts";
 import type { Check, CheckResult } from "./types.ts";
 
@@ -112,11 +112,14 @@ export function scanHtml(html: string, where: string): string[] {
   return inlineBlocks(html).flatMap((b) => scanText(b.text, where, b.line, b.kind));
 }
 
+/** The files a page keeps its own code in. */
+const PAGE_CODE = /\.(m?js|glsl|css)$/;
+
 /** The engine copy `paint-kit init` writes under its folder: the kit's own code, not the page's. */
 const ENGINE_COPY = path.dirname(ENGINE_ENTRY);
 
 /**
- * The page folder's own .js, .glsl and .css files, walked from `dir`. It skips `node_modules` and the engine copy
+ * The page folder's own script, shader and stylesheet files (`PAGE_CODE`), walked from `dir`. It skips `node_modules` and the engine copy
  * that `paint-kit init` writes (`dist/src/engine` under any folder it walks), so a page that sits in its init
  * folder is scanned for its own code only. The rest of a `dist/` folder is the page's and is scanned.
  */
@@ -127,9 +130,49 @@ export function barFiles(dir: string): string[] {
     const f = path.join(dir, name);
     if (statSync(f).isDirectory()) {
       if (!f.endsWith(path.sep + ENGINE_COPY)) out.push(...barFiles(f));
-    } else if (/\.(js|glsl|css)$/.test(name)) out.push(f);
+    } else if (PAGE_CODE.test(name)) out.push(f);
   }
   return out;
+}
+
+/** A file loaded as an ES module: a module script's `src`, or an `import` by path (static or dynamic). */
+const MODULES = [/<script\b(?=[^>]*\stype\s*=\s*["']?module\b)[^>]*\ssrc\s*=\s*["']([^"']+)["']/gi, /(?<!@)\b(?:from|import)\s*\(?\s*["'](\.{0,2}\/[^"']+)["']/g];
+/** A file loaded any other way: a script's `src`, a stylesheet's `href`, a CSS `@import`. */
+const LOADS = [/<script\b[^>]*\ssrc\s*=\s*["']([^"']+)["']/gi, /<link\b[^>]*\shref\s*=\s*["']([^"']+)["']/gi, /@import\s+(?:url\(\s*)?["']?([^"')\s;]+)/gi];
+
+/**
+ * The page's own code: the scripts, shaders and stylesheets its html loads from its own folder, and with a bar every such
+ * file in that folder (`barFiles`), loaded by a link this cannot read or not. Outside the folder, only the modules it
+ * imports by path, from file to file: those are parts of its scene moved to a shared file. A classic script or a
+ * stylesheet out there is the site's (a library, a design system), as a module imported by name is, and may hold colours;
+ * so is anything in a `node_modules` folder, wherever it is.
+ * A path resolves as the browser resolves it, so `..` stops at the folder the gate serves. The engine is the kit's code.
+ */
+export function pageFiles(htmlFile: string, hasBar: boolean): string[] {
+  const root = servedRootOf(htmlFile);
+  const own = path.dirname(htmlFile) + path.sep;
+  const engine = [path.join(root, ENGINE_COPY), path.join(REPO_ROOT, "src/engine")];
+  const files = new Set(hasBar ? barFiles(path.dirname(htmlFile)) : []);
+  const queue = [htmlFile, ...files];
+  for (let f = queue.pop(); f !== undefined; f = queue.pop()) {
+    const text = readFileSync(f, "utf8");
+    const at = `http://page/${path.relative(root, f).split(path.sep).map(encodeURIComponent).join("/")}`;
+    const refs = (from: RegExp[], module: boolean) => from.flatMap((re) => [...text.matchAll(re)].map((m) => ({ ref: m[1]!, module })));
+    for (const { ref, module } of [...refs(MODULES, true), ...refs(LOADS, false)]) {
+      const url = URL.parse(ref, at);
+      if (url?.host !== "page" || !PAGE_CODE.test(url.pathname)) continue;
+      let to: string;
+      try {
+        to = path.join(root, decodeURIComponent(url.pathname));
+      } catch {
+        continue; // a stray `%`: the gate's server has no such file either
+      }
+      if (files.has(to) || to.split(path.sep).includes("node_modules") || (!module && !to.startsWith(own)) || !existsSync(to) || engine.some((d) => to.startsWith(d + path.sep))) continue;
+      files.add(to);
+      queue.push(to);
+    }
+  }
+  return [...files];
 }
 
 /** A file's name in a finding: relative to the kit for a file inside it, the full path for a page outside it. */
@@ -138,12 +181,10 @@ const rel = (f: string): string => {
   return r.startsWith("..") || path.isAbsolute(r) ? f : r;
 };
 
-/** Static half over the target's html (a path under the repo root) and, with a bar, its local .js, .glsl and .css files. */
+/** Static half over the target's html (a path under the repo root) and its own files (`pageFiles`). */
 export function staticFindings(htmlFile: string, hasBar: boolean): string[] {
   const found = scanHtml(readFileSync(htmlFile, "utf8"), rel(htmlFile));
-  if (hasBar) {
-    for (const f of barFiles(path.dirname(htmlFile))) found.push(...scanText(readFileSync(f, "utf8"), rel(f), 1, f.endsWith(".css") ? "css" : "js"));
-  }
+  for (const f of pageFiles(htmlFile, hasBar)) found.push(...scanText(readFileSync(f, "utf8"), rel(f), 1, f.endsWith(".css") ? "css" : "js"));
   return found;
 }
 
@@ -239,10 +280,10 @@ export function structureFindings(raw: string, where: string, firstLine = 1): { 
   return { reads, lights };
 }
 
-/** S1 and S2 over the target's html scripts and, with a bar, its local .js and .glsl files. */
+/** S1 and S2 over the target's html scripts and the scripts and shaders among its own files (`pageFiles`). */
 export function structureOf(htmlFile: string, hasBar: boolean): { reads: string[]; lights: string[] } {
   const parts = inlineBlocks(readFileSync(htmlFile, "utf8")).filter((b) => b.kind === "js").map((b) => structureFindings(b.text, rel(htmlFile), b.line));
-  if (hasBar) for (const f of barFiles(path.dirname(htmlFile))) if (!f.endsWith(".css")) parts.push(structureFindings(readFileSync(f, "utf8"), rel(f)));
+  for (const f of pageFiles(htmlFile, hasBar)) if (!f.endsWith(".css")) parts.push(structureFindings(readFileSync(f, "utf8"), rel(f)));
   return { reads: parts.flatMap((p) => p.reads), lights: parts.flatMap((p) => p.lights) };
 }
 
@@ -292,8 +333,12 @@ export const check: Check = async (target, opts) => {
   // S1, S2 and the colour literals: static.
   // The page's own file: a page outside the kit is served from its init folder, not the repo.
   const file = target.file ?? path.join(REPO_ROOT, decodeURIComponent(new URL(target.url).pathname));
-  const hits = existsSync(file) ? staticFindings(file, bar !== null) : [];
-  const shape = existsSync(file) ? structureOf(file, bar !== null) : { reads: [], lights: [] };
+  if (!existsSync(file)) {
+    const unread = `the page's own file is not at ${file}, so its code cannot be scanned`;
+    return problems.length > 0 ? done("fail", `${problems.join("; ")} (${unread})`, measured) : done("partial", unread, measured);
+  }
+  const hits = staticFindings(file, bar !== null);
+  const shape = structureOf(file, bar !== null);
   measured.staticHits = hits.length;
   measured.tokenReads = shape.reads.length;
   measured.customLights = shape.lights.length;

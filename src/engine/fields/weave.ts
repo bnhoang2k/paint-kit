@@ -14,10 +14,9 @@
 //
 // Tiling: `threads` is a whole EVEN number (even so the over-under parity matches across the tile edge), every sett's repeat divides `threads`
 // (so the colour closes on the tile edge), every noise is a tiling noise with whole cell counts, thread ids are wrapped by `threads`, and the
-// field sets `tiles: true`. Every look number is a yarn's (`WEAVE_LOOK`, `WEAVE_YARNS`), each with its row in its swatch's notes.md. Promoted
-// from test/smoke/linen-card, which drew the same threads on a card with a cut edge.
+// field sets `tiles: true`. Every look number is a yarn's (`WEAVE_LOOK`, `WEAVE_YARNS`), each with its row in its swatch's notes.md.
 import type { Field, SheetChannel } from "../types.ts";
-import { glFloat } from "./wood.ts";
+import { glFloat, TILE_SEED, wholeFor } from "./tile.ts";
 import { shape } from "./shape.ts";
 
 /** A sett: a repeating sequence of yarn colours, as runs of [material slot 0..3, whole thread count of at least 1]. */
@@ -37,7 +36,13 @@ export type WeaveOptions = {
   weft?: WeaveSett;
 };
 
-/** The fine yarn's fixed look numbers (each has its row in swatches/cloth/notes.md, "builder" with its reason). Lengths in tiles (1 tile is the swatch's width, 4 cm). */
+/** The thread count `WEAVE_LOOK`'s numbers were set at (swatches/cloth). */
+const FINE_THREADS = 64;
+
+/**
+ * The fine yarn's fixed look numbers at `FINE_THREADS` threads per tile (each has its row in swatches/cloth/notes.md, "builder" with its reason).
+ * Lengths in tiles (1 tile is the swatch's width, 4 cm). At another count the yarn keeps its shape: its height, twist and slubs follow the thread's width.
+ */
 export const WEAVE_LOOK = {
   /** A thread's height at full detail and full lift, in tiles (0.0055 of 4 cm is 0.22 mm). */
   threadHeight: 0.0055,
@@ -197,11 +202,7 @@ type YarnLook = {
   edge: number;
 };
 
-/** Throws unless `x` is a whole number. */
-function whole(name: string, x: number): number {
-  if (!Number.isInteger(x)) throw new RangeError(`weave: ${name} must be a whole number so the field tiles, got ${x}`);
-  return x;
-}
+const whole = wholeFor("weave");
 
 /** A pitch-unit yarn as tile-unit numbers at `n` threads per tile, each lattice count rounded to a whole number. */
 export function yarnLook(y: WeaveYarn, n: number): YarnLook {
@@ -296,7 +297,7 @@ function settGlsl(name: string, sett: WeaveSett): string {
     return k === sett.length - 1 ? `  return ${F(slot)};` : `  if (k < ${F(edge)}) return ${F(slot)};`;
   });
   return `float ${name}(float id) {
-  float k = mod(id, ${F(sum)}); // not-colour: the thread's place in the sett's repeat
+  float k = pkWrap(id, ${F(sum)}); // not-colour: the thread's place in the sett's repeat
 ${lines.join("\n")}
 }`;
 }
@@ -310,13 +311,20 @@ export function weaveGlsl(opts: WeaveOptions): string {
 
 /** The fine yarn's code, written exactly as swatches/cloth was built (WEAVE_LOOK); a sett adds only the slot. */
 function fineGlsl(opts: WeaveOptions, settFns: string): string {
-  const L = WEAVE_LOOK;
+  const finer = opts.threads / FINE_THREADS;
+  const L = {
+    ...WEAVE_LOOK,
+    threadHeight: WEAVE_LOOK.threadHeight / finer,
+    striationHeight: WEAVE_LOOK.striationHeight / finer,
+    striationTilt: Math.round(WEAVE_LOOK.striationTilt * finer),
+    slubCells: Math.max(1, Math.round(WEAVE_LOOK.slubCells * finer)),
+  };
   const F = glFloat;
   const slotOut =
     opts.warp !== undefined
       ? `
   // Yarn-dyed: the yarn on top gives the slot (the material, so the colour), wrapped by the sett's repeat.
-  float slot = warp.x >= weft.x ? weaveWarpSlot(floor(mod(floor(uv.x * n) + 0.5, n))) : weaveWeftSlot(floor(mod(floor(uv.y * n) + 0.5, n)));
+  float slot = warp.x >= weft.x ? weaveWarpSlot(pkWrap(floor(uv.x * n), n)) : weaveWeftSlot(pkWrap(floor(uv.y * n), n));
   return vec4(h, 1.0, clamp(${F(L.toneInk)} * tone, 0.0, 1.0), slot);`
       : `
   return vec4(h, 1.0, clamp(${F(L.toneInk)} * tone, 0.0, 1.0), 0.0);`;
@@ -326,7 +334,7 @@ uniform vec4 uWeave; // not-colour: threads per tile, unused, unused, unused${se
 vec2 weaveThread(float a, float b, float n, float salt, vec2 seed, float parity) {
   float ia = floor(a * n);
   float f = fract(a * n) - 0.5;
-  float id = floor(mod(ia + 0.5, n)); // not-colour: wrapped thread id
+  float id = pkWrap(ia, n); // not-colour: wrapped thread id
   float sgn = mod(id, 2.0) * 2.0 - 1.0; // not-colour: thread parity, -1 or 1
   float r = hash21(vec2(id, salt) + seed * 157.0); // not-colour: seeded thread number
   float thick = 1.0 + ${F(L.threadSpread)} * (r * 2.0 - 1.0);
@@ -338,10 +346,10 @@ vec2 weaveThread(float a, float b, float n, float salt, vec2 seed, float parity)
   float fw = max(fwidth(a), fwidth(b)) * ${F(L.striations)} * n; // striation cycles per pixel
   float stri = sin(6.2831853 * (${F(L.striations)} * f + ${F(L.striationTilt)} * b + r)) * (1.0 - smoothstep(${F(L.fadeFrom)}, ${F(L.fadeTo)}, fw));
   float h = body + uDetail * ${F(L.striationHeight / L.threadHeight)} * prof * lift * stri;
-  return vec2(h, mix(r, slub, 0.4));
+  return vec2(h, mix(r, slub, ${F(1 - L.toneThread)}));
 }
 vec4 field(vec2 uv, vec2 q) {
-  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0)); // not-colour: noise seed offsets
+${TILE_SEED}
   float n = uWeave.x;
   vec2 warp = weaveThread(uv.x, uv.y, n, 0.0, seed, 1.0);
   vec2 weft = weaveThread(uv.y, uv.x, n, 5.0, seed, -1.0);
@@ -373,7 +381,7 @@ function yarnGlsl(opts: WeaveOptions, L: YarnLook, settFns: string): string {
     opts.warp !== undefined
       ? `
   // Yarn-dyed: the yarn on top at the jittered point gives the slot (the material, so the colour), wrapped by the sett's repeat.
-  float slot = onWarp ? weaveWarpSlot(floor(mod(floor(cu.x * n) + 0.5, n))) : weaveWeftSlot(floor(mod(floor(cu.y * n) + 0.5, n)));`
+  float slot = onWarp ? weaveWarpSlot(pkWrap(floor(cu.x * n), n)) : weaveWeftSlot(pkWrap(floor(cu.y * n), n));`
       : `
   float slot = 0.0;`;
   return `
@@ -382,7 +390,7 @@ uniform vec4 uWeave; // not-colour: threads per tile, unused, unused, unused${se
 vec2 weaveYarn(float a, float b, float n, float salt, vec2 seed, float parity) {
   float ia = floor(a * n);
   float f = fract(a * n) - 0.5;
-  float id = floor(mod(ia + 0.5, n)); // not-colour: wrapped thread id
+  float id = pkWrap(ia, n); // not-colour: wrapped thread id
   float sgn = mod(id, 2.0) * 2.0 - 1.0; // not-colour: thread parity, -1 or 1
   float r = hash21(vec2(id, salt) + seed * 157.0); // not-colour: seeded thread number
   float thick = 1.0 + ${F(L.threadSpread)} * (r * 2.0 - 1.0);
@@ -408,7 +416,7 @@ vec2 weaveYarn(float a, float b, float n, float salt, vec2 seed, float parity) {
   return vec2(h, ink);
 }
 vec4 field(vec2 uv, vec2 q) {
-  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0)); // not-colour: noise seed offsets
+${TILE_SEED}
   float n = uWeave.x;
   vec2 warp = weaveYarn(uv.x, uv.y, n, 0.0, seed, 1.0);
   vec2 weft = weaveYarn(uv.y, uv.x, n, 5.0, seed, -1.0);

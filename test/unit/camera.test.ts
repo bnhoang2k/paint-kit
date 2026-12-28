@@ -260,6 +260,14 @@ describe("the host camera (sheetCamera)", () => {
     for (const n of ndcs) expect(rayThrough(s, n)).toEqual(cameraRay(c, n, aspect));
   });
 
+  it.each([[1, 0, 0], [0, 0, 3], [0.001, 0, 0]])("an eye %d, %d, %d off the matrix's own centre is not read: the rays and their start are one camera's", (...off) => {
+    const c = CAMERAS[0]!;
+    const right = world(c, 1.6, IDENTITY);
+    const s = sheetCamera({ ...right, eye: c.eye.map((v, k) => v + off[k]!) as Vec3 });
+    s.eye.forEach((v, k) => expect(v).toBeCloseTo(c.eye[k]!, 12));
+    expect(s.invViewProj).toEqual(right.invViewProj);
+  });
+
   it("with a moved, turned and scaled model, its rays and hits are the world camera's, taken back by the model", () => {
     // The model (builder values: any invertible affine map that moves, turns and scales would do): turned 35 degrees
     // about z and 25 about x, scaled 1.5 along the sheet's x and 0.8 along its y, moved to (0.4, -0.3, 0.2).

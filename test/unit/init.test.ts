@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { init, nextSteps } from "../../src/cli/init.ts";
-import { UsageError, resolveTarget, servedRootFor } from "../../src/checks/gate.ts";
-import { REPO_ROOT } from "../../src/checks/root.ts";
+import { UsageError, REPO_ROOT } from "../../src/checks/root.ts";
+import { resolveTarget, servedRootFor } from "../../src/checks/target.ts";
 import { barFiles, staticFindings } from "../../src/checks/palette.ts";
 
 // Everything here lives outside the repo, as a project that uses the kit does.

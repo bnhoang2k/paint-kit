@@ -6,13 +6,16 @@
 // with its reason.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, resolveTarget } from "../../src/checks/gate.ts";
+import { CHECKS } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
 import { checkScheme } from "../../src/checks/relight.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold } from "../../src/checks/threshold.ts";
+import { lumAt } from "../../src/engine/colour.ts";
 import { RAG_AMP } from "../../src/engine/fields/burn.ts";
 import { lawLine, lawStatus, partsAt } from "../verdict.ts";
+import { seedsToRun } from "./seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const W = 960;
@@ -61,7 +64,7 @@ const luma8At = (f: Rgba, i: number, j: number) => {
   const x = Math.floor(((i + 0.5) * f.w) / GRID);
   const y = Math.floor(((j + 0.5) * f.h) / GRID);
   const p = (y * f.w + x) * 4;
-  return 0.2126 * f.data[p]! + 0.7152 * f.data[p + 1]! + 0.0722 * f.data[p + 2]!;
+  return lumAt(f.data, p);
 };
 const mean = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
 
@@ -135,7 +138,7 @@ describe("burn page", () => {
     for (const scheme of ["light", "dark"] as const) {
       expect(lawLine(bottom, "tint", { scheme }), scheme).toMatch(/tint (PARTIAL \(nothing beyond 1\.2 x|FAIL \(.*no pixel lies beyond 1\.2 x radius)/);
     }
-  }, 120_000);
+  });
 
   // The burn law (Phase 2 Task 21), read alone (`checkScheme`'s `only`) in each scheme.
   const burnLaw = async (rel: string, seed: number, query = "") => {
@@ -150,17 +153,17 @@ describe("burn page", () => {
     return parts;
   };
 
-  it.each([1, 2, 3])("burn law: burn.html passes at seed %i, light and dark", async (seed) => {
+  it.each(seedsToRun())("burn law: burn.html passes at seed %i, light and dark", async (seed) => {
     for (const part of await burnLaw("test/pages/burn.html", seed)) {
       expect(part.status, `${part.scheme}: ${part.line}`).toBe("pass");
       expect(partsAt(part, "pass", "abc"), part.line).toEqual(["a", "b", "c"]);
       expect(lawStatus(part, "burn")).toBe("pass");
     }
-  }, 120_000);
+  });
 
   it("burn law: a burn from a point passes at seed 1, light and dark", async () => {
     for (const part of await burnLaw("test/pages/burn.html", 1, "?from=point")) expect(part.status, `${part.scheme}: ${part.line}`).toBe("pass");
-  }, 120_000);
+  });
 
   // A card smaller than the frame (Task 21 fix round 1, I1): its edges on the ground are not the front, so the paper
   // ahead of the front that the ember lights is read by its distance from the front alone.
@@ -169,12 +172,12 @@ describe("burn page", () => {
       expect(part.status, `${part.scheme}: ${part.line}`).toBe("pass");
       expect(part.measured["burn.ember.fade"]).toBeLessThan(threshold("relight.emberFade", null));
     }
-  }, 120_000);
+  });
 
   // The torn burn: the torn front, the hot rim and the specks keep the burn law.
   it("burn law: a torn burn with a rim and specks passes at seed 1, light and dark", async () => {
     for (const part of await burnLaw("test/pages/burn.html", 1, "?card=1&torn=1")) expect(part.status, `${part.scheme}: ${part.line}`).toBe("pass");
-  }, 120_000);
+  });
 
   // Where the front stands on the card at t 4.5: 0.15 x 4.5 = 0.675 short-side units up from the page's bottom edge.
   const TORN_T = 4.5;
@@ -203,10 +206,10 @@ describe("burn page", () => {
     // The reference's front spreads 39% of the card's width at its narrowest: 0.21 short-side units on this 0.53 wide card.
     expect(torn).toBeGreaterThanOrEqual(0.21);
     expect(plain, "the planted fault: a front with no tear must not reach the reference's spread").toBeLessThan(0.21);
-  }, 120_000);
+  });
 
   /** Luma of each pixel of a frame, 0..255. */
-  const lumaOf = (f: Rgba) => Float32Array.from({ length: f.w * f.h }, (_, k) => 0.2126 * f.data[k * 4]! + 0.7152 * f.data[k * 4 + 1]! + 0.0722 * f.data[k * 4 + 2]!);
+  const lumaOf = (f: Rgba) => Float32Array.from({ length: f.w * f.h }, (_, k) => lumAt(f.data, k * 4));
   /** Hot pixels (luma at least 170, brighter than any lit paper here) and the share of them within `near` px of a hole pixel. */
   const hotAtHole = (lit: Float32Array, off: Float32Array, w: number, h: number, near: number) => {
     const hole = (k: number) => off[k]! < 24; // ember off: the black char at the hole's edge (burn.html's dark ground is lighter)
@@ -245,7 +248,7 @@ describe("burn page", () => {
     for (let y = 30; y < fh; y++) for (let x = 0; x < fw; x++) ground[y * fw + x] = 10;
     for (let y = 8; y < 11; y++) for (let x = 0; x < fw; x++) band[y * fw + x] = 200;
     expect(hotAtHole(band, ground, fw, fh, 6).share).toBe(0);
-  }, 120_000);
+  });
 
   /** Per frame pixel, 1 where the sheet has no surface (coverage near 0): the bare ground, read from the sheet and not from luma. */
   const bareGround = async (h: PageHandle) => {
@@ -295,7 +298,7 @@ describe("burn page", () => {
     // The planted faults: the reading sees no speck on a page with none, and sees specks outside a box wider than the card.
     expect(none.inside, "the reading counts something that is not a speck").toBe(0);
     expect(wide.outside, "the reading cannot see a speck outside the card").toBeGreaterThan(30);
-  }, 120_000);
+  });
 
   // Each planted fault fails its own part by that part's reading, and no other part fails.
   const FAULTS: Record<string, { part: "a" | "b" | "c"; reading: (m: Record<string, number>) => void }> = {
@@ -320,7 +323,7 @@ describe("burn page", () => {
       for (const other of ["a", "b", "c"].filter((p) => p !== f.part)) expect(partsAt(part, "fail", other), part.line).toEqual([]);
       f.reading(part.measured);
     }
-  }, 120_000);
+  });
 
   it("burn: a resize at t 2 keeps the burned share", async () => {
     await withPage({ ...FROZEN, t: 2 }, async (h) => {

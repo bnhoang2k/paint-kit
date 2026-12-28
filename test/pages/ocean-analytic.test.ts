@@ -14,7 +14,7 @@
 // sqrt(8.17e-5 x 1.99e-4) = 1.3e-4 (margin 1.55x each side).
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers, openPage, type PageHandle } from "../../src/checks/harness.ts";
 import { checkScheme } from "../../src/checks/relight.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
@@ -38,6 +38,9 @@ const METRES = 100;
 // 0.00375 m (3.75e-5 sheet units here) draws all 64. 1e-6 sheet units is 1e-4 m.
 const FOOT = [1e-6, 0, 0, 1e-6];
 const TOL_H = 1.3e-4;
+// At 14 m/s the longest waves stand 2.4 times higher, and the height's error with them (4.1e-4 at worst). By the same rule at that wind, seed 1:
+// a phase shift of 0.002 rad reads 2.9e-3 at its weakest and lambda 0.1% 1.1e-3, so sqrt(4.1e-4 x 1.1e-3) = 6.7e-4. The slope's bound holds as it is.
+const TOL_H_14 = 6.7e-4;
 const TOL_S = 8.0e-4;
 // The filter rows' bounds, by the same rule: the honest reading against the filtered twin (height 1.0e-4, slope 1.4e-4 at worst,
 // three footprints) and the nearest fault, the twin with no filter (height 2.0e-3, slope 0.13 at its weakest):
@@ -58,12 +61,12 @@ type Sample = { h: number; slope: [number, number] }[];
 const points: [number, number][] = Array.from({ length: 16 }, (_, i) => [-0.003 + 0.0015 * (i % 4), -0.003 + 0.0015 * Math.floor(i / 4)]);
 const probe = (h: PageHandle, t: number, foot: number[] = FOOT) => h.hook<Sample>(`__paint.waterProbe(${JSON.stringify(points)}, ${t}, ${JSON.stringify(foot)})`);
 /** The worst |probe - twin| over heights (metres) and over slopes. `foot` is in sheet units, as waterProbe takes it. */
-const worst = (got: Sample, seed: number, t: number, detail: number, foot?: number[]): { h: number; s: number } => {
-  const waves = analyticWaves(seed, WIND);
+const worst = (got: Sample, seed: number, t: number, detail: number, foot?: number[], wind = WIND): { h: number; s: number } => {
+  const waves = analyticWaves(seed, wind);
   const F = foot ? ([[foot[0]! * METRES, foot[1]! * METRES], [foot[2]! * METRES, foot[3]! * METRES]] as [[number, number], [number, number]]) : undefined;
   let h = 0, s = 0;
   got.forEach((r, i) => {
-    const want = analyticSample(waves, seed, WIND, [points[i]![0] * METRES, points[i]![1] * METRES], t, detail, F);
+    const want = analyticSample(waves, seed, wind, [points[i]![0] * METRES, points[i]![1] * METRES], t, detail, F);
     h = Math.max(h, Math.abs(r.h * METRES - want.h));
     s = Math.max(s, Math.abs(r.slope[0] - want.slope[0]), Math.abs(r.slope[1] - want.slope[1]));
   });
@@ -126,16 +129,18 @@ describe("fields.ocean", () => {
     }
   });
 
-  it("waterProbe with a footprint far under every wave agrees with analyticWaves in TS at 16 points and two times (the gap-rule bounds)", async () => {
-    const h = await open();
+  it.each(["", "?wind=1", "?wind=3", "?wind=14"])("waterProbe with a footprint far under every wave agrees with analyticWaves in TS at 16 points and two times (the gap-rule bounds)%s", async (query) => {
+    const wind = { ...WIND, speed: Number(new URLSearchParams(query).get("wind") ?? WIND.speed) };
+    const h = await open(query);
     try {
+      expect((await h.hook<{ wind: typeof wind }[]>("__paint.fields()"))[0]!.wind).toEqual(wind);
       const detail = await h.hook<number>("__paint.detail()");
       for (const t of [0, 1.5]) {
         const got = await probe(h, t);
         expect(got).toHaveLength(16);
         expect(got.some((r) => r.h !== 0)).toBe(true);
-        const w = worst(got, 1, t, detail);
-        expect(w.h).toBeLessThan(TOL_H);
+        const w = worst(got, 1, t, detail, undefined, wind);
+        expect(w.h).toBeLessThan(wind.speed === 14 ? TOL_H_14 : TOL_H);
         expect(w.s).toBeLessThan(TOL_S);
       }
       expect(h.errors).toEqual([]);
@@ -315,7 +320,7 @@ describe("fields.ocean", () => {
       expect(lawLine(part, "highlight")).toMatch(/judged by sky \(c\): .*on the strip, toward the glint the mirrored direction places: highlight pass/);
       expect(lawStatus(part, "sky"), part.line).toBe("pass");
       expect(part.status, part.line).toBe("pass");
-    }, 120000);
+    });
 
     it(`sea-glint-fixed (the highlight lobe at the declared direction) fails the sky law's (c) and the highlight, the disc holding (${scheme})`, async () => {
       const target = resolveTarget(path.join(ROOT, "test/faults/sea-glint-fixed"), {}, server.url);
@@ -326,7 +331,7 @@ describe("fields.ocean", () => {
       expect(part.line, "the disc still follows the light").not.toContain("the sun's disc is not where its light is");
       expect(partsAt(part, "fail", "a", "sky"), "(a) holds").toEqual([]);
       expect(part.status, part.line).toBe("fail");
-    }, 120000);
+    });
   }
 
   // The glint lobe's own pixels (Phase 4 Task 6 fix round 1), on a linear read of this page at 480 x 300, grain 0, t 2, seed 1.

@@ -1,6 +1,6 @@
 // The transmit law's paper branch (Phase 4 Task 9; spec, "Laws, checks and faults", `transmit`, paper branch, and
 // Behavior 17, "paper passes light from behind in its own tone, and printed ink blocks it"). A light with
-// `behind: true` declares transmit; relight's `transmit` (src/checks/relight.ts) runs this branch on the paper slots
+// `behind: true` declares transmit; the law's `transmit` (transmit.ts) runs this branch on the paper slots
 // that pass light (`__paint.materials()` reports `transmit: true`) and do not declare the law themselves (glass does,
 // and keeps the glass branch).
 //
@@ -48,6 +48,7 @@
 // (the pass without the paper's colour: fails (a)'s tone), each again on test/pages/paper-back-lamp, and
 // test/faults/backlight-ground-spill (the light behind on the bare ground: fails (d); paper-back only, as the lamp's
 // cone does not reach paper-back-lamp's ground).
+import { atKnee, yOf } from "./pixels.ts";
 import { readSheet, texelOf } from "./surface.ts";
 import { paletteLight } from "../../engine/lights/basic.ts";
 import { buildRamp, linearToOklab, type Ramp, type Vec3 } from "../../engine/palette.ts";
@@ -55,7 +56,7 @@ import { lightOn } from "../../engine/types.ts";
 import { round } from "../frames.ts";
 import type { Rgba } from "../harness.ts";
 import type { CheckOpts, Scheme, Target } from "../types.ts";
-import { lawVerdict, json, KNEE_8BIT, LIN8, lightBack, litBehind, MIN_SET_PX, restore, setMaterial, tokenColours, type Ctx, type LawMaterial, type LawResult, type LightInfo, lawSchemeReading, type LawPart } from "./ctx.ts";
+import { lawVerdict, json, LIN8, lightBack, litBehind, MIN_SET_PX, restore, setMaterial, tokenColours, type Ctx, type LawMaterial, type LawResult, type LightInfo, lawSchemeReading, type LawPart } from "./ctx.ts";
 import type { ThresholdName } from "../threshold.ts";
 
 /**
@@ -165,13 +166,14 @@ export function transmitPaperVerdict(r: PaperTransmitReading, lim: PaperTransmit
       : { tag: "c", status: "pass", text: `${c1}, under ${lim.residual}; ${c2}` },
   );
   const g = `the ${r.groundPx} ground px change by ${round(r.ground, 5)} at their ${GROUND_SHARE} quantile (mean ${round(r.groundMean, 5)})`;
-  parts.push(r.ground <= lim.ground ? { tag: "d", status: "pass", text: `${g}, at or under ${lim.ground}` } : { tag: "d", status: "fail", text: `the light behind lights the bare ground: ${g}, over ${lim.ground}` });
+  // A page that is paper to its edges has no ground to light; a few ground pixels cannot say.
+  if (r.groundPx === 0) parts.push({ tag: "d", status: "skip", text: "not judged: no bare ground shows on this page" });
+  else if (!(r.groundPx >= MIN_SET_PX)) parts.push({ tag: "d", status: "partial", text: `${r.groundPx} ground px, under ${MIN_SET_PX}` });
+  else parts.push(r.ground <= lim.ground ? { tag: "d", status: "pass", text: `${g}, at or under ${lim.ground}` } : { tag: "d", status: "fail", text: `the light behind lights the bare ground: ${g}, over ${lim.ground}` });
   const knee = r.clear ? `read at ${round(r.level, 4)} x every light's level` : `the paper reaches the finish's knee even at ${round(r.level, 4)} x every light's level, so its light is not linear`;
-  return lawVerdict("transmit", parts, transmitPaperMeasured(r), { a: ["paperTransmitGain", "paperTransmitTone"], b: ["paperInkBlock", "paperTransmitResidual"], c: ["paperTransmitResidual"], d: ["paperGroundBand"] }, { note: `paper, ${knee}: `, atBest: r.clear ? undefined : "partial" });
+  return lawVerdict("transmit", parts, transmitPaperMeasured(r), { a: ["paperTransmitGain", "paperTransmitTone"], b: ["paperInkBlock"], c: ["paperTransmitResidual"], d: ["paperGroundBand"] }, r, { note: `paper, ${knee}: `, atBest: r.clear ? undefined : "partial", answers: /^groundPx$/ });
 }
 
-const W3 = [0.2126, 0.7152, 0.0722];
-const yOf = (f: Rgba, p: number) => W3[0]! * LIN8[f.data[p * 4]!]! + W3[1]! * LIN8[f.data[p * 4 + 1]!]! + W3[2]! * LIN8[f.data[p * 4 + 2]!]!;
 /** OKLab chromaticity (a / L, b / L) of a linear colour, or null when it is black or not brighter than black. */
 const chroma = (c: Vec3): [number, number] | null => {
   if (!(c[0] > 0 || c[1] > 0 || c[2] > 0) || c.some((x) => x < 0)) return null;
@@ -226,7 +228,7 @@ export async function readTransmitPaper(c: Ctx, slots: number[]): Promise<PaperT
       else if (grid.ink[t]! >= PAPER_INK) ink.push(p);
     }
     if (bare.length < MIN_SET_PX) return { notRead: `${bare.length} bare paper px (fully covered, no ink) on the frame, under ${MIN_SET_PX}` };
-    const knee = (f: Rgba) => paper.some((p) => Math.max(f.data[p * 4]!, f.data[p * 4 + 1]!, f.data[p * 4 + 2]!) >= KNEE_8BIT);
+    const knee = (f: Rgba) => paper.some((p) => atKnee(f, p));
     // The dimming: every light by one factor, until the frames with the light behind on are under the knee.
     let k = 1;
     let clear = false;

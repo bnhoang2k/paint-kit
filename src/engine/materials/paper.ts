@@ -297,9 +297,10 @@ export function paper(opts: PaperOptions = {}): Material {
     props: { ...opts },
     with: (p) => paper({ ...opts, ...p } as PaperOptions),
     laws: ["relief"],
+    local: true,
     ...(colourLed === undefined ? {} : { colourLed }),
     ...(passes ? { transmit: true as const } : {}),
-    uniforms: { fibre: clamp01(opts.fibre ?? 1), translucency: clamp01(opts.translucency ?? 0.3), scorch: opts.scorch ? 1 : 0, ...(passes ? { transmit } : {}), ...(varnished ? { varnish } : {}) },
+    uniforms: { fibre: clamp01(opts.fibre ?? 1), translucency: clamp01(opts.translucency ?? 0.3), ...(passes ? { transmit } : {}), ...(varnished ? { varnish } : {}) },
     resolve: resolveTone(tonePosition(opts)),
     ...(opts.scorch ? { derive: SCORCH_DERIVE } : {}),
     glsl,
@@ -312,12 +313,11 @@ export function paper(opts: PaperOptions = {}): Material {
 function paperGlsl(opts: PaperOptions, passes: boolean, varnished: boolean): string {
   return (
       TONE_GLSL +
-      SCORCH_GLSL +
-      (opts.scorch ? "#ifdef PK_CAMERA\n// The derived scorch share (SCORCH_DERIVE), mipped, read over paper's own texels.\nuniform sampler2D u_$_derived;\n#endif\n" : "") +
+      (opts.scorch ? SCORCH_GLSL + "#ifdef PK_CAMERA\n// The derived scorch share (SCORCH_DERIVE), mipped, read over paper's own texels.\nuniform sampler2D u_$_derived;\n#endif\n" : "") +
       (passes ? THICK_GLSL + "uniform float u_$_transmit;\n" : "") +
       (varnished ? "#ifdef PK_SURROUND_BLUR\nuniform float u_$_varnish;\n#endif\n" : "") +
       /* glsl */ `
-uniform float u_$_fibre, u_$_translucency, u_$_scorch;
+uniform float u_$_fibre, u_$_translucency;
 // Fibres: three layers of noise stretched about 6:1 at seeded angles, so they read as short strands, plus a
 // finer pulp grain. About -1..1. "q" is in short-side units; strands are a few px wide at any canvas size.
 float $_strands(vec2 q) {
@@ -395,24 +395,19 @@ MatOut mat_$(Surf s) {
       (opts.scorch ? `#ifdef PK_CAMERA
   // Under a perspective camera (part F3): the footprint's mean of the linear-light share the scorch keeps
   // (SCORCH_DERIVE), as a lightness scale by its cube root.
-  if (u_$_scorch > 0.5) {
+  {
     vec3 lab = _toOklab(m.albedo);
     lab.x *= pow(max(pkDerivedRead(u_$_derived, s.uv).x, 0.0), 1.0 / 3.0);
     m.albedo = max(_fromOklab(lab), 0.0);
   }
 #else
-  if (u_$_scorch > 0.5 && s.param > 0.0) {
+  if (s.param > 0.0) {
     vec3 lab = _toOklab(m.albedo);
     lab.x *= 1.0 - $_scorch(s.param);
     m.albedo = max(_fromOklab(lab), 0.0);
   }
 #endif
-` : `  if (u_$_scorch > 0.5 && s.param > 0.0) {
-    vec3 lab = _toOklab(m.albedo);
-    lab.x *= 1.0 - $_scorch(s.param);
-    m.albedo = max(_fromOklab(lab), 0.0);
-  }
-`) +
+` : "") +
       `  m.wrap = 0.2 + 0.5 * u_$_translucency;
   // Along the fibre: across the slope of the strand pattern.
   vec2 flow = dot(g, g) > 1e-10 ? normalize(vec2(-g.y, g.x)) : vec2(1.0, 0.0);

@@ -35,7 +35,7 @@ describe("shadeSource: the linear output", () => {
     expect(linear).not.toContain("finish(col, pkFrag()");
     expect(linear).not.toContain("col = mix(uGround");
     // Everything before the ground mix is the display source's, once the define and pkLinearOut are taken out.
-    const stripped = linear.replace("#define PK_LINEAR\n", "").replace(GLSL_LINEAR_OUT, "");
+    const stripped = linear.replace("#define PK_LINEAR\n", "").replace("#define PK_KEEP_NAN\n", "").replace(GLSL_LINEAR_OUT, "");
     const cut = display.indexOf(GROUND_MIX);
     expect(cut).toBeGreaterThan(0);
     expect(stripped.slice(0, cut)).toBe(display.slice(0, cut));
@@ -48,5 +48,13 @@ describe("shadeSource: the linear output", () => {
     expect(stripped).toContain(screen);
     expect(stripped.indexOf(screen)).toBeLessThan(stripped.indexOf("col *= s.coverage;"));
     expect(stripped).toContain("col += (1.0 - s.coverage) * pkEmit;");
+  });
+
+  it("only a frame that is read keeps a value that is not a number: the display and a host's picture cut it", () => {
+    const { m, l } = CONFIGS[0]!;
+    const keeps = "#define PK_KEEP_NAN\n";
+    expect(shadeSource(m, l, { output: "linear" })).toContain(keeps);
+    expect(shadeSource(m, l, { output: "linear", quality: true })).not.toContain(keeps);
+    expect(shadeSource(m, l)).not.toContain(keeps);
   });
 });

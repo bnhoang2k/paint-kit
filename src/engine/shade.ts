@@ -9,8 +9,6 @@ import { GLSL_AIR } from "./glsl/air.ts";
 import { GLSL_CAMERA } from "./glsl/camera.ts";
 import { GLSL_FOOTPRINT } from "./glsl/footprint.ts";
 import { GLSL_SHEET_SAMPLE } from "./glsl/sample.ts";
-import { GLSL_MOMENTS } from "./glsl/moments.ts";
-import { momentsOn } from "./derive.ts";
 import { GLSL_FILM } from "./glsl/film.ts";
 import { GLSL_FRESNEL, f0OfIor } from "./glsl/fresnel.ts";
 import { GLSL_GOBO } from "./glsl/gobo.ts";
@@ -43,6 +41,18 @@ import type { Camera, Field, Light, Material, Uniforms } from "./types.ts";
  * measured index was read.
  */
 export const INK_F0 = f0OfIor(1.5);
+/** Ink's highlight: semi-gloss, the round lobe at this roughness (builder), on every material. */
+export const INK_ROUGH = 0.5;
+/**
+ * The width of ink's highlight on the streaked lobe's scale, for ink on a streaked material: sqrt(2 / e) with e the round
+ * lobe's exponent at INK_ROUGH, so both lobes have one slope sigma, 1 / sqrt(e) (lights/surround.ts).
+ */
+export const INK_WIDTH = Math.sqrt(2 / (8 + 120 * (1 - INK_ROUGH)));
+/**
+ * The least `aniso` that still picks the streaked lobe, whose two widths then differ by 0.02%: round to the eye, on the
+ * streaked lobe's scale. materials.sheen with no streak and ink on a streaked material use it.
+ */
+export const ANISO_ROUND = 1e-4;
 /**
  * Ink's mirror share (ruling 5): builder, 0.25. Why: a dried ink is semi-gloss, its surface roughened by its pigment
  * and the paper's fibres, so most of its surface reflectance scatters and a quarter is kept as a reflection; its width
@@ -53,7 +63,7 @@ export const INK_F0 = f0OfIor(1.5);
 export const INK_MIRROR = 0.25;
 
 /**
- * The roughness blur's pieces of GLSL_SURF (Phase 4 Task 32; lights/surround.ts): MatOut's "blur" member, its 0 in
+ * The roughness blur's pieces of `glslSurf` (Phase 4 Task 32; lights/surround.ts): MatOut's "blur" member, its 0 in
  * matBase, and ink's small mirror in printInk. shadeSource asks for them (`glslSurf(true)`) only where it defines
  * PK_SURROUND_BLUR (a surround and a material that blurs), so the two keys always agree.
  */
@@ -64,7 +74,7 @@ export const INK_MIRROR = 0.25;
 // lobe (lights/surround.ts `pkSurroundBlur`); -1 in matBase, so every material that sets none blurs by its highlight's
 // "rough" as before. Only paper's varnish sets it (materials/paper.ts, VARNISH_ROUGH): the varnish's reflection takes its
 // own width while "rough" keeps shaping the key's highlight, so the key's look on the paper does not change.
-// The sea's glint (Phase 4 Task 6, glsl/ocean.ts GLSL_SEA_GLINT): "glint" is the owner's scale of the sea's own highlight
+// The sea's glint (Phase 4 Task 6, glsl/ocean.ts glslSeaGlint): "glint" is the owner's scale of the sea's own highlight
 // lobe, 0 where a material has none, and "glitD" and "glitRate" the glitter's density and its cycles a second (density 0:
 // no glitter). The fields exist only in a page that has a material with `glint` (PK_SEA_GLINT).
 const matOut = (blur: boolean, glint: boolean): string =>
@@ -82,7 +92,7 @@ const BLUR_INK = /* glsl */ `#ifdef PK_SURROUND_BLUR
 #endif
 `;
 
-/** GLSL_SURF, with the roughness blur's pieces when `blur` (above). */
+/** The surface chunk every page compiles, with the roughness blur's pieces when `blur` (above). */
 export const glslSurf = (blur: boolean, glint = false): string => /* glsl */ `
 // "dir" is the unit direction from the direction image (+x without one); "dirLen" its length as written, 0..1
 // (1 without one): a field may grade it, as the twill marks weft with 0.6. "param" is the sheet's free 0..1 channel
@@ -169,7 +179,7 @@ vec2 frostTap(int k) {
 ${glint ? "float pkSeaGlint(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec); // the sea's lobe, glsl/ocean.ts\n" : ""}float specLobe(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
 ${glint ? "  if (m.glint > 0.0) return pkSeaGlint(m, n, l, view, lightSpec);\n" : ""}  vec3 hv = normalize(l + view);
   float k = m.spec * lightSpec;
-  if (m.aniso <= 0.0) return k * pow(max(dot(n, hv), 0.0), mix(8.0, 128.0, 1.0 - m.rough));
+  if (m.aniso <= 0.0) return k * pow(max(dot(n, hv), 0.0), mix(8.0, 128.0, 1.0 - m.rough)) * step(0.0, dot(n, l));
   vec3 g = vec3(m.tdir, 0.0); // not-colour: the grain in the sheet's plane
 #ifdef PK_TILT
   g = uTilt * g; // the grain turns with the card
@@ -212,11 +222,14 @@ MatOut printInk(MatOut m, Surf s, float fibre, vec2 flow) {
   m.albedo = mixOklab(m.albedo, uInk, k);
 #endif
   m.spec = mix(m.spec, 0.08, k);
-  m.rough = mix(m.rough, 0.5, k);
+  // Ink's highlight is its own, round and as wide, whatever it is printed on: on a streaked material the streak closes
+  // and the width goes to ink's on that lobe's scale.
+  bool streaked = m.aniso > 0.0;
+  m.rough = mix(m.rough, streaked ? ${INK_WIDTH.toFixed(6)} : ${INK_ROUGH.toFixed(1)}, k);
+  if (streaked) m.aniso = mix(m.aniso, ${ANISO_ROUND.toFixed(4)}, k);
 ${blur ? BLUR_INK : ""}  return m;
 }
 `;
-export const GLSL_SURF = glslSurf(false);
 
 /**
  * The shadow march (Phase 2 Task 7), shared by the shading pass and the relight check's shadow law (its geometric
@@ -404,6 +417,15 @@ const REFLECT_PAINTED = /* glsl */ `#if defined(PK_SURROUND_BLUR) && defined(PK_
 #endif
 `;
 
+/** Whether this pixel's ray meets the plane. The three planted faults read a light or a colour where it does not. */
+const MEETS = /* glsl */ `
+#if defined(PK_FAULT_SKY_ALBEDO) || defined(PK_FAULT_FILL_PAINTED) || defined(PK_FAULT_BACKLIGHT_GROUND_SPILL)
+  bool meets = true;
+#else
+  bool meets = s.sky < 0.5;
+#endif
+`;
+
 const mainHead = (blur: boolean) => /* glsl */ `
 uniform sampler2D uDirTex;
 uniform float uHasDir, uHasParam;
@@ -446,7 +468,7 @@ void main() {
   // (glsl/sample.ts pkSheetRead, the mips derive.ts built). The slot is an id, read at level 0. The normal's central
   // differences step by the footprint's extent along each sheet axis (the gradients' larger component), at least K
   // texels, and read the same filtered height, so the slope is the filtered surface's.
-  pkSheetFoot(hit.sky > 0.5 ? mat2(0.0) : pkFootAxes(hit), side / uSheetSize);
+  pkSheetFoot(pkFootNow, side / uSheetSize);
   vec4 e = pkSheetRead(uSheet, sheetUv), e0 = pkSheetLevel0(uSheet, sheetUv);
   vec4 c = sheetDecode(e);
   c.w = sheetDecode(e0).w;
@@ -974,17 +996,13 @@ export function shadeSource(materials: Material[], lights: Light[], opts: ShadeS
   const grating = materials.some((m) => m.grating);
   const film = materials.some((m) => m.film);
   // The roughness blur (lights/surround.ts): only with a surround and a material that blurs its reflection, one that sets
-  // m.blur or prints ink (printInk blurs ink's small mirror). Every other page's text holds none of it (PK_SURROUND_BLUR).
-  const blurs = lights.some((l) => l.surround) && materials.some((m) => /\bm\.blur\b|\bprintInk\(/.test(m.glsl));
+  // MatOut's "blur" (whatever the material calls its MatOut) or prints ink (printInk blurs ink's small mirror). Every
+  // other page's text holds none of it (PK_SURROUND_BLUR).
+  const blurs = lights.some((l) => l.surround) && materials.some((m) => /\.blur\b|\bprintInk\(/.test(m.glsl));
   // Water that absorbs with depth (materials.water with absorb): pkAbsorb, under PK_ABSORB.
   const absorb = materials.some((m) => m.absorb);
   // Water with a sun glint (materials.water with glint): the sea's own highlight lobe, under PK_SEA_GLINT.
   const glint = materials.some((m) => m.glint);
-  // Opt-in slope moments (Material.moments, Phase 4 Task 28 part D2): under a perspective camera, on a float sheet, when
-  // a material opts in (derive.ts momentsOn). Only then does the source hold PK_MOMENTS, glsl/moments.ts and the
-  // dispatch's widening, and only for the materials that opt in; every other page's text is unchanged.
-  const moments = camera === "perspective" && momentsOn(materials, float);
-  const widened = (m: Material, call: string) => (moments && m.moments ? `pkMomentsWiden(${call}, s)` : call);
   // `restIgnoredBy`: the test faults 'rest-ignored-<id>'. That one material samples its texture at the screen
   // position (s.q) where it reads the rest position (s.rest); every other reader still reads the rest position.
   // `metric`: the paint's sheet has a real size (`PaintOptions.metres`): a material with a metric text draws it (`Material.glslMetric`,
@@ -1020,9 +1038,9 @@ export function shadeSource(materials: Material[], lights: Light[], opts: ShadeS
   if (/\b(waterAt|pkWater)\(/.test(mats + lits) && !chunks.some((c) => /\b(Water waterAt|WaterSample pkWater)\(/.test(c)))
     throw new Error("paint-kit: materials.water and lights.throughWater read the water field: add fields.water to the paint");
   const dispatch = materials
-    .map((m, i) => (i === 0 ? "" : `if (slot == ${i}) m = ${widened(m, `mat_${prefix(m.id, i)}(s)`)}; else `))
+    .map((m, i) => (i === 0 ? "" : `if (slot == ${i}) m = mat_${prefix(m.id, i)}(s); else `))
     .join("")
-    .concat(`m = ${widened(materials[0]!, `mat_${prefix(materials[0]!.id, 0)}(s)`)};`)
+    .concat(`m = mat_${prefix(materials[0]!.id, 0)}(s);`)
     .concat(isReduced(variant) ? REDUCED_RESET : isExport(variant) ? EXPORT_CAPTURE : "")
     // The test fault 'gobo-on-albedo': a light's gobo multiplies the surface's colour (every light's, the fill's too,
     // and with the key off) where it should mask the key's own light (lights/basic.ts `KEY_GOBO_MASK`).
@@ -1054,6 +1072,12 @@ export function shadeSource(materials: Material[], lights: Light[], opts: ShadeS
           : `{ LightSum k = light_${prefix(l.id, i)}(s, m); L.diffuse += k.diffuse; L.spec += k.spec;${bounced(l, prefix(l.id, i), false)}${skySeen && l.id === "ambient" ? SKY_ALBEDO_AMBIENT : ""} }`,
     )
     .join("\n  ");
+  // A ray that misses the plane meets no surface: no light is worked out for it, and what the eye sees there (the visible
+  // sky, the dome) comes after the lights. A light in the air is worked out there too (its halo lies on those rays), and so
+  // is every variant. The materials run on every ray: inside a branch their derivatives are undefined, and water to the
+  // horizon drew twice as slowly in one.
+  const skips = camera === "perspective" && !airLight && variant === undefined;
+  const lightsRun = skips && sum ? `${MEETS.slice(1)}  if (meets) {\n  ${sum}\n  }` : sum;
   const head =
     HEADER +
     defines +
@@ -1079,11 +1103,12 @@ export function shadeSource(materials: Material[], lights: Light[], opts: ShadeS
     (film ? "#define PK_FILM\n" : "") +
     (absorb ? "#define PK_ABSORB\n" : "") +
     (glint ? "#define PK_SEA_GLINT\n#define PK_SEA_VTOT\n" : "") +
-    (moments ? "#define PK_MOMENTS\n" : "") +
     (air ? "#define PK_AIR\n" : "") +
     (airLight ? "#define PK_AIR_LIGHT\n" : "") +
     (finish ? "" : NOFINISH_DEFINE) +
     (output === "linear" ? "#define PK_LINEAR\n" : "") +
+    // A standalone page's linear frame is only read, by the checks; a host's is its picture.
+    (output === "linear" && !quality ? "#define PK_KEEP_NAN\n" : "") +
     sheetDefines(float) +
     GLSL_OKLAB +
     GLSL_HASH +
@@ -1098,7 +1123,6 @@ export function shadeSource(materials: Material[], lights: Light[], opts: ShadeS
     GLSL_FRESNEL +
     GLSL_QUALITY +
     (camera === "perspective" ? GLSL_FOOTPRINT : "") +
-    (moments ? GLSL_MOMENTS : "") +
     GLSL_SHADOW +
     GLSL_BOUNCE +
     GLSL_FINISH +
@@ -1119,7 +1143,7 @@ export function shadeSource(materials: Material[], lights: Light[], opts: ShadeS
     "\n" +
     lits +
     (dome ? "\n" + domeSum : "") +
-    (probe ? (probe === "sky" ? PROBE_SKY : PROBE_WATER) : mainOf(output, airLight, blurs, isExport(variant), variant === "albedo" && output === "display").replace("/*MATERIALS*/", dispatch).replace("/*LIGHTS*/", sum));
+    (probe ? (probe === "sky" ? PROBE_SKY : PROBE_WATER) : mainOf(output, airLight, blurs, isExport(variant), variant === "albedo" && output === "display").replace("/*MATERIALS*/", dispatch).replace("/*LIGHTS*/", lightsRun));
   return head + PARTS_FROM_HERE + parts;
 }
 
@@ -1145,6 +1169,8 @@ export type ShadeInput = {
    * it. Unset on the standalone path: viewport at (0, 0), no scissor, `uOrigin` (0, 0).
    */
   rect?: { x: number; y: number };
+  /** The part of the target to draw, in its px from the bottom left; unset, the whole picture. For a read of a few pixels. */
+  only?: { x: number; y: number; w: number; h: number };
   sheet: Sheet;
   /** Drawing-buffer size of the canvas, or of the host's rect. */
   width: number;
@@ -1200,11 +1226,6 @@ export type ShadeInput = {
    * `u_<id>_<n>_derived` on the unit after the pictures. Unset under the ortho camera, which binds nothing new.
    */
   derived?: (WebGLTexture | null)[];
-  /**
-   * Under a perspective camera with opt-in slope moments (derive.ts `momentsOn`, Phase 4 Task 28 part D2): the mipped
-   * moments image, bound to `uMoments` on the unit after the derived images. Unset everywhere else.
-   */
-  moments?: WebGLTexture | null;
 };
 
 export type Shade = {
@@ -1234,15 +1255,16 @@ export const unitsOf = (materials: Material[], fields: Field[]): number =>
   // A field's live images (`Field.shade.live`), one unit each after that field's pictures; their keys are fixed.
   fields.reduce((n, f) => n + (f.shade?.live ? Object.keys(f.shade.live()).length : 0), 0) +
   // A material's derived image (`Material.derive`), bound after the pictures under a perspective camera only.
-  materials.filter((m) => m.derive).length +
-  // The slope moments' image (`Material.moments`), bound after those, under a perspective camera on a float sheet only.
-  (materials.some((m) => m.moments) ? 1 : 0);
+  materials.filter((m) => m.derive).length;
 
 /**
  * Host mode's test seams for the rect (paint.ts): "ignores-rect" (fault 'host-ignores-rect') keeps the viewport at
  * (0, 0) with no scissor; "frag-at-window" (fault 'host-frag-at-window') leaves `uOrigin` at (0, 0).
  */
 export type RectFault = "" | "ignores-rect" | "frag-at-window";
+
+/** How many programs one output keeps (`createShade`): a law that switches one term at two light positions needs four. */
+const KEPT_PROGRAMS = 8;
 
 /**
  * `defines`: test-fault `#define` lines for the shade source (paint's test seam). `pictureOnActiveUnit` is the test
@@ -1252,13 +1274,11 @@ export type RectFault = "" | "ignores-rect" | "frag-at-window";
  * (`shadeSource`'s `quality`); each draw sets it from `ShadeInput.quality`, 1 when unset.
  */
 export function createShade(gl: WebGL2RenderingContext, float: boolean, finish = true, defines = "", pictureOnActiveUnit = false, restIgnoredBy = "", rectFault: RectFault = "", quality = false, liveBoundOnce = false): Shade {
-  // One program per output, each recompiled only when its own list changes, so a linear read between display frames
-  // compiles once and leaves the display program as it was.
-  type Built = { key: string; from: unknown[]; prog: WebGLProgram | null; loc: (name: string) => WebGLUniformLocation | null };
-  const empty = (): Built => ({ key: "", from: [], prog: null, loc: () => null });
-  // The probe programs (`shadeSource`'s `probe`) are cached per kind, beside the two outputs'.
-  // A variant (`ShadeVariant`) has a program of its own per output, so a reduced or export draw leaves the display one as it was.
-  const built: Record<string, Built> = { display: empty(), linear: empty(), sky: empty(), water: empty() };
+  // Each slot (an output, a variant of one, a probe kind) keeps the programs it drew with last, newest first, up to
+  // KEPT_PROGRAMS. A term switched off and on again (a check, or a page that toggles a light's shadow) then finds its program
+  // instead of compiling it again, and a linear or a reduced draw leaves the display programs as they were.
+  type Built = { key: string; from: unknown[]; prog: WebGLProgram; loc: (name: string) => WebGLUniformLocation | null };
+  const built: Record<string, Built[]> = {};
   let compiles = 0;
   // A field's live images: the keys its first call gave (fixed for the field's life), and under the test fault
   // 'live-bound-once' the first record itself, bound on every later draw whatever the field now holds.
@@ -1315,22 +1335,25 @@ export function createShade(gl: WebGL2RenderingContext, float: boolean, finish =
   // text was built from, by reference: a page that draws with the same parts builds no text per draw.
   const ensure = (output: ShadeOutput, materials: Material[], lights: Light[], fields: Field[], rest: boolean, screen: boolean, tilt: boolean, camera: Camera["kind"], air: boolean, probe?: ProbeKind, variant?: ShadeVariant, metric = false): Built => {
     const slot = probe ?? (variant ? `${variant}-${output}` : output);
-    const b = (built[slot] ??= empty());
+    const kept = (built[slot] ??= []);
     const chunks = fieldChunks(fields);
     const from = [rest, screen, tilt, camera, air, metric, ...materials.flatMap((m) => [m, m.glsl]), "lights", ...lights.flatMap((l) => [l, l.glsl]), "chunks", ...chunks];
-    const same = b.prog && b.from.length === from.length && from.every((v, i) => v === b.from[i]);
-    if (same) return b;
-    const text = programSource(materials, lights, { float, finish, chunks, defines, rest, restIgnoredBy, screen, tilt, output, quality, camera, air, probe, variant, metric });
-    if (text === b.key && b.prog) {
-      b.from = from;
+    const use = (b: Built): Built => {
+      if (kept[0] !== b) kept.unshift(...kept.splice(kept.indexOf(b), 1));
       return b;
+    };
+    const same = kept.find((b) => b.from.length === from.length && from.every((v, i) => v === b.from[i]));
+    if (same) return use(same);
+    const text = programSource(materials, lights, { float, finish, chunks, defines, rest, restIgnoredBy, screen, tilt, output, quality, camera, air, probe, variant, metric });
+    const known = kept.find((b) => b.key === text);
+    if (known) {
+      known.from = from;
+      return use(known);
     }
-    const next = program(gl, VS_FULLSCREEN, text);
-    if (b.prog) gl.deleteProgram(b.prog);
-    b.prog = next;
-    b.loc = locations(gl, next);
-    b.key = text;
-    b.from = from;
+    const prog = program(gl, VS_FULLSCREEN, text);
+    const b: Built = { key: text, from, prog, loc: locations(gl, prog) };
+    kept.unshift(b);
+    for (const old of kept.splice(KEPT_PROGRAMS)) gl.deleteProgram(old.prog);
     compiles++;
     return b;
   };
@@ -1402,7 +1425,6 @@ export function createShade(gl: WebGL2RenderingContext, float: boolean, finish =
           const tex = i.derived![n];
           if (m.derive && tex) bindTexture(gl, loc(`u_${m.id}_${n}_derived`), unit++, tex);
         });
-      if (i.camera && i.moments) bindTexture(gl, loc("uMoments"), unit++, i.moments);
       i.lights.forEach((l, n) => {
         const u = i.lightUniforms[n] ?? l.uniforms;
         for (const [k, v] of Object.entries(u)) setUniform(gl, loc(`u_${l.id}_${n}_${k}`), v);
@@ -1424,23 +1446,24 @@ export function createShade(gl: WebGL2RenderingContext, float: boolean, finish =
       // Host mode draws into the rect only: viewport and scissor there. The standalone path keeps (0, 0) and no scissor.
       const box = i.rect && rectFault !== "ignores-rect" ? i.rect : null;
       gl.viewport(box ? box.x : 0, box ? box.y : 0, i.width, i.height);
-      if (box) {
+      const cut = i.only ?? (box ? { x: box.x, y: box.y, w: i.width, h: i.height } : null);
+      if (cut) {
         gl.enable(gl.SCISSOR_TEST);
-        gl.scissor(box.x, box.y, i.width, i.height);
+        gl.scissor(cut.x, cut.y, cut.w, cut.h);
       }
-      bindUniforms(prog!, loc, i, rest);
+      bindUniforms(prog, loc, i, rest);
       if (i.variant === "export" || i.variant === "export-tiled") gl.uniform1i(loc("uExportChannel"), i.exportChannel ?? 0);
       if (i.variant === "export-tiled" || i.variant === "reduced-tiled") gl.uniform2f(loc("uExportShift"), i.exportShift ?? 0, i.exportShift ?? 0);
       quad(gl);
-      // The rect's scissor is this one draw's: paint-kit's baseline keeps it off (gl-state.ts), so the field passes and
+      // The scissor is this one draw's: paint-kit's baseline keeps it off (gl-state.ts), so the field passes and
       // the sheet, which fill their own targets from (0, 0), are never cut by it.
-      if (box) gl.disable(gl.SCISSOR_TEST);
+      if (cut) gl.disable(gl.SCISSOR_TEST);
     },
     probe(kind, i, input, n, rows, uniforms) {
       const rest = restOf(i);
       const { prog, loc } = ensure("display", i.materials, i.lights, i.fields, rest, i.screen !== null, i.tilt !== null, i.camera ? "perspective" : "ortho", !!i.air, kind, undefined, i.sheetMm !== undefined);
       prunePictures(i.materials, i.fields);
-      const unit = bindUniforms(prog!, loc, i, rest);
+      const unit = bindUniforms(prog, loc, i, rest);
       if (uniforms.t !== undefined) gl.uniform1f(loc("uProbeT"), uniforms.t);
       if (uniforms.foot) gl.uniformMatrix2fv(loc("uProbeF"), false, uniforms.foot);
       // Both images are made on the free unit, so no unit a draw bound is touched; the input is bound last.
@@ -1480,11 +1503,7 @@ export function createShade(gl: WebGL2RenderingContext, float: boolean, finish =
     dispose() {
       for (const t of pictures.values()) Object.values(t).forEach((tex) => gl.deleteTexture(tex));
       pictures = new Map();
-      for (const b of Object.values(built)) {
-        if (b.prog) gl.deleteProgram(b.prog);
-        b.prog = null;
-        b.key = "";
-      }
+      for (const kept of Object.values(built)) for (const b of kept.splice(0)) gl.deleteProgram(b.prog);
     },
   };
 }

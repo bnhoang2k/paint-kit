@@ -14,12 +14,14 @@
 // timed at Task 28 fix round 1 (SwiftShader): -t "haze page passes" 6 rows, 99 s; -t "fails|ortho|refuses" 8 rows, 100 s.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { open } from "../../../src/checks/frames.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
+import { once } from "../../once.ts";
 import { lawLine, lawStatus, partText, partsAt } from "../../verdict.ts";
+import { seedsToRun } from "../seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 let server: { url: string; close(): Promise<void> };
@@ -44,10 +46,12 @@ async function hazeOn(rel: string, seed: number, scheme: "light" | "dark", query
   console.log(`${rel}${query ? `?${query}` : ""} seed ${seed} ${scheme}: ${part.line}`);
   return part;
 }
+/** The healthy wavy sea, read once for its three faults. */
+const honestSea = once(() => hazeOn("test/pages/ocean-analytic.html", 1, "light"));
 const BOTH = ["light", "dark"] as const;
 
 describe("the haze law", () => {
-  it.each([1, 2, 3].flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))(
+  it.each(seedsToRun().flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))(
     "(a), (b) and (c) the haze page passes the haze law: seed $seed $scheme",
     async ({ seed, scheme }) => {
       const part = await hazeOn("test/pages/haze", seed, scheme);
@@ -55,14 +59,13 @@ describe("the haze law", () => {
       expect(partsAt(part, "pass", "abc"), part.line).toEqual(["a", "b", "c"]);
       expect(lawStatus(part, "haze")).toBe("pass");
     },
-    120_000,
   );
 
   it.each(BOTH)("fog-constant-grey (a fixed grey in place of the sky's light) fails (b): seed 1 %s", async (scheme) => {
     const part = await hazeOn("test/faults/fog-constant-grey", 1, scheme);
     expect(part.status, part.line).toBe("fail");
     expect(partText(part, "b", "fail")).toMatch(/^the haze does not follow the sky's tokens: .* moves 0(\.0+)? of the sky's own change/);
-  }, 120_000);
+  });
 
   it.each(BOTH)("haze-screen-gradient (the haze reads the painted camera's distance) fails (c) alone: seed 1 %s", async (scheme) => {
     const part = await hazeOn("test/faults/haze-screen-gradient", 1, scheme);
@@ -71,7 +74,7 @@ describe("the haze law", () => {
     // Under the camera it was painted with, the fault is the honest haze: (a) and both halves of (b) pass.
     expect(partsAt(part, "fail", "ab"), "only (c) fails").toEqual([]);
     expect(partsAt(part, "partial", "ab"), "(a) and (b) pass, not partial").toEqual([]);
-  }, 120_000);
+  });
 
   it.each(BOTH)("haze-screen-row (the haze reads the screen row, not the distance) fails (c) on its row half: seed 1 %s", async (scheme) => {
     const part = await hazeOn("test/faults/haze-screen-row", 1, scheme);
@@ -80,14 +83,14 @@ describe("the haze law", () => {
     expect(partText(part, "c", "fail")).toMatch(/^.*the fit against the screen row holds/);
     // It reads the row, not the distance, so (a) fails too.
     expect(partsAt(part, "fail", "a")).toEqual(["a"]);
-  }, 120_000);
+  });
 
   it("under the ortho camera the haze law reads partial and names the camera: ?camera=ortho, seed 1 light", async () => {
     const part = await hazeOn("test/pages/haze", 1, "light", "camera=ortho");
     expect(part.status, part.line).toBe("partial");
     expect(lawStatus(part, "haze"), part.line).toBe("partial");
     expect(lawLine(part, "haze")).toMatch(/the page draws through the ortho camera .*; this law needs rays whose distance to the plane differs/);
-  }, 120_000);
+  });
 
   it("paint() refuses an air whose density is negative or not finite, with its named error", async () => {
     const h = await open(target("test/pages/haze"), { seed: 1 }, {});
@@ -103,7 +106,7 @@ describe("the haze law", () => {
     } finally {
       await h.close();
     }
-  }, 120_000);
+  });
 
   // Task 2c: `__paint.setAir` sets uAir with no recompile; the haze law reads the page beside itself with density 0.
   it("__paint.setAir({ density: 0 }) draws the air-off frame, null puts the page's air back; a page with no air and the fallback return false", async () => {
@@ -128,7 +131,7 @@ describe("the haze law", () => {
     } finally {
       await h.close();
     }
-  }, 120_000);
+  });
 
   it("__paint.setAir returns false on a paint with no air and changes nothing", async () => {
     const h = await open(target("test/pages/haze", "camera=ortho"), { seed: 1 }, {});
@@ -140,7 +143,7 @@ describe("the haze law", () => {
     } finally {
       await h.close();
     }
-  }, 120_000);
+  });
 
   it("the fallback (no WebGL) returns false from setAir and unbounded", async () => {
     const h = await open(target("test/pages/haze"), { seed: 1 }, { webgl: false });
@@ -150,7 +153,7 @@ describe("the haze law", () => {
     } finally {
       await h.close();
     }
-  }, 120_000);
+  });
 
   it("__paint.unbounded() is true on a page whose field runs past the sheet (the haze page's ground, the sea) and false on one that does not", async () => {
     const h = await open(target("test/pages/haze"), { seed: 1 }, {});
@@ -165,7 +168,7 @@ describe("the haze law", () => {
     } finally {
       await flat.close();
     }
-  }, 120_000);
+  });
 
   // The wavy page (test/pages/ocean-analytic.html, bar 15's sea) and bar 15 itself: the law reads every pixel the sea covers
   // (the field runs to the horizon, so past the sheet too), at the page's own air except (c), which reads its tipped view at a test density
@@ -177,17 +180,17 @@ describe("the haze law", () => {
     expect(lawLine(part, "haze")).toMatch(/\(a\) .*; \(b\) .*; \(b\) .*; \(c\) .*test air density/);
     expect(part.measured["haze.fit"]).toBeLessThan(0.033);
     expect(part.measured["haze.darkFit"]).toBeLessThan(0.033);
-  }, 120_000);
+  });
 
   it.each([
     { fault: "fog-constant-grey", want: /\(a\) FAIL.*\(b\) FAIL: the haze does not follow/ },
     { fault: "haze-screen-gradient", want: /\(c\) FAIL/ },
     { fault: "haze-screen-row", want: /\(a\) FAIL.*\(c\) FAIL/ },
   ])("the wavy sea page: $fault fails; honest it passes (a), (b) and (c): seed 1 light", async ({ fault, want }) => {
-    const honest = await hazeOn("test/pages/ocean-analytic.html", 1, "light");
+    const honest = await honestSea();
     expect(honest.status, honest.line).toBe("pass");
     const f = await hazeOn("test/pages/ocean-analytic.html", 1, "light", `fault=${fault}`);
     expect(f.status, f.line).toBe("fail");
     expect(f.line).toMatch(want);
-  }, 120_000);
+  });
 });

@@ -45,8 +45,8 @@ describe("hookPacked transfer", () => {
   });
 
   it("packs each long all-number array into its narrowest exact kind", () => {
-    const p = packResult({ a: ramp(64, (i) => i), b: ramp(64, (i) => i - 1), c: ramp(64, (i) => i / 3), d: ramp(64, () => -0) }, 8) as Record<string, Record<string, unknown>>;
-    expect([p.a![PACKED_KEY], p.b![PACKED_KEY], p.c![PACKED_KEY], p.d![PACKED_KEY]]).toEqual(["u8", "f32", "f64", "f32"]);
+    const p = packResult({ a: ramp(64, (i) => i), b: ramp(64, (i) => i - 1), c: ramp(64, (i) => i / 3), d: ramp(64, () => -0), e: ramp(64, (i) => Math.fround(i / 3)) }, 8) as Record<string, Record<string, unknown>>;
+    expect(["a", "b", "c", "d", "e"].map((k) => p[k]![PACKED_KEY])).toEqual(["u8", "f16", "f64", "f16", "f32"]);
   });
 
   it("packs arrays of equal-length number tuples (dir's pairs) and gives back plain tuples", () => {

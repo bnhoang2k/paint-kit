@@ -2,8 +2,8 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { PLAYWRIGHT_MISSING, PREVIEW_LINE, PREVIEW_VERDICT, closeBrowsers, glMode, parseGlMode, playwrightOrNull, setGlMode } from "../checks/harness.ts";
-import { UsageError, gate, type GateOpts } from "../checks/gate.ts";
-import { REPO_ROOT } from "../checks/root.ts";
+import { UsageError, REPO_ROOT } from "../checks/root.ts";
+import { gate, type GateOpts } from "../checks/gate.ts";
 import { exportSwatch, seedOf as exportSeedOf, sizeOf } from "../checks/export-write.ts";
 import { makeSheet } from "../checks/sheet.ts";
 import type { Law } from "../engine/types.ts";
@@ -20,13 +20,14 @@ Commands:
   gate <bar-folder | page.html>   run every check on one bar or page (outside the kit: under an init folder)
   gate --all                      run every bars/* and controls/*
   gate ... --checks <name,name>   run only these checks: render, palette, banding-grain, still, hygiene,
-                                  relight, detail, text-contrast, flash, parts
+                                  relight, detail, text-contrast, flash, parts, export
   gate ... --seeds <n,n>          run a bar at only these of its bar.json seeds (not with --all)
   gate ... --views <name,name>    run the per-view checks (relight, text-contrast, banding-grain) in only these
                                   bar.json views; "default" is the page's own query (not with --all)
-  gate ... --schemes <light,dark> run relight in only these colour schemes
-  gate ... --laws <law,law>       run relight on only these laws, in place of the page's declared ones
-                                  A part run says what it left out; the page passes when every part passes.
+  gate ... --schemes <light,dark> run relight and detail in only these colour schemes
+  gate ... --laws <law,law>       run relight and detail on only these laws, in place of the page's declared ones
+                                  A part run says what it left out; the page passes when every part passes
+                                  (a part whose checks all skip the page says "nothing measured", exits 1 and leaves the rest as they are).
   gate ... --gl metal             PREVIEW: draw on the machine's GPU (ANGLE Metal), not SwiftShader. Faster, but
                                   the thresholds were measured on SwiftShader, so the verdict is "preview", never
                                   "passed", and the exit code is 2. PK_GL=metal does the same for scripts.
@@ -41,7 +42,7 @@ Commands:
                                   --size is the short side, 64 to 4096 (default 1024), the long side
                                   follows the view's aspect; --seed defaults to the swatch's first
 
-Exit: 0 passed, 1 failed or partial, 2 usage or a preview run (--gl metal).
+Exit: 0 passed, 1 failed, partial or nothing measured, 2 usage or a preview run (--gl metal).
 `;
 
 function usage(msg?: string): never {
@@ -128,7 +129,10 @@ if (cmd === "gate") {
         if (statSync(d).isDirectory() && existsSync(path.join(d, "index.html"))) targets.push(d);
       }
     }
-    if (targets.length === 0) console.log("nothing to gate: no bars/* or controls/* with an index.html");
+    if (targets.length === 0) {
+      console.error("nothing to gate: no bars/* or controls/* with an index.html");
+      process.exit(1);
+    }
   } else targets.push(words[0]!);
 
   let code = 0;

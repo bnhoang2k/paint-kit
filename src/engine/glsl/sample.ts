@@ -1,6 +1,6 @@
 // The one helper the shade pass reads the sheet through under a perspective camera (Phase 4 Task 28 part D1, the owner's
 // threeway handoff HO-1). Stitched into the shade source only on a page with a perspective camera (`shadeSource`'s
-// `camera`, before GLSL_SURF so inkAt can call it): the ortho camera compiles none of it and reads the sheet as before.
+// `camera`, before glslSurf so inkAt can call it): the ortho camera compiles none of it and reads the sheet as before.
 //
 // derive.ts mips the sheet, the direction image and the derived images after each sheet change; this file reads them by
 // the pixel's footprint:

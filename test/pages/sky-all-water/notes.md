@@ -13,7 +13,7 @@ sky from `lights.artistSky`. Nothing here is a look value: the page tests the la
 - `?stripe=1` (builder): a matte in slot 1 on the box x -0.03 to 0.03, y 0.1 to 0.13 (short-side units). Fixed from the
   brief's condition "one matte stripe under MIN_SET_PX (400 px)", so it must hold some but under 400 pixels. The first
   box tried, 0.02 x 0.002, held 0 px (under one texel); the second reads 194 px. The law's limits were not touched.
-- `?fault=<name>` plants an engine test fault (paint.ts `TEST_FAULTS`).
+- `?fault=<name>` plants an engine test fault (faults.ts `TEST_FAULTS`).
 
 ## Why the page reads as it does
 

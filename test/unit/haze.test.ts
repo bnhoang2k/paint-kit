@@ -2,11 +2,12 @@
 // of `pkAirKeep` and `horizonDirOf`, with the edge where the view runs straight along up; the haze's sky read a hair
 // above the horizon (`HORIZON_LIFT`); and the shade source with and without air, under each camera, with and without a
 // surround. That a paint with no air draws exactly as before is the frame baseline's quick set (its pages have no air).
-// Part B: the haze law's pure parts (src/checks/laws/haze.ts): `lineFit`, `hazePitched`, `hazeLight`, `moveShare`,
-// `lnTo` and the verdict `hazeVerdict` on built readings.
+// Part B: the haze law's pure parts (src/checks/laws/haze.ts): `lineFit`, `hazePitched`, `hazeLight`, `moveShare`
+// and the verdict `hazeVerdict` on built readings.
 import { describe, expect, it } from "vitest";
+import { threshold } from "../../src/checks/threshold.ts";
 import { cameraRay } from "../../src/engine/camera.ts";
-import { HAZE_MIN_SHARE, HAZE_PITCH, hazeLight, hazeLightFn, hazeMeasured, hazePitched, fitKeep, HAZE_MIN_CONTRAST, HALF_MIN_NORMAL, hazeTestDensity, hazeTestSpan, hazeVerdict, keepHatLn, lineFit, lnTo, moveOfAir, moveShare, type HazeReading, type SlotFit } from "../../src/checks/laws/haze.ts";
+import { HAZE_MIN_SHARE, HAZE_PITCH, hazeLight, hazeLightFn, hazeMeasured, hazePitched, fitKeep, HAZE_MIN_CONTRAST, HALF_MIN_NORMAL, hazeTestDensity, hazeTestSpan, hazeVerdict, keepHatLn, lineFit, moveOfAir, moveShare, type HazeReading, type SlotFit } from "../../src/checks/laws/haze.ts";
 import { buildRamp } from "../../src/engine/palette.ts";
 import { artistColours, artistRadiance, artistSky, type ArtistSkyOptions } from "../../src/engine/lights/artist-sky.ts";
 import { skyColours } from "../../src/engine/lights/sky.ts";
@@ -26,6 +27,9 @@ const unit = (a: Vec3): Vec3 => {
   const l = len(a);
   return [a[0] / l, a[1] / l, a[2] / l];
 };
+
+/** The law's own limit on the fit. */
+const FIT = threshold("relight.hazeFit", null);
 
 describe("PaintOptions.air: checkAir", () => {
   it("unset or null is no air; a valid air is copied", () => {
@@ -366,7 +370,7 @@ describe("the haze law (part B): pure parts", () => {
     }
   });
 
-  it("lnTo and moveShare: an honest haze gives ln |C - H| a line in d of slope -density x metres, and a move of 1 - keep", () => {
+  it("moveShare: an honest haze moves with the sky by 1 - keep, and a grey one by nothing", () => {
     const H: Vec3 = [0.4, 0.5, 0.6];
     const H2: Vec3 = [0.2, 0.3, 0.9];
     const C0: Vec3 = [0.7, 0.6, 0.3];
@@ -376,10 +380,6 @@ describe("the haze law (part B): pure parts", () => {
     const frame = (f: (i: number, k: number) => number) => Float32Array.from({ length: 4 * n }, (_, j) => ((j & 3) === 3 ? 1 : f(j >> 2, j & 3)));
     const declared = frame((i, k) => C0[k]! * keep[i]! + H[k]! * (1 - keep[i]!));
     const set = { slot: 0, p: Int32Array.from({ length: n }, (_, i) => i), d, row: Float32Array.from({ length: n }, (_, i) => i) };
-    const l = lnTo(declared, set, H);
-    const f = lineFit(l.d, l.ln)!;
-    expect(f.slope).toBeCloseTo(-1, 4);
-    expect(f.misfit).toBeLessThan(1e-3);
     // (b1): on = C0 keep + H (1 - keep), off = C0 keep; after the swap the same with H2.
     const off = frame((i, k) => C0[k]! * keep[i]!);
     const onS = frame((i, k) => C0[k]! * keep[i]! + H2[k]! * (1 - keep[i]!));
@@ -422,7 +422,7 @@ describe("the haze law (part B): pure parts", () => {
 });
 
 describe("the haze law (part B): hazeVerdict", () => {
-  const lim = { fit: 0.039, move: 0.5 };
+  const lim = { fit: FIT, move: threshold("relight.hazeMove", null) };
   const fit = (misfit: number, slope = -1): SlotFit["fit"] => ({ slope, misfit, n: 1000 });
   const slotsOf = (misfit: number, slope = -1, row?: number): SlotFit[] => [0, 1].map((slot) => ({ slot, px: 1000, fit: fit(misfit, slope), ...(row === undefined ? {} : { row: fit(row) }) }));
   const honest = (): Extract<HazeReading, { sky: number }> => ({ sky: 2, near: slotsOf(0.01), move: { share: 1, raw: 0.73, predicted: 0.73, px: 5000 }, dark: slotsOf(0.001), pitch: { camera: { kind: "ortho" }, deg: HAZE_PITCH, slots: slotsOf(0.015, -1, 0.18) } });
@@ -436,7 +436,7 @@ describe("the haze law (part B): hazeVerdict", () => {
   });
 
   it("(a) fails on a misfit at or over the limit", () => {
-    const v = hazeVerdict({ ...honest(), near: slotsOf(0.039) }, lim);
+    const v = hazeVerdict({ ...honest(), near: slotsOf(FIT) }, lim);
     expect(v.status).toBe("fail");
     expect(partText(v, "a", "fail")).toMatch(/^the ground does not fade/);
   });
@@ -524,14 +524,6 @@ describe("the haze law reads an artist sky per pixel (Phase 4 Task 2 part B)", (
     // Against dH 1 and dH 2: shares 0.5 and 0.25, mean 0.375.
     expect(moveShare(far, on, off, onS, off, [1, 0, 0, 2, 0, 0])).toBeCloseTo(0.375, 12);
   });
-
-  it("lnTo: per-pixel colours (3 numbers a pixel) measure each pixel against its own", () => {
-    const s = { slot: 0, p: Int32Array.from([0, 1]), d: Float32Array.from([1, 2]), row: Float32Array.from([0, 1]) };
-    const data = [1, 1, 1, 1, 3, 3, 3, 1];
-    const l = lnTo(data, s, [0, 1, 1, 1, 3, 3]);
-    expect(l.ln[0]).toBeCloseTo(Math.log(1), 12);
-    expect(l.ln[1]).toBeCloseTo(Math.log(2), 12);
-  });
 });
 
 describe("the haze law reads any surface: keepHat", () => {
@@ -553,9 +545,6 @@ describe("the haze law reads any surface: keepHat", () => {
     const f = lineFit(l.d, l.ln)!;
     expect(f.slope).toBeCloseTo(-1.2, 4);
     expect(f.misfit).toBeLessThan(1e-4);
-    // The old reading (ln |C - H| against d) does not fit the same frame: the surface's own spread is in it.
-    const old = lnTo(on, set, H);
-    expect(lineFit(old.d, old.ln)!.misfit).toBeGreaterThan(0.3);
   });
 
   it("a grey haze does not fit: its keepHat is no exponential of d", () => {
@@ -564,7 +553,7 @@ describe("the haze law reads any surface: keepHat", () => {
     const off = frame(waves);
     const on = frame((i, k) => waves(i, k) * keep[i]! + G * (1 - keep[i]!));
     const f = fitKeep(on, off, [set], H, false)[0]!;
-    expect(f.fit!.misfit).toBeGreaterThan(0.039);
+    expect(f.fit!.misfit).toBeGreaterThan(FIT);
   });
 
   it("a pixel whose air-off colour is the haze's light is left out (no haze to read)", () => {
@@ -601,11 +590,11 @@ describe("the haze law reads any surface: keepHat", () => {
   });
 
   it("a slot offering MIN_SET_PX that counts fewer is short (partial); one offering fewer is left out", () => {
-    const off = frame((i, k) => H[k]!);
+    const off = frame((_, k) => H[k]!);
     const f = fitKeep(off, off, [set, { ...set, slot: 1, p: set.p.slice(0, 10), d: d.slice(0, 10), row: set.row.slice(0, 10) }], H, false);
     expect(f.map((x) => x.slot)).toEqual([0]);
     expect(f[0]).toMatchObject({ short: true, fit: null });
-    const v = hazeVerdict({ sky: 0, near: f, move: { notRead: "x" }, dark: { notRead: "x" }, pitch: { notRead: "x" } }, { fit: 0.039, move: 0.5 });
+    const v = hazeVerdict({ sky: 0, near: f, move: { notRead: "x" }, dark: { notRead: "x" }, pitch: { notRead: "x" } }, { fit: FIT, move: 0.5 });
     expect(v.status).toBe("partial");
     expect(partText(v, "a", "partial")).toMatch(/^slot 0 counts under/);
   });
@@ -626,15 +615,14 @@ describe("the haze law reads any surface: keepHat", () => {
 
   it("(c) names a tip down when the tip up had no slot", () => {
     const f = [{ slot: 0, px: 1000, fit: { slope: -1, misfit: 0.01, n: 1000 }, row: { slope: -1, misfit: 0.2, n: 1000 } }];
-    const v = hazeVerdict({ sky: 0, near: [], move: { notRead: "x" }, dark: { notRead: "x" }, pitch: { camera: { kind: "ortho" }, deg: -HAZE_PITCH, slots: f } }, { fit: 0.039, move: 0.5 });
+    const v = hazeVerdict({ sky: 0, near: [], move: { notRead: "x" }, dark: { notRead: "x" }, pitch: { camera: { kind: "ortho" }, deg: -HAZE_PITCH, slots: f } }, { fit: FIT, move: 0.5 });
     expect(v.line).toMatch(/camera tipped down 20 degrees/);
     expect(v.measured["haze.pitchDeg"]).toBe(-HAZE_PITCH);
   });
 
   it("the (c) test span and density follow from the read error, the limit and the view's farthest distance", () => {
-    // 1.5 x sqrt(12) x 2^-9 / 0.039
-    expect(hazeTestSpan(0.039)).toBeCloseTo((1.5 * Math.sqrt(12) * 2 ** -9) / 0.039, 12);
-    expect(hazeTestSpan(0.039)).toBeCloseTo(0.26, 2);
+    expect(hazeTestSpan(FIT)).toBeCloseTo((1.5 * Math.sqrt(12) * 2 ** -9) / FIT, 12);
+    expect(hazeTestSpan(0.04)).toBeCloseTo(0.2537, 4);
     // keep falls to 0.5 at the farthest read distance
     const d = 0.235;
     const metres = 400;

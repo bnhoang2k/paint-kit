@@ -16,8 +16,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, resolveTarget, runEntry, seedsOf } from "../../src/checks/gate.ts";
-import { gate, viewTarget, allViews } from "../../src/checks/gate.ts";
+import { CHECKS } from "../../src/checks/gate.ts";
+import { resolveTarget, seedsOf, viewTarget, allViews } from "../../src/checks/target.ts";
+import { gate } from "../../src/checks/gate.ts";
 import { checkScheme } from "../../src/checks/relight.ts";
 import type { Law } from "../../src/engine/types.ts";
 import { closeBrowsers } from "../../src/checks/harness.ts";
@@ -27,6 +28,7 @@ import { SCHEMES, type Scheme } from "../../src/checks/types.ts";
 import { lawLine, lawStatus } from "../verdict.ts";
 import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 import { expectMudFault } from "./mud-fault.ts";
+import { seedsToRun } from "./seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 let server: { url: string; close(): Promise<void> };
@@ -223,7 +225,7 @@ describe("faults: planted faults on kept bars", () => {
 
   // One test per fault folder and seed (Task 2e split): each runs alone in under 120 s. Each asserts at its own seed
   // what the old row asserted at every seed.
-  const FAULT_SEEDS = FAULTS.flatMap(([folder, named, law]) => [1, 2, 3].map((seed) => [folder, named, law ?? "whole check", seed] as [string, Check, Law | "whole check", number]));
+  const FAULT_SEEDS = FAULTS.flatMap(([folder, named, law]) => seedsToRun().map((seed) => [folder, named, law ?? "whole check", seed] as [string, Check, Law | "whole check", number]));
   it.each(FAULT_SEEDS)("%s fails %s (%s) at seed %i", async (folder, named, law, seed) => {
     const dir = path.join(ROOT, "test/faults", folder);
     expect(seedsOf(resolveTarget(dir, {}, server.url))).toEqual([1, 2, 3]);
@@ -245,12 +247,11 @@ describe("faults: planted faults on kept bars", () => {
         expect(r.line.match(/at the close view: 0\.07324 mm per px, the centre 640 x 640 of 8192 x 8192/g)?.length, `${folder} seed ${seed}: ${r.line}`).toBe(2);
         // A blank albedo view would also fail the rise; this bound guards against it. Rule: the kit's zero-side convention, from thresholds.json
         // relight.reliefDiffSwatch ("when the planted faults read 0 the threshold is half the weakest honest swatch reading"), here half the lowest fault
-        // share. Blank side: the wood page with no field read at this view (0.07324 mm per px, 8192 x 8192) reads a share of exactly 0 at detail 0, light
-        // and dark (a flat albedo: the dial has added nothing; at detail 0.5 and 1 the matte's own colour variation reads 0.006 to 0.011, so the blank
-        // reading used is the detail 0 one). Lowest fault share: 0.0011 (detail-wood-colour-flat, seed 2, light). Bound 0.0011 / 2 = 0.00055, a margin
-        // of 2 x over the lowest fault reading; the blank side reads 0. No hook was added.
+        // share. Blank side: the wood page with no field read at this view reads a share of exactly 0 at detail 0, light and dark (a flat albedo: the
+        // dial has added nothing). Lowest fault share: 0.1028 (detail-wood-colour-flat, seed 3, light, detail 0.5). Bound 0.1028 / 2 = 0.051. It was
+        // 0.0011 / 2 until 2026-12-26, read on a page opened at 8192 x 8192, whose stretched canvas blurred the fine structure away (detail.ts `showClose`).
         for (const scheme of ["light", "dark"])
-          for (const k of ["share.0", "share.0.5", "share.1"]) expect(r.measured[`${k}.${scheme}`], `${folder} seed ${seed} ${k}.${scheme}`).toBeGreaterThan(0.00055);
+          for (const k of ["share.0", "share.0.5", "share.1"]) expect(r.measured[`${k}.${scheme}`], `${folder} seed ${seed} ${k}.${scheme}`).toBeGreaterThan(0.051);
         for (const scheme of ["light", "dark"])
           expect(r.line, `${folder} seed ${seed}: ${r.line}`).toMatch(new RegExp(`${scheme}: the high-frequency share does not rise (strictly with the dial|enough)[: ]`));
       }
@@ -282,9 +283,9 @@ describe("faults: planted faults on kept bars", () => {
           expect(r.measured[`falloff.outsideDiff.${scheme}`], `${folder} seed ${seed} ${scheme}`).toBeGreaterThan(threshold("relight.ambientBand", null));
           if (high) expect(r.measured[`falloff.outsideRing.${scheme}`], `${folder} seed ${seed} ${scheme}`).toBeLessThan(1.5);
         }
+      // A mud fault must also meet the mud rule: its lower scheme reading is at most 0.75 of the floor.
+      if (folder.startsWith("text-contrast-")) expectMudFault(r, null);
     }
-    // A mud fault must also meet the mud rule: its lower scheme reading is at most 0.75 of the floor.
-    if (folder.startsWith("text-contrast-")) expectMudFault(await runEntry(entry, t, {}), [seed]);
   });
 });
 
@@ -302,7 +303,7 @@ describe("faults: a new law's planted faults on a second page", () => {
 // Phase 5 Task 8: a plain page that never calls paint draws nothing; the plain skip lives in checks that need the hook, so render reads it as
 // PARTIAL (no window.__paint hook), which the gate never counts as a pass. Pinned apart: the row table above wants status "fail".
 describe("faults: a plain page that never paints", () => {
-  it.each([1, 2, 3])("render-trim_paint-plain-no-paint does not pass render at seed %i", async (seed) => {
+  it.each(seedsToRun())("render-trim_paint-plain-no-paint does not pass render at seed %i", async (seed) => {
     const dir = path.join(ROOT, "test/faults/render-trim_paint-plain-no-paint");
     const r = await CHECKS.find((c) => c.name === "render")!.run(resolveTarget(dir, { seeds: [seed] }, server.url), { seed });
     console.log(`render-trim_paint-plain-no-paint seed ${seed}: ${r.status} | ${r.line}`);

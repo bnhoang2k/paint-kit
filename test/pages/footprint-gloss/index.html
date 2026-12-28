@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit footprint-gloss</title>
+<!-- Glossy materials' own fine detail under a camera: one flat plane to the horizon in one material, under
+     footprint-cloth's sun, sky and low camera (its notes.md has their reasons). `?m=sheen` (the default: polished metal
+     with brushing lines, roughness 0.08, anisotropy 0.5), `?m=glass` (frosted glass with its etch), `?m=foil` or
+     `?m=film` (their grain; the foil's narrow grooves show it most). Detail 1, so the detail is at its strongest.
+     gloss.test.ts turns the camera by half a pixel and reads how much the far part of the plane flickers, and that its
+     light stays. -->
+<style>
+  :root {
+    --ground: oklch(0.93 0.02 85);
+    --ink: oklch(0.48 0.13 250);
+    --accent: oklch(0.8 0.06 230);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: oklch(0.3 0.02 70);
+      --ink: oklch(0.62 0.12 250);
+      --accent: oklch(0.8 0.05 230);
+    }
+  }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  // test/pages/sky's low camera (its notes have the derivation).
+  const CAMERA = { kind: "perspective", eye: [0, -0.72596, 0.13211], target: [0, 0, 0], up: [0, 0, 1], fovY: 40 };
+  // footprint-cloth's sun: straight ahead, 10.3486 degrees up.
+  const SUN = { dir: [0, 0.98373, 0.17964], level: 0.85, kelvin: 3500 };
+
+  // Flat and covered everywhere. The shade chunk only says that the sheet runs on past its edges (PK_FIELD_UNBOUNDED), so
+  // the plane reaches the horizon.
+  const plane = {
+    ...fields.shape({ writes: ["height", "coverage", "slot"], uniforms: {}, glsl: "vec4 field(vec2 uv, vec2 q) { return vec4(0.0, 1.0, 0.0, 0.0); }\n" }),
+    shade: { glsl: "#define PK_FIELD_UNBOUNDED\n", uniforms: {} },
+  };
+  const MATERIALS = {
+    sheen: () => materials.sheen({ roughness: 0.08, anisotropy: 0.5 }),
+    glass: () => materials.glass({ frost: 0.02 }),
+    foil: () => materials.foil({ spacing: 1.6, orders: 3, pull: 0.3, pullTarget: "nearest" }),
+    film: () => materials.film({ range: [200, 600], ior: 1.4, base: "dielectric", pull: 0.3, pullTarget: "nearest" }),
+  };
+
+  const q = new URLSearchParams(location.search);
+  window.painter = paint(document.querySelector("canvas"), {
+    seed: Number(q.get("seed") ?? 1),
+    camera: CAMERA,
+    detail: 1,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [plane],
+    materials: [MATERIALS[q.get("m") ?? "sheen"]()],
+    lights: [lights.sun(SUN), lights.ambient(0.15), lights.sky({ level: 0.95, zenith: 1, horizon: 0.5 })],
+  });
+</script>
+</body>
+</html>

@@ -75,3 +75,15 @@ describe("the reflect law's glossy slots (isGlossy, on the hook's materialReport
     expect(materialReport(materials.paper({ tone: 0.25 }))).not.toHaveProperty("varnish");
   });
 });
+
+describe("a page's own material that blurs its reflection", () => {
+  it("gets the blur whatever it calls its MatOut, and a page of materials that set none does not", () => {
+    const own = (name: string, blur = `\n#ifdef PK_SURROUND_BLUR\n  ${name}.blur = 1.0;\n#endif\n `) => ({
+      ...materials.matte(),
+      id: "own",
+      glsl: `MatOut material_$(Surf s) { MatOut ${name} = matBase(s); ${name}.f0 = 0.04; ${name}.mirror = 1.0;${blur} return ${name}; }`,
+    });
+    for (const name of ["m", "o", "look"]) expect(shadeSource([own(name)], [key(), studio()]), name).toMatch(/#define PK_SURROUND_BLUR\n/);
+    expect(shadeSource([own("m", "")], [key(), studio()])).not.toMatch(/#define PK_SURROUND_BLUR\n/);
+  });
+});

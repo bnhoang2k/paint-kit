@@ -33,10 +33,10 @@
   import { paint, fields, materials, lights, fromPage } from "paint-kit";
 
   // The four regions (notes.md): centres in short-side units across x, each 0.24 wide and 0.9 tall. Slots 0 to 2 are
-  // the sheen strips (roughness 0.1, 0.4, 0.7), slot 3 the foil patch; around them the bare ground (coverage 0).
+  // the sheen strips (roughness 0.13, 0.16, 0.21), slot 3 the foil patch; around them the bare ground (coverage 0).
   const CENTRES = [-0.45, -0.15, 0.15, 0.45];
   const HALF = [0.12, 0.45];
-  const ROUGH = [0.1, 0.4, 0.7];
+  const ROUGH = [0.13, 0.16, 0.21];
   // The foil's grooves run up the page (90 degrees from +x), as foil.html's left half.
   const GROOVE = [0, 1];
   // The studio (notes.md): one panel straight overhead, 150 x 8 degrees, a 6500 K light at radiance 3, at distance 0.3.

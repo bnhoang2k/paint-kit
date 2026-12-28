@@ -2,7 +2,7 @@
 // they make (src/engine/kit.ts) and `__paint.parts()` reports each field, material and light with the factory that
 // made it, or null for a custom one. The gate prints one `note` line from it before the checks, so a page whose own
 // material carries the look never reads as a kit page that passed. The relight check reads the same report to apply
-// a custom material's laws to it (relight.ts, header, "Custom materials").
+// a custom material's laws to it (laws/custom.ts).
 //
 // The `parts` check (Task 40, spec 39: "A bar with `kitOnly: true` fails its gate when any part is custom") turns the
 // same report into a verdict, on a bar whose bar.json sets `kitOnly: true` and on no other page (`applies`). It fails
@@ -75,7 +75,7 @@ export async function pagePartsLine(target: Target, opts: CheckOpts): Promise<st
 /**
  * The `parts` verdict on a kit-only bar's report: pass when every part came from the kit (the line names them, as
  * `partsLine` does), fail when any is custom (the line names each, with `customParts`' text), partial with `PARTS_OLD`
- * when the engine cannot report its parts, and partial with the no-hook reason when the page has no `__paint`
+ * when the engine cannot report its parts or reports none, and partial with the no-hook reason when the page has no `__paint`
  * (`"no hook"`, what `readParts` returns). `measured`: how many parts are from the kit and how many are custom.
  */
 export function partsVerdict(p: PageParts | null | typeof NO_HOOK_READ): CheckResult {
@@ -88,7 +88,8 @@ export function partsVerdict(p: PageParts | null | typeof NO_HOOK_READ): CheckRe
     const count = custom.length === 1 ? "1 part is" : `${custom.length} parts are`;
     return { name: "parts", status: "fail", line: `parts: the bar sets kitOnly, but ${count} custom: ${custom.join(", ")}`, measured };
   }
-  return { name: "parts", status: "pass", line: `parts: every part is from the kit: ${kit.length ? kit.join(", ") : "nothing"}`, measured };
+  if (!kit.length) return { name: "parts", status: "partial", line: "parts: the page reports no part at all, so none can be from the kit", measured };
+  return { name: "parts", status: "pass", line: `parts: every part is from the kit: ${kit.join(", ")}`, measured };
 }
 
 /** Whether `parts` runs: only on a bar whose bar.json sets `kitOnly: true`. Every other page skips with the reason. */

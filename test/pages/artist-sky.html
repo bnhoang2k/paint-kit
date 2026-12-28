@@ -33,7 +33,7 @@
   html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
   canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 </style>
-<!-- `fault=<name>` plants an engine test fault by name (paint.ts TEST_FAULTS), for the law rows that must catch it. Off by default. -->
+<!-- `fault=<name>` plants an engine test fault by name (faults.ts TEST_FAULTS), for the law rows that must catch it. Off by default. -->
 <script>{ const f = new URLSearchParams(location.search).get("fault"); if (f) globalThis.__PAINT_TEST_FAULT = f; }</script>
 <script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
 </head>

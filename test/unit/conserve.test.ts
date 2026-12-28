@@ -1,7 +1,8 @@
 // The conserve law's verdict on fixed readings (Phase 4 Task 3): a pure function of the rows a reading holds.
 // The limits here are test values, not the kit's: the verdict's logic is what is under test.
 import { describe, expect, it } from "vitest";
-import { AZIMUTHS, FILL_TILTS, SEAM_DEG, U_SET, azimuthFrame, channelRatios, conserveVerdict, directionAt, fresnelAt, type ConserveReading } from "../../src/checks/laws/conserve.ts";
+import { AZIMUTHS, FILL_TILTS, SEAM_DEG, U_SET, azimuthFrame, channelRatios, conserveVerdict, directionAt, fresnelAt, readConserve, type ConserveReading } from "../../src/checks/laws/conserve.ts";
+import type { Ctx } from "../../src/checks/laws/ctx.ts";
 import { partText } from "../verdict.ts";
 
 const LIM = { bound: 0.01, fresnel: 0.05, seam: 0.02 };
@@ -127,5 +128,25 @@ describe("the reading's geometry", () => {
   it("F is 1 at the horizon and 0.02 straight down", () => {
     expect(fresnelAt(0)).toBe(1);
     expect(fresnelAt(90)).toBeCloseTo(0.02, 12);
+  });
+});
+
+describe("readConserve", () => {
+  /** An artist's sky with a second bounce, whose probe answers `radiance` in every direction. */
+  const page = (radiance: [number, number, number]): Ctx => {
+    const tone = { token: "--sky", strength: 1 };
+    const hook = async (expr: string) =>
+      expr === "__paint.up()" ? [0, 0, 1] : expr.startsWith("__paint.surroundProbe(") ? { radiance: Array.from({ length: 400 }, () => radiance), fill: Array.from({ length: 400 }, () => radiance) } : undefined;
+    const light = { id: "artistSky", surround: true, laws: [], props: { below: "bounce", level: 1, sun: [0.5, 0, 0.8], zenith: tone, haze: tone, warm: tone, sol: tone } };
+    return { h: { hook }, lights: [light] } as unknown as Ctx;
+  };
+
+  it("does not read a sky that is black everywhere: zero over zero is not Fresnel", async () => {
+    const r = await readConserve(page([0, 0, 0]));
+    expect("notRead" in r && r.notRead).toMatch(/black in every direction/);
+  });
+
+  it("reads a sky with light in one channel", async () => {
+    expect("notRead" in (await readConserve(page([0, 0, 0.4])))).toBe(false);
   });
 });

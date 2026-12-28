@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>paint-kit ink lobe</title>
+<!-- Ink's own highlight on every material that prints it: a flat sheet, fully inked, in one material (`?m=`), under one key
+     25 degrees off straight above, so the facets lean 12.5 degrees from their brightest and the lobe's width shows. Detail 0:
+     no fine relief. ink-lobe.test.ts reads the light with the key's highlight on and off. -->
+<style>
+  :root { --ground: oklch(0.93 0.02 85); --ink: oklch(0.28 0.03 260); --accent: oklch(0.66 0.15 25); }
+  html, body { margin: 0; height: 100%; background: var(--ground); color: var(--ink); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+</style>
+<script type="importmap">{"imports":{"paint-kit":"/dist/src/engine/index.js"}}</script>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<script type="module">
+  import { paint, fields, materials, lights, fromPage } from "paint-kit";
+
+  const q = new URLSearchParams(location.search);
+  const MATERIALS = {
+    paper: () => materials.paper(),
+    matte: () => materials.matte(),
+    foil: () => materials.foil({ spacing: 1.5, orders: 2, pull: 0.3, pullTarget: "nearest" }),
+    denim: () => materials.denim(),
+    round: () => materials.sheen({ roughness: 0.3 }),
+    brushed: () => materials.sheen({ roughness: 0.28, anisotropy: 0.5 }),
+  };
+  paint(document.querySelector("canvas"), {
+    seed: 1,
+    detail: 0,
+    palette: fromPage({ ground: "--ground", ink: "--ink", accents: ["--accent"] }),
+    fields: [fields.shape({ writes: ["height", "coverage", "ink"], glsl: "vec4 field(vec2 uv, vec2 q) { return vec4(0.0, 1.0, 1.0, 0.0); }\n" })],
+    materials: [MATERIALS[q.get("m") ?? "paper"]()],
+    lights: [lights.key({ dir: [Math.sin((25 * Math.PI) / 180), 0, Math.cos((25 * Math.PI) / 180)], level: 0.9, specular: q.has("off") ? 0 : 1 })],
+  });
+</script>
+</body>
+</html>

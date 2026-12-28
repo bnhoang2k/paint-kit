@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Golden sea</title>
 <!-- Bar 15, golden sea (Phase 4 Task 8): an open sea at golden hour, the low sun's path toward the viewer, built only
-     from kit parts. fields.ocean in its analytic mode (64 waves from the seed) read by materials.water({ body, glint }),
+     from kit parts. fields.ocean (64 waves from the seed) read by materials.water({ body, glint }),
      under lights.sun and lights.artistSky, in air, seen by a low perspective camera. The headline is plain HTML over
      the sky. Every number is cited or the builder's, with its reason in notes.md. `window.painter` is the painter. -->
 <style>
@@ -50,7 +50,7 @@
   const q = new URLSearchParams(location.search);
   // A 4 m eye, a normal lens (fovY 24), the horizon 40% down the frame; the bottom row meets the sheet's near edge.
   const CAMERA = { kind: "perspective", eye: [0, -0.6554, 0.04], target: [0, 0.3446, -0.002511], up: [0, 0, 1], fovY: 24 };
-  // A fresh breeze (Beaufort 5) running in toward the eye, 20 degrees off straight on. The waves are analytic: 64 waves from the seed (`chop` is required by the field but not read in this mode).
+  // A fresh breeze (Beaufort 5) running in toward the eye, 20 degrees off straight on. The sea is 64 waves from the seed.
   const OCEAN = { wind: { speed: 10, heading: -Math.PI / 2 + 0.35 }, metres: 100 };
   // The sun 3 degrees up and 5 degrees right of the view, at golden hour's colour, at a quarter of the unit level (the owner's eye).
   const SUN = { dir: [0.08704, 0.99483, 0.05234], level: 0.25, kelvin: 3000 };

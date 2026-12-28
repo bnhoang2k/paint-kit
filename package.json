@@ -1,6 +1,6 @@
 {
   "name": "paint-kit",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "Paint web surfaces in WebGL2 that look made, not generated.",
   "private": true,
   "type": "module",
@@ -13,6 +13,8 @@
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json",
     "test:pages": "pnpm build && vitest run -c vitest.pages.config.ts",
+    "test:pages:release": "PK_SEEDS=all pnpm test:pages",
+    "test:changed": "node scripts/pick-tests.ts",
     "test:pages:steps": "node scripts/test-pages.mjs",
     "test:chip": "node scripts/chip-run.mjs",
     "test:runner": "PK_RUNNER_TEST=1 vitest run test/runner"

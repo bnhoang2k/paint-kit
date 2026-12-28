@@ -62,7 +62,7 @@ describe("mips (Phase 4 Task 28 part D1): baked detail read by the footprint, un
     expect(GLSL_SHEET_SAMPLE).toContain("textureLod(t, uv, 0.0)");
     expect(src(D1_MATS(), "ortho")).not.toContain(GLSL_SHEET_SAMPLE);
     const p = preprocess(src(D1_MATS(), "perspective"));
-    expect(p.split("pkSheetFoot(hit.sky > 0.5 ? mat2(0.0) : pkFootAxes(hit), side / uSheetSize);").length - 1).toBe(1);
+    expect(p.split("pkSheetFoot(pkFootNow, side / uSheetSize);").length - 1).toBe(1);
     // The slot is an id: level 0. The normal steps by the footprint's extent, at least K texels.
     // (Part F3, the seam normal: the level-0 texel is read once, as e0, for the slot and the straddle test.)
     expect(p).toContain("vec4 e = pkSheetRead(uSheet, sheetUv), e0 = pkSheetLevel0(uSheet, sheetUv);");

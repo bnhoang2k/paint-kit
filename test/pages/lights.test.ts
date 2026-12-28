@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
+import { lumAt } from "../../src/engine/colour.ts";
 import { lampSheetPoint, type LampOptions } from "../../src/engine/lights/lamp.ts";
 import { linearToOklch, parseCssColor, type Vec3 } from "../../src/engine/palette.ts";
 
@@ -47,7 +48,7 @@ async function withPage(opts: OpenOpts, fn: (h: PageHandle) => Promise<void>) {
   }
 }
 
-const lumAt = (f: Rgba, o: number) => (0.2126 * f.data[o]! + 0.7152 * f.data[o + 1]! + 0.0722 * f.data[o + 2]!) / 255;
+const lumaAt = (f: Rgba, o: number) => lumAt(f.data, o) / 255;
 
 /** Mean luminance of a (2r+1)-px square patch centred on a point given in page fractions. */
 function patchLum(f: Rgba, [fx, fy]: [number, number], r = 7): number {
@@ -57,7 +58,7 @@ function patchLum(f: Rgba, [fx, fy]: [number, number], r = 7): number {
   let n = 0;
   for (let y = cy - r; y <= cy + r; y++) {
     for (let x = cx - r; x <= cx + r; x++) {
-      s += lumAt(f, (y * f.w + x) * 4);
+      s += lumaAt(f, (y * f.w + x) * 4);
       n++;
     }
   }
@@ -200,7 +201,7 @@ describe("lights page", () => {
       await h.hook(glowOff);
       const off = await h.shot("lights-glow-black-off");
       let worst = 0;
-      for (const o of glowRing(on, 0, GLOW.radius)) worst = Math.max(worst, lumAt(on, o) - lumAt(off, o));
+      for (const o of glowRing(on, 0, GLOW.radius)) worst = Math.max(worst, lumaAt(on, o) - lumaAt(off, o));
       console.log(`lights glow on black: worst brightening ${(worst * 255).toFixed(2)}/255`);
       expect(worst).toBeLessThanOrEqual(BLACK_EPS);
       expect(h.errors).toEqual([]);

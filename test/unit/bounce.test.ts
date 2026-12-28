@@ -2,6 +2,7 @@
 // shade pass's PK_BOUNCE switch, and the bounce law's pure parts: the verdict (`bounceVerdict`) on readings for each
 // outcome, the face measure (`upAway`), the line fit (`fitLine`) and the tint (`tintOf`).
 import { describe, expect, it } from "vitest";
+import { threshold } from "../../src/checks/threshold.ts";
 import { bounceVerdict, tintOf, upAway, type BounceReading } from "../../src/checks/laws/bounce.ts";
 import { fitLine, turnOfTilt } from "../../src/checks/laws/ctx.ts";
 import type { Rgba } from "../../src/checks/harness.ts";
@@ -130,14 +131,15 @@ const BASE = {
   swap: { tint: [-0.05, -0.04] as [number, number] | null, ground: [-0.05, -0.04] as [number, number], with: "--accent" },
   line: { a: 0, b: 0.07, meanX: 1, meanY: 0.07 },
 };
-const LIM = { gone: 0.5, hue: 0.076, slope: 0.076 };
+const LIM = { gone: threshold("relight.bounceGone", null), hue: threshold("relight.bounceHue", null), slope: threshold("relight.bounceSlope", null) };
 const reading = (p: Partial<typeof BASE> = {}): BounceReading => ({ ...BASE, ...p }) as BounceReading;
 
 describe("bounceVerdict", () => {
   it("passes when the bounce goes with its key, follows the ground, and rises with the face's turn", () => {
     const r = bounceVerdict(reading(), LIM);
     expect(r.status, r.line).toBe("pass");
-    expect(r.line).toMatch(/^bounce pass \(\(a\) .*; \(b\) .*moves 1\.000 of the ground's change, over 0\.076; \(c\) .*by 1\.000 of its mean, over 0\.076\)$/);
+    expect(r.line).toMatch(/^bounce pass \(\(a\) .*; \(b\) .*moves 1\.000 of the ground's change, over [\d.]+; \(c\) .*by 1\.000 of its mean, over [\d.]+\)$/);
+    expect([...r.line.matchAll(/(?:change|mean), over ([\d.]+)/g)].map((m) => Number(m[1])), "the limits it names").toEqual([LIM.hue, LIM.slope]);
     expect(r.measured).toMatchObject({ "bounce.gone": 0, "bounce.hue": 1, "bounce.slope": 1, "bounce.on": 0.07 });
   });
 

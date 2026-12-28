@@ -24,6 +24,7 @@
 // both are on a ray that misses the plane sees the sky plus the sun's glow and disc (shade.ts main()).
 import { luminance, namedColour, type Ramp, type Vec3 } from "../palette.ts";
 import { lightOn, type Light, type SkyData, type Uniforms } from "../types.ts";
+import { dot, rad, unit } from "../vec.ts";
 import { D65, KEY_DEFAULT_TINT, directional, paletteLight, type KeyOptions } from "./basic.ts";
 
 export type SunOptions = KeyOptions & {
@@ -59,15 +60,9 @@ export const SUN_DISC_GAIN = 1024;
  */
 export const SUN_GLOW = { share: 0.1, radius: 10 } as const;
 
-const D2R = Math.PI / 180;
-const unit = (v: Vec3): Vec3 => {
-  const l = Math.hypot(v[0], v[1], v[2]);
-  return [v[0] / l, v[1] / l, v[2] / l];
-};
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
 /** The glow's peak over S, A = 3 k / (2 (1 - cos R)) (header). */
-export const glowPeak = (g: { share: number; radius: number } = SUN_GLOW): number => (3 * g.share) / (2 * (1 - Math.cos(g.radius * D2R)));
+export const glowPeak = (g: { share: number; radius: number } = SUN_GLOW): number => (3 * g.share) / (2 * (1 - Math.cos(rad(g.radius))));
 
 /**
  * What the sun adds along a ray of unit direction `w` that misses the plane (header: the disc and the glow): the twin
@@ -78,9 +73,9 @@ export function sunDome(colour: Vec3, dir: Vec3, w: Vec3, up: Vec3, disc = SUN_D
   const l = unit(dir);
   if (!(dot(l, up) > 0)) return [0, 0, 0];
   const c = dot(w, l);
-  const C = Math.cos(SUN_GLOW.radius * D2R);
+  const C = Math.cos(rad(SUN_GLOW.radius));
   const g = Math.max((c - C) / (1 - C), 0);
-  const k = (c >= Math.cos(disc * D2R) ? SUN_DISC_GAIN : 0) + (glow ? glowPeak() : 0) * g * g;
+  const k = (c >= Math.cos(rad(disc)) ? SUN_DISC_GAIN : 0) + (glow ? glowPeak() : 0) * g * g;
   const ref = Math.max(l[2], 0.2);
   return [0, 1, 2].map((i) => (colour[i]! / ref) * k) as Vec3;
 }
@@ -108,36 +103,44 @@ const SUN_GATE = /* glsl */ `  if (dot(l, uUp) <= 0.0) {
 `;
 
 /**
- * The planted fault sun-sheet-fixed (Task 25 part B round 2): the sun's light on the sheet (its diffuse, its highlight,
- * its shadow's march and its bounce) reads the declared direction `baked`, while the disc and the glow (`dome_$`, which
- * has no head) still follow the light. The head's locals hide the uniforms of the same names in each function that
- * lights the sheet (basic.ts DirectionalExtra `head`), so the key's own text is untouched. The relief law reads the
- * sheet's pixels under a perspective camera and fails it; read over the whole frame, the moving disc and glow pass it.
+ * The declared direction, read by the two planted faults below alone. A uniform, so the text holds no number of the page's
+ * and a sun made fresh at a new `dir` (a moving sun) keeps its program.
  */
-const sunHead = (baked: Vec3) => /* glsl */ `#ifdef PK_FAULT_SUN_SHEET_FIXED
-  vec3 u_$_dir = vec3(${baked.map((v) => v.toFixed(6)).join(", ")}); // not-colour: the planted fault's baked direction
-  vec3 u_$_specDir = u_$_dir; // not-colour: the planted fault's baked direction
-  vec3 u_$_rayDir = u_$_dir; // not-colour: the planted fault's baked direction
+const SUN_DECLARED = /* glsl */ `#if defined(PK_FAULT_SUN_SHEET_FIXED) || defined(PK_FAULT_SUN_FIXED)
+uniform vec3 u_$_declared; // not-colour: the planted faults' direction
 #endif
 `;
 
 /**
- * The disc and the glow (header), compiled only where a ray can miss the plane (PK_DOME: a perspective camera). `baked` is
- * the declared direction, read only by the planted fault sun-fixed (the disc and the glow at a baked direction, so they
- * do not follow the light: the sky law's part (c) fails it at the swung test position). The planted fault sun-in-sky
+ * The planted fault sun-sheet-fixed (Task 25 part B round 2): the sun's light on the sheet (its diffuse, its highlight,
+ * its shadow's march and its bounce) reads the declared direction, while the disc and the glow (`dome_$`, which
+ * has no head) still follow the light. The head's locals hide the uniforms of the same names in each function that
+ * lights the sheet (basic.ts DirectionalExtra `head`), so the key's own text is untouched. The relief law reads the
+ * sheet's pixels under a perspective camera and fails it; read over the whole frame, the moving disc and glow pass it.
+ */
+const SUN_HEAD = /* glsl */ `#ifdef PK_FAULT_SUN_SHEET_FIXED
+  vec3 u_$_dir = u_$_declared; // not-colour: the planted fault's fixed direction
+  vec3 u_$_specDir = u_$_dir; // not-colour: the planted fault's fixed direction
+  vec3 u_$_rayDir = u_$_dir; // not-colour: the planted fault's fixed direction
+#endif
+`;
+
+/**
+ * The disc and the glow (header), compiled only where a ray can miss the plane (PK_DOME: a perspective camera). The
+ * planted fault sun-fixed draws the disc and the glow at the declared direction (they do not follow the light: the sky law's part (c) fails it at the swung test position). The planted fault sun-in-sky
  * adds the sun's light to the visible sky outside the disc and glow's cap ("the sky light holds no sun, because no light
  * can read another", spec): the sky law's (a) reads the dome outside the cap and fails it, as that light does not double
  * with the sky. It sits here, not in lights/sky.ts, because the sky's GLSL is stitched in before every light's
  * (shade.ts `shadeSource`) and cannot name the sun's uniforms; the eye's ray sees the same sum (pkSkySeen + pkDome).
  */
-const sunDome_ = (baked: Vec3) => /* glsl */ `#ifdef PK_DOME
+const SUN_DOME = /* glsl */ `#ifdef PK_DOME
 uniform float u_$_discCos; // not-colour: the cosine of the disc's radius
 uniform float u_$_discGain; // not-colour: the disc's radiance over the light on a face square to the sun
 uniform float u_$_glowCos; // not-colour: the cosine of the glow's radius
 uniform float u_$_glowPeak; // not-colour: the glow's peak over the light on a face square to the sun
 vec3 dome_$(Surf s) {
 #ifdef PK_FAULT_SUN_FIXED
-  vec3 l = normalize(vec3(${baked.map((v) => v.toFixed(6)).join(", ")})); // not-colour: the planted fault's baked direction
+  vec3 l = normalize(u_$_declared);
 #else
   vec3 l = normalize(u_$_dir);
 #endif
@@ -164,10 +167,11 @@ vec3 dome_$(Surf s) {
 export function sun(opts: SunOptions, declared: SunOptions = opts): Light {
   const disc = checkSun(opts);
   const uniforms: Uniforms = {
-    discCos: Math.cos(disc * D2R),
+    discCos: Math.cos(rad(disc)),
     discGain: SUN_DISC_GAIN,
-    glowCos: Math.cos(SUN_GLOW.radius * D2R),
+    glowCos: Math.cos(rad(SUN_GLOW.radius)),
     glowPeak: opts.glow === false ? 0 : glowPeak(),
+    declared: [...declared.dir],
   };
   const hue = opts.hue;
   return directional(opts, declared, {
@@ -175,9 +179,10 @@ export function sun(opts: SunOptions, declared: SunOptions = opts): Light {
     laws: ["headroom"],
     with: (p) => sun({ ...opts, ...p } as SunOptions, declared),
     uniforms,
-    head: sunHead(declared.dir),
+    decls: SUN_DECLARED,
+    head: SUN_HEAD,
     gate: SUN_GATE,
-    tail: sunDome_(declared.dir),
+    tail: SUN_DOME,
     flags: { emits: true, dome: true },
     ...(hue === undefined
       ? {}

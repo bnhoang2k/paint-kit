@@ -1,0 +1,9 @@
+<!doctype html>
+<title>a page that moves on as it loads</title>
+<script>
+  // test/pages/harness.test.ts: the page goes to another address many times just after its load, while the harness looks for
+  // the hook, so that a look now and then falls on the moment one document takes the other's place.
+  const n = Number(new URLSearchParams(location.search).get("n") ?? 0);
+  if (n === 40) window.__paint = { ready: true, n };
+  else addEventListener("load", () => setTimeout(() => location.replace(`?n=${n + 1}`), n % 5));
+</script>

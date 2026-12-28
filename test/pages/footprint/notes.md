@@ -35,7 +35,7 @@ reading. Do not copy them into a bar.
   test/pages/sky's sky).
 - The tokens: test/pages/sky's (rig's), light and dark.
 - Detail 0.5 (test/pages/sky's, the default), seeds 1 to 3 (bar.json). The time is the relight time the law reads at
-  (relight.ts T, 2 s); the water is not still (speed 1), so the seeds and the time pick the waves' phases. bar.json's alive window, t 2 to 3.6 s (builder: bar 05's 1.6 s window, starting at the relight time), is where the waves are read moving.
+  (ctx.ts RELIGHT_T, 2 s); the water is not still (speed 1), so the seeds and the time pick the waves' phases. bar.json's alive window, t 2 to 3.6 s (builder: bar 05's 1.6 s window, starting at the relight time), is where the waves are read moving.
 - `?camera=ortho` draws the same call through the ortho camera, where the law reads partial and names the camera.
 
 ## What the law reads here (written before any reading)

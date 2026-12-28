@@ -1,4 +1,5 @@
 // The graphics chip run (test/chip): its lists, and the rule that it is never a pass.
+import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -33,14 +34,21 @@ describe("the chip run's lists", () => {
     expect(goes).toContain("vitest.chip.config.ts");
   });
 
-  it("the files it names exist, and no test is on both lists", () => {
+  it("every name on it is a page test, and no test is on both lists", () => {
     const left = SWIFTSHADER_ONLY.flatMap(({ file, tests }) => tests.map((t) => `${file} :: ${t}`));
     const chosen = Object.entries(CHIP_TESTS).flatMap(([file, tests]) => tests.map((t) => `${file} :: ${t}`));
     expect(left.length).toBe(26);
     expect(chosen.filter((c) => left.includes(c))).toEqual([]);
-    for (const f of [...Object.keys(CHIP_TESTS), ...SWIFTSHADER_ONLY.map((l) => l.file)]) expect(existsSync(path.join(ROOT, f)), f).toBe(true);
+    // vitest names the tests of those files itself: it loads them and runs none. A renamed test is found here, not on the
+    // next chip run, which needs a Mac. Not `--staticParse`: that leaves the seeds of an `it.each` out of the names.
+    const files = new Set([...Object.keys(CHIP_TESTS), ...SWIFTSHADER_ONLY.map((l) => l.file)]);
+    const args = ["list", ...files, "-c", "vitest.pages.config.ts", "--staticParse=false", "--json"];
+    const listed = spawnSync(process.execPath, [path.join(ROOT, "node_modules/vitest/vitest.mjs"), ...args], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 26 });
+    expect(listed.status, listed.stderr).toBe(0);
+    const names = new Set((JSON.parse(listed.stdout) as { name: string; file: string }[]).map((t) => `${path.relative(ROOT, t.file)} :: ${t.name.replaceAll(" > ", " ")}`));
+    expect([...chosen, ...left].filter((n) => !names.has(n))).toEqual([]);
     for (const l of SWIFTSHADER_ONLY) expect(l.why.length).toBeGreaterThan(20);
-  });
+  }, 60_000);
 });
 
 describe("the chip run's verdict", () => {

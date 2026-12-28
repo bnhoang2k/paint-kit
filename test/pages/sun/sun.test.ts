@@ -27,7 +27,7 @@
 // timed at Task 28 fix round 1 (SwiftShader): -t "\((f|g|h)\)" 7 rows, 93 s; -t "\((c|e|r|a)\)" 14 rows, 124 s.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle } from "../../../src/checks/harness.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { threshold } from "../../../src/checks/threshold.ts";

@@ -8,6 +8,7 @@
 // clearing of pkEmit on the sky does not take it, and it joins before the haze on the plane and after it on the sky.
 // That a paint with no scatter draws exactly as before is the frame baseline's "01-lamp" rows and its quick set.
 import { describe, expect, it } from "vitest";
+import { threshold } from "../../src/checks/threshold.ts";
 import { airLightsOff, airRule, LAW_TERMS, lightBack, restore, type Ctx } from "../../src/checks/laws/ctx.ts";
 import { bandFloor, bareCase, barePixels, bareTexels, haloModelRow, haloVerdict, halfMaxCentroid, idealRunRatio, profileFit, type HaloReading } from "../../src/checks/laws/halo.ts";
 import { CAMERA_MAPS } from "../../src/checks/relight.ts";
@@ -327,7 +328,7 @@ describe("the halo law (part B)", () => {
     expect(bareCase(30, 12)).toBe("read");
   });
 
-  const LIM = { centre: 11, fit: 0.014, band: 3.499 };
+  const LIM = { centre: threshold("relight.haloCentre", null), fit: threshold("relight.haloFit", null), band: threshold("relight.haloBand", null) };
   const place = (off: number) => ({ foot: [384, 60] as [number, number], centroid: [384 + off, 60] as [number, number], off, px: 756, peak: 0.52 });
   const good = (): Exclude<HaloReading, { notRead: string } | { broken: string }> => ({
     light: 0,
@@ -341,7 +342,8 @@ describe("the halo law (part B)", () => {
   it("passes an honest reading, each part named", () => {
     const v = haloVerdict(good(), LIM);
     expect(v.status, v.line).toBe("pass");
-    expect(v.line).toMatch(/^halo pass \(\(a\) .*; \(b\) .*; \(c\) .*; \(d\) .*2 px against a perfect ramp's 1\.31 px there, ratio 1\.530, at or under 3\.499\)$/);
+    expect(v.line).toMatch(/^halo pass \(\(a\) .*; \(b\) .*; \(c\) .*; \(d\) .*2 px against a perfect ramp's 1\.31 px there, ratio 1\.530, at or under [\d.]+\)$/);
+    expect(v.line.endsWith(`, at or under ${LIM.band})`), "the limit it names").toBe(true);
     expect(v.measured["halo.centre"]).toBe(0);
   });
 
@@ -350,23 +352,27 @@ describe("the halo law (part B)", () => {
     ["b", { profile: { row: 60, k: 1, misfit: 0.5 } }, /\(b\) FAIL: the halo's profile does not fit the closed form/],
     ["c (bare ground)", { bare: { least: 0, mean: 0, px: 10 } }, /\(c\) FAIL: the halo does not show over the bare ground/],
     ["c (lamp off)", { zero: 1e-3 }, /\(c\) FAIL: the halo stays with the lamp off/],
-    ["d", { band: { ratio: 8, run: 8, ideal: 1, px: 100 } }, /\(d\) FAIL: the halo bands: .*8 px against a perfect ramp's 1\.00 px there, ratio 8\.000, over 3\.499/],
+    ["d", { band: { ratio: 8, run: 8, ideal: 1, px: 100 } }, /\(d\) FAIL: the halo bands: .*8 px against a perfect ramp's 1\.00 px there, ratio 8\.000, over [\d.]+/],
   ])("fails (%s) alone", (_, patch, re) => {
     const v = haloVerdict({ ...good(), ...patch } as HaloReading, LIM);
     expect(v.status, v.line).toBe("fail");
     expect(v.line).toMatch(re);
+    if ("band" in patch) expect(v.line, "the limit it names").toContain(`ratio 8.000, over ${LIM.band}`);
     expect((v.line.match(/FAIL:/g) ?? []).length).toBe(1);
   });
 
   it("(d) reads partial when its mask is under the shortest run that could fail, and passes at that floor", () => {
-    // floor(3.499) + 1 = 4 px: a 3 px mask can hold at most a 3 px run, ratio 3 against the 1 px least ideal run.
-    expect(bandFloor(LIM.band)).toBe(4);
-    const thin = haloVerdict({ ...good(), band: { ratio: 3, run: 3, ideal: 1, px: 3 } }, LIM);
+    // The shortest run over the limit against the 1 px least ideal run: a mask one px shorter can hold no run that fails.
+    const least = Math.floor(LIM.band) + 1;
+    expect(bandFloor(LIM.band)).toBe(least);
+    const short = least - 1;
+    const thin = haloVerdict({ ...good(), band: { ratio: short, run: short, ideal: 1, px: short } }, LIM);
     expect(thin.status, thin.line).toBe("partial");
-    expect(partText(thin, "d", "partial")).toMatch(/^the closed form moves on 3 px of the row, under the 4 px the shortest run over 3\.499 needs/);
+    expect(partText(thin, "d", "partial")).toMatch(new RegExp(`^the closed form moves on ${short} px of the row, under the ${least} px the shortest run over [\\d.]+ needs`));
+    expect(partText(thin, "d", "partial"), "the limit it names").toContain(`the shortest run over ${LIM.band} needs`);
     // The empty mask (a closed form everywhere flatter than the slope floor) reads partial, not a pass.
     expect(haloVerdict({ ...good(), band: { ratio: 0, run: 0, ideal: 0, px: 0 } }, LIM).status).toBe("partial");
-    expect(haloVerdict({ ...good(), band: { ratio: 1, run: 1, ideal: 1, px: 4 } }, LIM).status).toBe("pass");
+    expect(haloVerdict({ ...good(), band: { ratio: 1, run: 1, ideal: 1, px: least } }, LIM).status).toBe("pass");
   });
 
   it("reads partial when it cannot read, and a fail outranks a partial", () => {

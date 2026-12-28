@@ -33,13 +33,14 @@
 // Verdict (`bounceVerdict`): (a) the share left with the light at level 0 is under `relight.bounceGone`; (b) the tint's
 // move along the ground's change is over `relight.bounceHue`; (c) the rise share is over `relight.bounceSlope`. A bounce
 // that adds no light with the light on fails all three. (b) is partial when the swap cannot move the ground's colour.
+import { overKnee, yOf } from "./pixels.ts";
 import { isBare, readSheet, texelOf } from "./surface.ts";
 import { linearToOklab, type Vec3 } from "../../engine/palette.ts";
 import { round } from "../frames.ts";
 import type { Rgba } from "../harness.ts";
 import type { CheckOpts, Scheme, Target } from "../types.ts";
 import { lightOn } from "../../engine/types.ts";
-import { lawVerdict, fitLine, inlineTokens, json, LIN8, MIN_SET_PX, putTokensBack, restore, SHOULDER_KNEE, tokenColours, turnOfTilt, unsetLine, type Ab, type Ctx, type LawResult, lawSchemeReading, type LawPart } from "./ctx.ts";
+import { lawVerdict, fitLine, inlineTokens, json, LIN8, MIN_SET_PX, putTokensBack, restore, tokenColours, turnOfTilt, unsetLine, type Ab, type Ctx, type LawResult, lawSchemeReading, type LawPart } from "./ctx.ts";
 
 export type { Ab } from "./ctx.ts";
 
@@ -136,15 +137,12 @@ export function bounceVerdict(r: BounceReading, lim: BounceLimits): LawResult {
     const c = `the bounce's linear luminance on x = 1 - n.up fits ${round(L.a, 6)} + ${round(L.b, 6)} x (x from mean ${round(L.meanX, 3)}, spread ${round(r.xSpread, 3)}): it rises with the face's turn from up by ${n.rise === null ? "nothing" : round(n.rise, 3)} of its mean`;
     parts.push(n.rise !== null && n.rise > lim.slope ? { tag: "c", status: "pass", text: `${c}, over ${lim.slope}` } : { tag: "c", status: "fail", text: `the bounce does not fall on faces turned from up: ${c}, not over ${lim.slope}` });
   }
-  return lawVerdict("bounce", parts, bounceMeasured(r), { a: ["bounceGone"], b: ["bounceHue"], c: ["bounceSlope"] });
+  return lawVerdict("bounce", parts, bounceMeasured(r), { a: ["bounceGone"], b: ["bounceHue"], c: ["bounceSlope"] }, r);
 }
 
 /** The first light that is on and has a `bounce` option (`props.bounce` an object), or -1. */
 export const bounceLight = (c: Pick<Ctx, "lights">) =>
   c.lights.findIndex((l) => typeof l.props["bounce"] === "object" && l.props["bounce"] !== null && lightOn(l));
-
-const LIN = LIN8;
-const W = [0.2126, 0.7152, 0.0722] as const;
 
 /** A linear colour as OKLab (a / L, b / L); null when it is black or not positive. */
 export function chromaOf(c: Vec3): Ab | null {
@@ -159,8 +157,8 @@ export function tintOf(withB: Rgba, without: Rgba, set: Int32Array): Ab | null {
   const f: Vec3 = [0, 0, 0];
   for (const p of set)
     for (let k = 0; k < 3; k++) {
-      const o = LIN[without.data[p * 4 + k]!]!;
-      d[k] = d[k]! + LIN[withB.data[p * 4 + k]!]! - o;
+      const o = LIN8[without.data[p * 4 + k]!]!;
+      d[k] = d[k]! + LIN8[withB.data[p * 4 + k]!]! - o;
       f[k] = f[k]! + o;
     }
   if (!(f[0] > 0 && f[1] > 0 && f[2] > 0)) return null;
@@ -170,7 +168,7 @@ export function tintOf(withB: Rgba, without: Rgba, set: Int32Array): Ab | null {
 /** Mean linear luminance of (a - b) over the set. */
 export function meanLumDiff(a: Rgba, b: Rgba, set: Int32Array): number {
   let s = 0;
-  for (const p of set) for (let k = 0; k < 3; k++) s += W[k]! * (LIN[a.data[p * 4 + k]!]! - LIN[b.data[p * 4 + k]!]!);
+  for (const p of set) s += yOf(a, p) - yOf(b, p);
   return set.length ? s / set.length : 0;
 }
 
@@ -253,9 +251,7 @@ export async function readBounce(c: Ctx): Promise<BounceReading> {
     for (let p = 0; p < on.w * on.h; p++) {
       const t = texel(p);
       if (!isBare(grid, t, full)) continue;
-      let over = false;
-      for (const f of keyOn) for (let k = 0; k < 3 && !over; k++) over = LIN[f.data[p * 4 + k]!]! > SHOULDER_KNEE;
-      if (over) continue;
+      if (keyOn.some((f) => overKnee(f, p))) continue;
       set.push(p);
       x.push(xs[t]!);
       if (1 - xs[t]! < TURNED_UP) turnedPx++;
@@ -263,11 +259,7 @@ export async function readBounce(c: Ctx): Promise<BounceReading> {
     if (turnedPx < MIN_SET_PX)
       return { notRead: `${turnedPx} px of the ${set.length} read have n.up under ${TURNED_UP}, under ${MIN_SET_PX}: every face looks along up (up ${json(up.map((v) => Math.round(v * 1000) / 1000))}), so the bounce has nothing to light` };
     const S = Int32Array.from(set);
-    const y = set.map((p) => {
-      let s = 0;
-      for (let k = 0; k < 3; k++) s += W[k]! * (LIN[on.data[p * 4 + k]!]! - LIN[bare.data[p * 4 + k]!]!);
-      return s;
-    });
+    const y = set.map((p) => yOf(on, p) - yOf(bare, p));
     const L = fitLine(x, y);
     if (L.spread < X_SPREAD_MIN) return { notRead: `x = 1 - n.up spreads ${round(L.spread, 4)} over the ${set.length} px read, under ${X_SPREAD_MIN}: too little turn between faces to fit the bounce's rise` };
     const swap = swapNot !== null ? { notRead: swapNot } : { tint: tintOf(onS!, bareS!, S), ground: g1!, with: tok.names[partner]! };

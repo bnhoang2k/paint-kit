@@ -12,10 +12,11 @@ this page, and none was changed after a reading. Do not copy them into a bar.
   (half 0.12) and 0.9 tall (half 0.45), 0.06 apart: slots 0 to 2 the sheen strips, slot 3 the foil patch. Around them
   the sheet is bare ground (coverage 0), since a paint takes at most four materials. No ink anywhere (the law leaves
   inked pixels out).
-- The strips (builder): `materials.sheen({ roughness, anisotropy: 0 })` at roughness 0.1, 0.4, 0.7 and its default tone
-  (the ground). Anisotropy 0 so each lobe is round (specLobe's exponent mix(8, 128, 1 - rough): 116, 80, 44; the blur's
-  slope sigma 1 / sqrt(e): 0.093, 0.112, 0.151). Three steps far enough apart that each strip's blur is clearly wider
-  than the last (below).
+- The strips (builder): `materials.sheen({ roughness, anisotropy: 0 })` at roughness 0.13, 0.16, 0.21 and its default tone
+  (the ground). Anisotropy 0 so each lobe is round (the blur's slope sigma is roughness / sqrt 2: 0.092, 0.113, 0.148).
+  Three steps far enough apart that each strip's blur is clearly wider than the last (below). They were written 0.1, 0.4
+  and 0.7 (sigma 0.093, 0.112, 0.151) until sheen took one width scale at every anisotropy (ANISO_ROUND,
+  shade.ts): the numbers changed so that the strips' widths did not.
 - The foil patch (builder): `materials.foil({ spacing: 1.5, orders: 2, pull: 0.3, pullTarget: "nearest" })`, foil.html's
   defaults, grooves straight up the page (foil.html's left half), its default roughness 0.3. It declares iridescence,
   so its grating share takes the panel as a light (ruling 3) and ruling 11's row reads the iridescence law on it.

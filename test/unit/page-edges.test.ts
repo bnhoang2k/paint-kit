@@ -18,7 +18,7 @@ describe("fields.pageEdges tiling asserts", () => {
   });
   it("tiles at its period: leaf ids wrap by the count and every noise is a tiling noise", () => {
     const g = pageEdgesGlsl({ leaves: 160 });
-    expect(g).toContain("floor(mod(floor(y * n) + 0.5, n))");
+    expect(g).toContain("pkWrap(floor(y * n), n)");
     expect(g).toContain("pkTileNoise(");
     expect(g).not.toMatch(/\bsnoise\(/);
     expect(g).not.toMatch(/e-\d/);

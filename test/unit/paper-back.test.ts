@@ -7,7 +7,7 @@ import { key, type KeyOptions } from "../../src/engine/lights/basic.ts";
 import { lamp, type LampOptions } from "../../src/engine/lights/lamp.ts";
 import { glass } from "../../src/engine/materials/glass.ts";
 import { paper, PAPER_FROST } from "../../src/engine/materials/paper.ts";
-import { TEST_FAULTS } from "../../src/engine/paint.ts";
+import { TEST_FAULTS } from "../../src/engine/faults.ts";
 import { shadeSource } from "../../src/engine/shade.ts";
 import type { Material } from "../../src/engine/types.ts";
 

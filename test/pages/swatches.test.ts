@@ -12,10 +12,14 @@ import { serveRoot } from "../../src/checks/serve.ts";
 import { SCHEMES } from "../../src/checks/types.ts";
 import { loadSwatch } from "../../src/swatch.ts";
 import { lawStatus } from "../verdict.ts";
+import { seedsToRun } from "./seeds.ts";
 
 const DIR = path.join(REPO_ROOT, "swatches");
 const SWATCHES = readdirSync(DIR).filter((n) => existsSync(path.join(DIR, n, "swatch.json")));
 const SLOW = ["detail", "flash", "export"];
+// A swatch may have no text, sets no `kitOnly`, and may claim plain paint (the relief law's one way out, asserted below). Any other
+// check that skips one has stopped reading it.
+const MAY_SKIP = ["text-contrast", "parts", "relight"];
 const QUICK = CHECKS.map((c) => c.name).filter((n) => !SLOW.includes(n));
 
 let server: Awaited<ReturnType<typeof serveRoot>>;
@@ -29,12 +33,12 @@ afterAll(async () => {
 
 async function holds(name: string, seed: number, checks: string[]) {
   const r = await gate(path.join(DIR, name), { baseUrl: server.url, seeds: [seed], checks });
-  for (const c of r.results) expect(["pass", "skip"], `${name} seed ${seed}: ${c.line}`).toContain(c.status);
+  for (const c of r.results) if (c.status !== "skip" || !MAY_SKIP.includes(c.name)) expect(c.status, `${name} seed ${seed}: ${c.line}`).toBe("pass");
   return r;
 }
 
 describe.each(SWATCHES)("swatches/%s", (name) => {
-  const seeds = loadSwatch(path.join(DIR, name)).seeds;
+  const seeds = seedsToRun(loadSwatch(path.join(DIR, name)).seeds);
   it.each(seeds)("passes every quick check at seed %i, relief judged or claimed plain", async (seed) => {
     const relight = (await holds(name, seed, QUICK)).results.find((c) => c.name === "relight")!;
     const plain = /relief skip \(plain paint: /.test(relight.line);

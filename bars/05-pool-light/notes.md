@@ -337,7 +337,7 @@ dark card's frame, for the owner.
 ### Check fix (Task 4 round 2, 2026-11-16)
 
 The driver took the check-side route. The caustic law's knee guard halved the light for the whole read when any water
-pixel reached the knee. It now judges only the pixels the law reads (`kneeBiases` in `src/checks/relight.ts`). It
+pixel reached the knee. It now judges only the pixels the law reads (`kneeBiases` in `src/checks/laws/caustic.ts`). It
 halves while a read pixel reaches the knee in its caustic-off frame, or in a caustic-on frame with its c - 1 at or
 under that frame's cut. The knee only lowers an on frame, so a pixel clipped above the cut cannot change the cut or the
 brightest 5%. No threshold, law or page changed. The planted fault `test/faults/relight-dark-05-pool-light` (a soft,

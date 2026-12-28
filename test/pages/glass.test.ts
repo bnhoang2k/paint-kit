@@ -4,13 +4,15 @@
 // a fault built in page code may also fail palette's "page code makes its own Light" rule, and nothing else.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, resolveTarget, runEntry } from "../../src/checks/gate.ts";
+import { CHECKS, runEntry } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
-import { TILE_WHITE } from "../../src/checks/relight.ts";
+import { TILE_WHITE } from "../../src/checks/laws/transmit.ts";
 import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 import { expectMudFault } from "./mud-fault.ts";
 import { lawLine, lawStatus } from "../verdict.ts";
+import { seedsToRun } from "./seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 let server: { url: string; close(): Promise<void> };
@@ -26,7 +28,7 @@ afterAll(async () => {
 
 // Task 2e: each test below reads one seed (`resolveTarget(..., { seeds: [n] })`) or one group of checks, so it runs
 // alone in under 120 s. With one seed the measured keys carry no `@<seed>` suffix.
-const SEEDS = [1, 2, 3];
+const SEEDS = seedsToRun();
 const th = (n: ThresholdName) => threshold(n, null);
 
 // Task 2e: one gate on glass.html or a glass fault runs every check (detail alone about 80 s under load), over the page
@@ -188,7 +190,7 @@ describe("backlit glass, every light behind", () => {
 });
 
 // Checks fix round 2 (2026-11-15), the owner's ruling "Add a tile-variation rule now": lit glass tiles must vary in
-// brightness, some blown to white and others dimmer. The transmit law's (d) (src/checks/relight.ts): over the tiles'
+// brightness, some blown to white and others dimmer. The transmit law's (d) (src/checks/laws/transmit.ts): over the tiles'
 // 9 x 9 centre faces, (d1) some tile's dimmest channel reaches TILE_WHITE (252 / 255: white in every channel, since
 // checks fix round 3) and (d2) the brightest luma face minus the lower quartile is at least relight.tileSpread, both
 // at one of the moments t = 1, 2, 3. Read at each bar seed, as the gate does.

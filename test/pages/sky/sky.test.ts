@@ -25,7 +25,10 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../../src/checks/harness.ts";
+import { shoulder } from "../../../src/checks/laws/headroom.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
+import { linearToSrgb, lumAt } from "../../../src/engine/colour.ts";
+import { recorded } from "../machine.ts";
 import { cameraRay, hitPlane } from "../../../src/engine/camera.ts";
 import { key } from "../../../src/engine/lights/basic.ts";
 import { sky, skyColours, skyRadiance } from "../../../src/engine/lights/sky.ts";
@@ -143,10 +146,6 @@ const domeAt = (c: Camera, s: { zenith: Vec3; horizon: Vec3 }, x: number, y: num
   const d = hitAt(c, x, y).ray.dir;
   return skyRadiance(s.zenith, s.horizon, d[2] / Math.hypot(...d));
 };
-/** sRGB encode and the finish's shoulder (src/engine/finish.ts `srgbEncode`, `_shoulder`), on the CPU: test/pages/linear's. */
-const encode = (c: number) => (c < 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
-const KNEE = 0.8;
-const shoulder = (c: number) => Math.min(c, KNEE) + (1 - KNEE) * (1 - Math.exp(-Math.max(c - KNEE, 0) / (1 - KNEE)));
 const sha = (b: ArrayBufferView) => createHash("sha256").update(new Uint8Array(b.buffer, b.byteOffset, b.byteLength)).digest("hex").slice(0, 16);
 /** The largest channel difference between two equal-sized RGBA images over a box. */
 const boxDiff = (a: { w: number; data: ArrayLike<number> }, b: { w: number; data: ArrayLike<number> }, r: Box) => {
@@ -181,9 +180,12 @@ describe("the sky page's geometry", () => {
 describe("the visible sky", () => {
   // sha256 (first 16 hex digits) of test/pages/rig's frame at seed 1, frozen at t 2, 960 x 600, dpr 1: the display
   // shot's RGBA and the whole-frame linear read's floats, [light, dark]. Taken at 81937a7 (the base before the sky could
-  // be seen: Task 23's head, with Task 6's sky as fill only), from a build of that commit's src. A change to the rig's
-  // pixels under the ortho camera fails here.
-  const RIG_BASE = { display: ["2cdd8eba6ab1c3ab", "725da111f15c074f"], linear: ["a48e286dccf008bb", "88d420268d435add"] };
+  // be seen: Task 23's head, with Task 6's sky as fill only), from a build of that commit's src, once for each kind of machine
+  // (test/pages/machine.ts). A change to the rig's pixels under the ortho camera fails here.
+  const RIG_BASE = {
+    "darwin-arm64": { display: ["2cdd8eba6ab1c3ab", "725da111f15c074f"], linear: ["a48e286dccf008bb", "88d420268d435add"] },
+    "linux-x64": { display: ["a22d635a4131bc9e", "c650b8ac47ca85af"], linear: ["c59da76afacff29f", "288fb90a38183d75"] },
+  };
 
   it.each([
     [0, "light"],
@@ -197,7 +199,8 @@ describe("the visible sky", () => {
       return { display: sha(shot.data), linear: sha(lin.data) };
     });
     console.log(`sky (d) rig ${scheme}: display ${got.display}, linear ${got.linear}`);
-    expect(got).toEqual({ display: RIG_BASE.display[i], linear: RIG_BASE.linear[i] });
+    const want = recorded("test/pages/rig's frame", "81937a7", RIG_BASE);
+    expect(got).toEqual({ display: want.display[i], linear: want.linear[i] });
   });
 
   it("(d) under the ortho camera the sky's emit path does not compile: the source is the one with the sky's emits taken off", () => {
@@ -277,7 +280,7 @@ describe("the visible sky", () => {
       for (const x of COLUMNS)
         for (let y = 0; y < HORIZON - 1; y++) {
           const want = domeAt(cam, s, x + 0.5, y + 0.5);
-          for (let k = 0; k < 3; k++) worst = Math.max(worst, Math.abs(shot.data[(y * shot.w + x) * 4 + k]! - 255 * encode(shoulder(want[k]!))));
+          for (let k = 0; k < 3; k++) worst = Math.max(worst, Math.abs(shot.data[(y * shot.w + x) * 4 + k]! - 255 * linearToSrgb(shoulder(want[k]!))));
           n++;
         }
       return { worst, n };
@@ -309,7 +312,7 @@ describe("the visible sky", () => {
       const lin = await h.linear(0, 0, W, H);
       const lum = await h.linearLuminance(0, 0, W, H);
       let off = 0;
-      for (let p = 0; p < W * H; p++) if (Math.fround(0.2126 * lin.data[p * 4]! + 0.7152 * lin.data[p * 4 + 1]! + 0.0722 * lin.data[p * 4 + 2]!) !== lum.y[p]) off++;
+      for (let p = 0; p < W * H; p++) if (Math.fround(lumAt(lin.data, p * 4)) !== lum.y[p]) off++;
       return { size: [lum.w, lum.h, lum.y.length], off };
     });
     console.log(`sky (i): linearLuminance ${r.size.join(" x ")} values, ${r.off} differ from linear's luminance`);

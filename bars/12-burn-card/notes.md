@@ -134,7 +134,7 @@ motion the card is gone at once and the next screen shows with no fade. Without 
   the paper. Both are off by default.
 - `lights.ember({ rim, specks })`: a thin, hot line on the hole's edge and glowing specks on the bare ground. Both are off by
   default. The specks use `Light.emits`, the shade pass's path for light over bare ground.
-- `bar.json` `query` (`src/bar.ts`, `resolveTarget` in `src/checks/gate.ts`): URL parameters the gate and the sheet open a
+- `bar.json` `query` (`src/bar.ts`, `resolveTarget` in `src/checks/target.ts`): URL parameters the gate and the sheet open a
   page with. A page that waits for a user has no other way to run under the checks.
 - `lights.ember({ span })` (`src/engine/lights/ember.ts`): the width the tint law's circle holds. It clips no light. With
   the page's width the circle held the whole frame, and the tint law read partial because nothing lay beyond it.

@@ -12,7 +12,7 @@ import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { check as detailCheck, highFrequencyShare } from "../../src/checks/detail.ts";
 import { hideText, open } from "../../src/checks/frames.ts";
-import { resolveTarget } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers } from "../../src/checks/harness.ts";
 import { luminance } from "../../src/checks/image.ts";
 import { serveRoot } from "../../src/checks/serve.ts";

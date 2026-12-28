@@ -1,7 +1,7 @@
-// matte under an artist's sky
+// matte under an artist's sky; sea under a sun and an artist's sky, camera
 #define PK_ART_BOUNCE 1
 
-// every page
+// every page; every field; every sheet
 #version 300 es
 
 // matte; matte, all options; card casting; card casting, all options; key casting; key casting, bounce, gobo; pool; pool, all options; cloth; cloth, host quality; foil; pool under a sky
@@ -15,7 +15,8 @@ LightSum light_ambient_1(Surf s, MatOut m) {
 // matte under an artist's sky
 LightSum light_artistSky_0(Surf s, MatOut m) {
   LightSum r;
-  r.diffuse = u_artistSky_0_fill * pkSurroundFill(s.n);
+  r.diffuse = vec3(0.0);
+  if (u_artistSky_0_fill > 0.0) r.diffuse = u_artistSky_0_fill * pkSurroundFill(s.n);
   if (m.blur > 0.0) {
     vec3 sharp = vec3(0.0);
     if (m.blur < 1.0) {
@@ -25,6 +26,55 @@ LightSum light_artistSky_0(Surf s, MatOut m) {
   } else {
   r.spec = u_artistSky_0_mirror * m.mirror * pkSchlick(m.f0, dot(s.n, s.view)) * pkSurroundAt(pkSurroundP(s), reflect(-s.view, s.n));
   }
+  return r;
+}
+
+// sea under a sun and an artist's sky, camera
+LightSum light_artistSky_1(Surf s, MatOut m) {
+  LightSum r;
+  r.diffuse = vec3(0.0);
+  if (u_artistSky_1_fill > 0.0) r.diffuse = u_artistSky_1_fill * pkSurroundFill(s.n);
+  if (m.blur > 0.0) {
+    vec3 sharp = vec3(0.0);
+    if (m.blur < 1.0) {
+      sharp = pkSurroundSpread(s, m);
+    }
+    r.spec = u_artistSky_1_mirror * m.mirror * mix(sharp, pkSurroundBlur(s, m), m.blur);
+  } else {
+  r.spec = u_artistSky_1_mirror * m.mirror * pkSurroundSpread(s, m);
+  }
+  return r;
+}
+
+// burning paper and its ember
+LightSum light_ember_1(Surf s, MatOut m) {
+  float a = pkBurnArrival(s.q, uSheetSize);
+  float k = abs(a - pkBurnD) / u_ember_1_reach;
+  float f = a > pkBurnD - pkBurnBand && k < 1.0 ? (1.0 - k * k) * (1.0 - k * k) : 0.0;
+  LightSum r;
+  r.diffuse = mix(u_ember_1_core, u_ember_1_edge, min(k, 1.0)) * (u_ember_1_level * f);
+  r.spec = vec3(0.0);
+  return r;
+}
+
+// matte under a glow and a hazy lamp
+LightSum light_glow_0(Surf s, MatOut m) {
+  vec2 sc = uSheetSize / min(uSheetSize.x, uSheetSize.y);
+  vec2 c = vec2((u_glow_0_at.x - 0.5) * sc.x, (0.5 - u_glow_0_at.y) * sc.y);
+  vec2 rel = (s.q - c) / u_glow_0_radius;
+  float r2 = dot(rel, rel);
+  float f = r2 < 1.0 ? (1.0 - r2) * (1.0 - r2) : 0.0;
+  int n = int(u_glow_0_count + 0.5);
+  float k = clamp(snoise(rel * 0.9 + uSeed * 0.13) * 0.5 + 0.5, 0.0, 1.0) * float(n - 1);
+  int i = int(min(floor(k), float(max(n - 2, 0))));
+  vec3 col = n <= 1 ? ramp(u_glow_0_hues[0]) : mixOklab(ramp(u_glow_0_hues[i]), ramp(u_glow_0_hues[i + 1]), k - float(i));
+  vec3 lab = _toOklab(col);
+  lab.yz *= u_glow_0_tint;
+  lab.x = 0.8;
+  col = max(_fromOklab(lab), 0.0) / 0.512;
+  LightSum r;
+  r.diffuse = col * (u_glow_0_level * f);
+  r.spec = vec3(0.0);
   return r;
 }
 
@@ -42,7 +92,7 @@ LightSum light_key_0(Surf s, MatOut m) {
   return r;
 }
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; cloth; cloth, host quality; foil; film; sheen in a studio; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; cloth; cloth, host quality; foil; film; sheen in a studio; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; burning paper and its ember; matte, camera; exported pictures
 LightSum light_key_0(Surf s, MatOut m) {
   vec3 l = normalize(u_key_0_dir);
   float lit = max((dot(s.n, l) + m.wrap) / (1.0 + m.wrap), 0.0);
@@ -104,10 +154,32 @@ LightSum light_lamp_1(Surf s, MatOut m) {
   return r;
 }
 
+// matte under a glow and a hazy lamp
+LightSum light_lamp_1(Surf s, MatOut m) {
+  vec3 lp = lamp_1_toSheet(u_lamp_1_at);
+  vec3 ap = lamp_1_toSheet(u_lamp_1_aim);
+  vec3 d = lp - vec3(s.q, s.height);
+  float dist2 = max(dot(d, d), 1e-4);
+  vec3 l = d * inversesqrt(dist2);
+  vec3 axis = normalize(ap - lp - vec3(0.0, 0.0, 1e-6));
+  float cone = smoothstep(u_lamp_1_edge.x, u_lamp_1_edge.y, dot(-l, axis));
+  vec3 da = lp - ap;
+  float ref2 = max(dot(da, da), 1e-4);
+  float refLit = max((normalize(da).z + m.wrap) / (1.0 + m.wrap), 0.2);
+  float lit = max((dot(s.n, l) + m.wrap) / (1.0 + m.wrap), 0.0);
+  float k = cone * ref2 / dist2;
+  LightSum r;
+  r.diffuse = u_lamp_1_colour * (k * lit / refLit);
+  r.spec = u_lamp_1_colour * (k * specColour(m, s.n, l, s.view, u_lamp_1_specular));
+  pkAirLight += halo_lamp_1(s);
+  return r;
+}
+
 // pool under a sky
 LightSum light_sky_0(Surf s, MatOut m) {
   LightSum r;
-  r.diffuse = u_sky_0_fill * pkSurroundFill(s.n);
+  r.diffuse = vec3(0.0);
+  if (u_sky_0_fill > 0.0) r.diffuse = u_sky_0_fill * pkSurroundFill(s.n);
   if (m.blur > 0.0) {
     vec3 sharp = vec3(0.0);
     if (m.blur < 1.0) {
@@ -123,7 +195,8 @@ LightSum light_sky_0(Surf s, MatOut m) {
 // matte under a sky, camera; cloth in haze, camera
 LightSum light_sky_1(Surf s, MatOut m) {
   LightSum r;
-  r.diffuse = u_sky_1_fill * pkSurroundFill(s.n);
+  r.diffuse = vec3(0.0);
+  if (u_sky_1_fill > 0.0) r.diffuse = u_sky_1_fill * pkSurroundFill(s.n);
   if (m.blur > 0.0) {
     vec3 sharp = vec3(0.0);
     if (m.blur < 1.0) {
@@ -139,7 +212,8 @@ LightSum light_sky_1(Surf s, MatOut m) {
 // foil in a studio
 LightSum light_studio_0(Surf s, MatOut m) {
   LightSum r;
-  r.diffuse = u_studio_0_fill * pkSurroundFill(s.n);
+  r.diffuse = vec3(0.0);
+  if (u_studio_0_fill > 0.0) r.diffuse = u_studio_0_fill * pkSurroundFill(s.n);
   if (m.blur > 0.0) {
     vec3 sharp = vec3(0.0);
     if (m.blur < 1.0) {
@@ -160,7 +234,8 @@ LightSum light_studio_0(Surf s, MatOut m) {
 // pool in rain, soft, in a studio, camera; pool, touched, camera
 LightSum light_studio_0(Surf s, MatOut m) {
   LightSum r;
-  r.diffuse = u_studio_0_fill * pkSurroundFill(s.n);
+  r.diffuse = vec3(0.0);
+  if (u_studio_0_fill > 0.0) r.diffuse = u_studio_0_fill * pkSurroundFill(s.n);
   if (m.blur > 0.0) {
     vec3 sharp = vec3(0.0);
     if (m.blur < 1.0) {
@@ -176,7 +251,8 @@ LightSum light_studio_0(Surf s, MatOut m) {
 // sheen in a studio
 LightSum light_studio_1(Surf s, MatOut m) {
   LightSum r;
-  r.diffuse = u_studio_1_fill * pkSurroundFill(s.n);
+  r.diffuse = vec3(0.0);
+  if (u_studio_1_fill > 0.0) r.diffuse = u_studio_1_fill * pkSurroundFill(s.n);
   if (m.blur > 0.0) {
     vec3 sharp = vec3(0.0);
     if (m.blur < 1.0) {
@@ -185,6 +261,21 @@ LightSum light_studio_1(Surf s, MatOut m) {
     r.spec = u_studio_1_mirror * m.mirror * mix(sharp, pkSurroundBlur(s, m), m.blur);
   } else {
   r.spec = u_studio_1_mirror * m.mirror * pkSchlick(m.f0, dot(s.n, s.view)) * pkSurroundAt(pkSurroundP(s), reflect(-s.view, s.n));
+  }
+  return r;
+}
+
+// sea under a sun and an artist's sky, camera
+LightSum light_sun_0(Surf s, MatOut m) {
+  vec3 l = normalize(u_sun_0_dir);
+  float lit = max((dot(s.n, l) + m.wrap) / (1.0 + m.wrap), 0.0);
+  float ref = max((l.z + m.wrap) / (1.0 + m.wrap), 0.2);
+  LightSum r;
+  r.diffuse = u_sun_0_colour * (lit / ref);
+  r.spec = u_sun_0_colour * specColour(m, s.n, normalize(u_sun_0_specDir), s.view, u_sun_0_specular);
+  if (dot(l, uUp) <= 0.0) {
+    r.diffuse = vec3(0.0);
+    r.spec = vec3(0.0);
   }
   return r;
 }
@@ -259,7 +350,35 @@ MatOut matBase(Surf s, vec3 tone) {
   return m;
 }
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; matte, linear; matte, export; matte, tiled export
+// sea under a sun and an artist's sky, camera
+MatOut matBase(Surf s, vec3 tone) {
+  MatOut m;
+  m.albedo = tone;
+  m.wrap = 0.0;
+  m.spec = 0.0;
+  m.rough = 1.0;
+  m.n = s.n;
+  m.tdir = s.dir;
+  m.aniso = 0.0;
+  m.transmit = vec3(0.0);
+  m.frost = 0.0;
+  m.grating = vec4(0.0);
+  m.diffract = 0.0;
+  m.film = vec4(0.0);
+  m.filmBase = 0.0;
+  m.filmShare = 0.0;
+  m.f0 = 0.0;
+  m.mirror = 0.0;
+  m.glint = 0.0;
+  m.glitD = 0.0;
+  m.glitRate = 0.0;
+  m.glitDrift = 0.0;
+  m.blur = 0.0;
+  m.blurRough = -1.0;
+  return m;
+}
+
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; matte, linear; matte, export; matte, tiled export; matte under a glow and a hazy lamp; burning paper and its ember; matte, camera; exported pictures
 MatOut matBase(Surf s, vec3 tone) {
   MatOut m;
   m.albedo = tone;
@@ -420,7 +539,8 @@ MatOut mat_glass_3(Surf s) {
   }
   float rim = clamp(2.0 * (1.0 - on / 8.0), 0.0, 1.0);
   vec2 g = s.rest * side * 0.35 + uSeed * 0.41;
-  vec2 etch = vec2(snoise(g), snoise(g + vec2(17.0, 5.0)));
+  float drawn = 1.0;
+  vec2 etch = drawn * vec2(snoise(g), snoise(g + vec2(17.0, 5.0)));
   m.n = normalize(s.n + vec3(etch * 0.15 * uDetail, 0.0));
   bool inkDark = dot(uInk, vec3(0.2126, 0.7152, 0.0722)) < dot(u_glass_3_tone, vec3(0.2126, 0.7152, 0.0722));
   m.albedo = 0.25 * (inkDark ? u_glass_3_tone : uInk) * (1.0 + 0.3 * uDetail * etch.x);
@@ -428,6 +548,7 @@ MatOut mat_glass_3(Surf s) {
   m.spec = u_glass_3_gloss;
   m.rough = 0.35;
   m.transmit = vec3(u_glass_3_transmit * (1.0 + u_glass_3_rim * rim) * (1.0 + u_glass_3_etch * uDetail * etch.x));
+  m.transmit *= 1.0 - clamp(s.ink, 0.0, 1.0);
   m.frost = u_glass_3_frost;
   return printInk(m, s, 0.0, s.dir);
 }
@@ -441,7 +562,7 @@ MatOut mat_matte_0(Surf s) {
   return printInk(m, s, 0.0, vec2(1.0, 0.0));
 }
 
-// matte; matte, all options; card casting; card casting, all options; key casting; key casting, bounce, gobo; lamp casting; matte under an artist's sky; matte, linear; matte, export; matte under a sky, camera
+// matte; matte, all options; card casting; card casting, all options; key casting; key casting, bounce, gobo; lamp casting; matte under an artist's sky; matte, linear; matte, export; matte under a sky, camera; matte under a glow and a hazy lamp; matte, camera
 MatOut mat_matte_0(Surf s) {
   float v = snoise(s.rest * 24.0 + uSeed * 0.37) * 0.5 + 0.5;
   MatOut m = matBase(s, u_matte_0_tone);
@@ -459,6 +580,31 @@ MatOut mat_matte_1(Surf s) {
   return printInk(m, s, 0.0, vec2(1.0, 0.0));
 }
 
+// paper with a lamp behind; burning paper and its ember
+MatOut mat_paper_0(Surf s) {
+  MatOut m = matBase(s, u_paper_0_tone);
+  float side = min(uSheetSize.x, uSheetSize.y);
+  vec2 e = vec2(1.0 / side, 0.0);
+  float f0 = paper_0_strands(s.rest);
+  vec2 g = vec2(paper_0_strands(s.rest + e.xy), paper_0_strands(s.rest + e.yx)) - f0;
+  float amt = u_paper_0_fibre * uDetail;
+  m.n = normalize(vec3(s.n.xy - g * 0.9 * amt, s.n.z));
+  m.albedo = mixOklab(u_paper_0_tone, u_paper_0_away, uDetail * 0.04 * f0);
+  if (s.param > 0.0) {
+    vec3 lab = _toOklab(m.albedo);
+    lab.x *= 1.0 - paper_0_scorch(s.param);
+    m.albedo = max(_fromOklab(lab), 0.0);
+  }
+  m.wrap = 0.2 + 0.5 * u_paper_0_translucency;
+  vec2 flow = dot(g, g) > 1e-10 ? normalize(vec2(-g.y, g.x)) : vec2(1.0, 0.0);
+  vec3 body = m.albedo;
+  MatOut p = printInk(m, s, f0 * u_paper_0_fibre, flow);
+  vec3 pass = u_paper_0_transmit * body * paper_0_thick(s.height) * (1.0 - clamp(s.ink, 0.0, 1.0));
+  p.transmit = pass;
+  p.frost = 0.004;
+  return p;
+}
+
 // cloth; cloth, host quality
 MatOut mat_paper_0(Surf s) {
   MatOut m = matBase(s, u_paper_0_tone);
@@ -469,17 +615,12 @@ MatOut mat_paper_0(Surf s) {
   float amt = u_paper_0_fibre * uDetail;
   m.n = normalize(vec3(s.n.xy - g * 0.9 * amt, s.n.z));
   m.albedo = mixOklab(u_paper_0_tone, u_paper_0_away, uDetail * 0.04 * f0);
-  if (u_paper_0_scorch > 0.5 && s.param > 0.0) {
-    vec3 lab = _toOklab(m.albedo);
-    lab.x *= 1.0 - paper_0_scorch(s.param);
-    m.albedo = max(_fromOklab(lab), 0.0);
-  }
   m.wrap = 0.2 + 0.5 * u_paper_0_translucency;
   vec2 flow = dot(g, g) > 1e-10 ? normalize(vec2(-g.y, g.x)) : vec2(1.0, 0.0);
   return printInk(m, s, f0 * u_paper_0_fibre, flow);
 }
 
-// paper lit from behind; paper with a lamp behind
+// paper lit from behind
 MatOut mat_paper_0(Surf s) {
   MatOut m = matBase(s, u_paper_0_tone);
   float side = min(uSheetSize.x, uSheetSize.y);
@@ -489,11 +630,6 @@ MatOut mat_paper_0(Surf s) {
   float amt = u_paper_0_fibre * uDetail;
   m.n = normalize(vec3(s.n.xy - g * 0.9 * amt, s.n.z));
   m.albedo = mixOklab(u_paper_0_tone, u_paper_0_away, uDetail * 0.04 * f0);
-  if (u_paper_0_scorch > 0.5 && s.param > 0.0) {
-    vec3 lab = _toOklab(m.albedo);
-    lab.x *= 1.0 - paper_0_scorch(s.param);
-    m.albedo = max(_fromOklab(lab), 0.0);
-  }
   m.wrap = 0.2 + 0.5 * u_paper_0_translucency;
   vec2 flow = dot(g, g) > 1e-10 ? normalize(vec2(-g.y, g.x)) : vec2(1.0, 0.0);
   vec3 body = m.albedo;
@@ -515,11 +651,6 @@ MatOut mat_paper_0(Surf s) {
   float amt = u_paper_0_fibre * uDetail;
   m.n = normalize(vec3(s.n.xy - g * 0.9 * amt, s.n.z));
   m.albedo = mixOklab(u_paper_0_tone, u_paper_0_away, uDetail * 0.04 * f0);
-  if (u_paper_0_scorch > 0.5 && s.param > 0.0) {
-    vec3 lab = _toOklab(m.albedo);
-    lab.x *= 1.0 - paper_0_scorch(s.param);
-    m.albedo = max(_fromOklab(lab), 0.0);
-  }
   m.wrap = 0.2 + 0.5 * u_paper_0_translucency;
   vec2 flow = dot(g, g) > 1e-10 ? normalize(vec2(-g.y, g.x)) : vec2(1.0, 0.0);
   return printInk(m, s, f0 * u_paper_0_fibre, flow);
@@ -535,14 +666,25 @@ MatOut mat_paper_1(Surf s) {
   float amt = u_paper_1_fibre * uDetail;
   m.n = normalize(vec3(s.n.xy - g * 0.9 * amt, s.n.z));
   m.albedo = mixOklab(u_paper_1_tone, u_paper_1_away, uDetail * 0.04 * f0);
-  if (u_paper_1_scorch > 0.5 && s.param > 0.0) {
-    vec3 lab = _toOklab(m.albedo);
-    lab.x *= 1.0 - paper_1_scorch(s.param);
-    m.albedo = max(_fromOklab(lab), 0.0);
-  }
   m.wrap = 0.2 + 0.5 * u_paper_1_translucency;
   vec2 flow = dot(g, g) > 1e-10 ? normalize(vec2(-g.y, g.x)) : vec2(1.0, 0.0);
   return printInk(m, s, f0 * u_paper_1_fibre, flow);
+}
+
+// exported pictures
+MatOut mat_picture_0(Surf s) {
+  vec2 uv = fract(s.uv);
+  MatOut m = matBase(s);
+  m.albedo = picture_0_decode(texture(u_picture_0_color, uv).rgb);
+  vec3 nt = texture(u_picture_0_normal, uv).xyz * 2.0 - 1.0;
+  vec3 t = normalize(cross(vec3(0.0, 1.0, 0.0), s.n));
+  vec3 b = cross(s.n, t);
+  m.n = normalize(t * nt.x + b * nt.y + s.n * nt.z);
+  m.rough = texture(u_picture_0_rough, uv).g;
+  m.wrap = 0.0;
+  m.aniso = 0.0;
+  m.spec = u_picture_0_spec;
+  return m;
 }
 
 // sheen in a studio
@@ -560,7 +702,8 @@ MatOut mat_sheen_0(Surf s) {
   }
   g /= 50.0 * SP;
   vec2 across = vec2(-s.dir.y, s.dir.x);
-  float brush = snoise(vec2(dot(s.rest, s.dir) * side * 0.015, dot(s.rest, across) * side * 0.9) + uSeed * 0.29);
+  float drawn = 1.0;
+  float brush = drawn * snoise(vec2(dot(s.rest, s.dir) * side * 0.015, dot(s.rest, across) * side * 0.9) + uSeed * 0.29);
   vec3 n = vec3(-g + across * brush * 0.12 * uDetail, 1.0);
   m.n = normalize(n);
   bool inkDark = dot(uInk, vec3(0.2126, 0.7152, 0.0722)) < dot(u_sheen_0_tone, vec3(0.2126, 0.7152, 0.0722));
@@ -590,7 +733,8 @@ MatOut mat_sheen_2(Surf s) {
   }
   g /= 50.0 * SP;
   vec2 across = vec2(-s.dir.y, s.dir.x);
-  float brush = snoise(vec2(dot(s.rest, s.dir) * side * 0.015, dot(s.rest, across) * side * 0.9) + uSeed * 0.29);
+  float drawn = 1.0;
+  float brush = drawn * snoise(vec2(dot(s.rest, s.dir) * side * 0.015, dot(s.rest, across) * side * 0.9) + uSeed * 0.29);
   vec3 n = vec3(-g + across * brush * 0.12 * uDetail, 1.0);
   m.n = normalize(n);
   bool inkDark = dot(uInk, vec3(0.2126, 0.7152, 0.0722)) < dot(u_sheen_2_tone, vec3(0.2126, 0.7152, 0.0722));
@@ -599,6 +743,31 @@ MatOut mat_sheen_2(Surf s) {
   m.spec = 0.9;
   m.rough = u_sheen_2_rough;
   m.aniso = u_sheen_2_aniso;
+  return printInk(m, s, 0.0, s.dir);
+}
+
+// sea under a sun and an artist's sky, camera
+MatOut mat_water_0(Surf s) {
+  MatOut m = matBase(s);
+  WaterSample w = pkWater(s.q, uTime, s.foot);
+  m.albedo = ramp(u_water_0_body);
+  m.n = normalize(vec3(-w.slope, 1.0));
+  m.spec = 0.3;
+  m.rough = 0.12;
+  if (w.spread.x + w.spread.y > 0.0) {
+    float e = mix(8.0, 128.0, 1.0 - m.rough);
+    float e2 = max(2.0 / (2.0 / (e + 2.0) + w.spread.x + w.spread.y) - 2.0, 8.0);
+    m.rough = 1.0 - (e2 - 8.0) / 120.0;
+    m.spec *= (e2 + 2.0) / (e + 2.0);
+  }
+  pkSlopeSpread = w.spread;
+  m.f0 = pkF0(1.33);
+  m.mirror = 1.0;
+  m.spec = 1.0;
+  m.glint = u_water_0_glint;
+  m.glitD = u_water_0_glitD;
+  m.glitRate = u_water_0_glitRate;
+  m.glitDrift = u_water_0_glitDrift;
   return printInk(m, s, 0.0, s.dir);
 }
 
@@ -663,7 +832,7 @@ MatOut mat_water_0(Surf s) {
   return printInk(m, s, 0.0, s.dir);
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 MatOut printInk(MatOut m, Surf s, float fibre, vec2 flow) {
   float k = s.ink;
   if (fibre != 0.0) k = max(k, 0.85 * inkAt(s.uv + flow * fibre * 2.0 * uDetail / uSheetSize));
@@ -671,10 +840,26 @@ MatOut printInk(MatOut m, Surf s, float fibre, vec2 flow) {
   float inkLin = clamp(pkSheetLod(uSheetSize), 0.0, 1.0);
   m.albedo = mix(mixOklab(m.albedo, uInk, k), mix(m.albedo, uInk, k), inkLin);
   m.spec = mix(m.spec, 0.08, k);
-  m.rough = mix(m.rough, 0.5, k);
+  bool streaked = m.aniso > 0.0;
+  m.rough = mix(m.rough, streaked ? 0.171499 : 0.5, k);
+  if (streaked) m.aniso = mix(m.aniso, 0.0001, k);
   m.f0 = mix(m.f0, 0.040000, k);
   m.mirror = mix(m.mirror, 0.250000, k);
   m.blur = mix(m.blur, 1.0, k);
+  return m;
+}
+
+// matte, camera
+MatOut printInk(MatOut m, Surf s, float fibre, vec2 flow) {
+  float k = s.ink;
+  if (fibre != 0.0) k = max(k, 0.85 * inkAt(s.uv + flow * fibre * 2.0 * uDetail / uSheetSize));
+  k *= 1.0 - 0.2 * uDetail * max(fibre, 0.0);
+  float inkLin = clamp(pkSheetLod(uSheetSize), 0.0, 1.0);
+  m.albedo = mix(mixOklab(m.albedo, uInk, k), mix(m.albedo, uInk, k), inkLin);
+  m.spec = mix(m.spec, 0.08, k);
+  bool streaked = m.aniso > 0.0;
+  m.rough = mix(m.rough, streaked ? 0.171499 : 0.5, k);
+  if (streaked) m.aniso = mix(m.aniso, 0.0001, k);
   return m;
 }
 
@@ -685,25 +870,29 @@ MatOut printInk(MatOut m, Surf s, float fibre, vec2 flow) {
   k *= 1.0 - 0.2 * uDetail * max(fibre, 0.0);
   m.albedo = mixOklab(m.albedo, uInk, k);
   m.spec = mix(m.spec, 0.08, k);
-  m.rough = mix(m.rough, 0.5, k);
+  bool streaked = m.aniso > 0.0;
+  m.rough = mix(m.rough, streaked ? 0.171499 : 0.5, k);
+  if (streaked) m.aniso = mix(m.aniso, 0.0001, k);
   m.f0 = mix(m.f0, 0.040000, k);
   m.mirror = mix(m.mirror, 0.250000, k);
   m.blur = mix(m.blur, 1.0, k);
   return m;
 }
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; matte, linear; matte, export; matte, tiled export
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; matte, linear; matte, export; matte, tiled export; matte under a glow and a hazy lamp; burning paper and its ember; exported pictures
 MatOut printInk(MatOut m, Surf s, float fibre, vec2 flow) {
   float k = s.ink;
   if (fibre != 0.0) k = max(k, 0.85 * inkAt(s.uv + flow * fibre * 2.0 * uDetail / uSheetSize));
   k *= 1.0 - 0.2 * uDetail * max(fibre, 0.0);
   m.albedo = mixOklab(m.albedo, uInk, k);
   m.spec = mix(m.spec, 0.08, k);
-  m.rough = mix(m.rough, 0.5, k);
+  bool streaked = m.aniso > 0.0;
+  m.rough = mix(m.rough, streaked ? 0.171499 : 0.5, k);
+  if (streaked) m.aniso = mix(m.aniso, 0.0001, k);
   return m;
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 PkHit pkCameraHit() {
   vec2 ndc = pkFrag() / uView * 2.0 - 1.0;
   PkHit h;
@@ -716,9 +905,23 @@ PkHit pkCameraHit() {
   h.dist = -uEye.z / h.dir.z;
   h.q = uEye.xy + h.dist * h.dir.xy;
   h.sky = 0.0;
-  mat2 f = pkFootAxes(h);
-  h.foot = vec2(length(f[0]), length(f[1]));
+  pkFootNow = pkFootAxes(h);
+  h.foot = vec2(length(pkFootNow[0]), length(pkFootNow[1]));
   return h;
+}
+
+// the field twill
+TwillWeave twillWeave(vec2 q, float wales, float angle) {
+  TwillWeave w;
+  w.pw = sqrt(1.0 + TWILL_RATIO * TWILL_RATIO) / (4.0 * TWILL_RATIO * wales);
+  w.pf = w.pw * TWILL_RATIO;
+  float rot = angle - atan(TWILL_RATIO);
+  w.c = mat2(cos(rot), -sin(rot), sin(rot), cos(rot)) * q;
+  vec2 g = w.c / vec2(w.pw, w.pf) + vec2(hash11(uSeed * 1.3), hash11(uSeed * 2.1)) * 64.0;
+  w.cell = floor(g);
+  w.f = fract(g);
+  w.m = mod(w.cell.x - w.cell.y, 4.0);
+  return w;
 }
 
 // pool in rain, soft, in a studio, camera
@@ -752,7 +955,7 @@ Water waterAt(vec2 q, float t, mat2 foot) {
   return w;
 }
 
-// pool; pool, all options; pool under a sky
+// pool; pool, all options; pool under a sky; the field water
 Water waterSurface(vec2 q, float t, float seed, float waves, float speed, float depth, float detail) {
   Water w;
   w.h = 0.0;
@@ -832,19 +1035,79 @@ WaterSample pkWater(vec2 q, float t, vec2 foot) {
   return WaterSample(w.h, w.g, w.v);
 }
 
+// sea under a sun and an artist's sky, camera
+WaterSample pkWater(vec2 q, float t, vec2 foot) {
+  return pkWaterAt(q, t, pkFootprint());
+}
+
+// sea under a sun and an artist's sky, camera
+WaterSample pkWaterAt(vec2 q, float t, mat2 F) {
+  WaterSample w = WaterSample(0.0, vec2(0.0), vec2(0.0));
+  pkSeaVTot = vec2(0.0);
+  vec2 P = q * uSeaMetres;
+  vec2 fx = F[0] * uSeaMetres, fy = F[1] * uSeaMetres;
+  float wind = atan(uSeaWind.y, uSeaWind.x);
+  vec2 wv = uSeaWind;
+  vec2 pw = vec2(dot(P, wv), dot(P, vec2(-wv.y, wv.x)));
+  float gust = clamp(1.0 + 0.5 * snoise(pw / vec2(70.0, 260.0) + uSeaSeed * 0.17) + 0.2 * snoise(pw / vec2(18.0, 60.0) - uSeaSeed * 0.31), 0.55, 1.4);
+  vec2 g = vec2(0.0);
+  float h = 0.0;
+  vec2 v = vec2(0.0);
+  vec2 vt = vec2(0.0);
+  for (int i = 2; i < 64; i++) {
+    vec2 steepBy = uSeaSteep;
+    float fi = float(i);
+    float u = (fi + 0.25 + 0.5 * expSeaHash(uSeaSeed * 1.71 + fi * 3.13)) / 64.0;
+    float lam = 60.0 * pow(0.03 / 60.0, u);
+    float k = 6.28318531 / lam;
+    float spread = mix(0.45, 1.6, u);
+    float a = wind + (expSeaHash(uSeaSeed * 0.73 + fi * 7.91) * 2.0 - 1.0) * spread;
+    vec2 dir = vec2(cos(a), sin(a));
+    float steep = lam > 1.0 ? 0.035 * steepBy.x : 0.042 * steepBy.y;
+    float amp = steep / k;
+    float omega = sqrt(9.81 * k);
+    float phase = expSeaHash(uSeaSeed * 1.37 + fi * 11.3) * 6.28318531;
+    if (lam < 4.0) { amp *= gust; steep *= gust; }
+    float drawn = lam < 1.0 ? mix(0.15, 1.0, uDetail) : 1.0;
+    float fk = max(abs(dot(fx, dir)), abs(dot(fy, dir)));
+    float wr = smoothstep(2.5, 8.0, lam / max(fk, 1e-5));
+    float keep = wr * wr;
+    v += (1.0 - keep) * 0.5 * steep * steep * dir * dir;
+    vt += 0.5 * drawn * drawn * steep * steep * dir * dir;
+    if (wr > 0.0) {
+      float th = dot(dir, P) * k - omega * t + phase;
+      float sh = lam > 4.0 ? 1.2 : 1.0;
+      float b = 0.5 + 0.5 * sin(th);
+      float bk = sh > 1.0 ? pow(max(b, 0.0), sh - 1.0) : 1.0;
+      h += wr * drawn * amp * (2.0 * b * bk - 1.0);
+      g += wr * drawn * amp * sh * bk * cos(th) * k * dir;
+    }
+  }
+  w.h = h / uSeaMetres;
+  w.slope = g;
+  w.spread = v;
+  pkSeaP = P;
+  pkSeaVTot = vt;
+  pkSeaFoot = sqrt(max(abs(determinant(F)), 1e-20)) * uSeaMetres;
+  return w;
+}
+
 // key casting, bounce, gobo
 const float GOBO_MIN_Z = 0.0200;
 
-// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; matte under a glow and a hazy lamp; burning paper and its ember; sea under a sun and an artist's sky, camera; matte, camera; exported pictures
 const float K = 1.0;
 
 // matte, all options; card casting, all options; pool, all options
 const float K = 3.0;
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// the field twill
+const float PI = 3.14159265;
+
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 const float PK_DRAWN_HI = 8.0;
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 const float PK_DRAWN_LO = 2.5;
 
 // film
@@ -859,7 +1122,7 @@ const float PK_FILM_PI = 3.14159265359;
 // film
 const float PK_FILM_TAU = 6.28318530718;
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 const float PK_FOOT_SCALE = 1.6;
 
 // foil; foil in a studio
@@ -871,16 +1134,16 @@ const float PK_HORIZON_EPS = 1.0000000e-6;
 // cloth in haze, camera
 const float PK_HORIZON_LIFT = 1.0000000e-4;
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 const float PK_OWN_MIN = 0.125;
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 const float PK_RAY_EPS = 1.1920929e-7;
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 const float PK_SLOT_MIXED = 0.00196078431372549;
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 const float PK_SPREAD_TAPS[16] = float[16](-1.93816, -1.37138, -1.05089, -0.80786, -0.60258, -0.41854, -0.24681, -0.08159, 0.08159, 0.24681, 0.41854, 0.60258, 0.80786, 1.05089, 1.37138, 1.93816);
 
 // card casting; card casting, all options; key casting; key casting, bounce, gobo; lamp casting; cloth; cloth, host quality; foil; cloth in haze, camera
@@ -888,6 +1151,18 @@ const float SHADOW_START = 1.5;
 
 // card casting; card casting, all options; key casting; key casting, bounce, gobo; lamp casting; cloth; cloth, host quality; foil; cloth in haze, camera
 const float SHADOW_TOP = 0.0625;
+
+// the field twill
+const float TWILL_PI = 3.14159265;
+
+// the field twill
+const float TWILL_RATIO = 1.5000;
+
+// the field twill
+const float TWILL_THREAD = 0.00045;
+
+// the field twill
+const float TWILL_WEAVE = 0.0011;
 
 // pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
 const float WATER_CAUSTIC_MAX = 8.0;
@@ -904,17 +1179,20 @@ const float WATER_RING_WAVE = 0.13;
 // pool in rain, soft, in a studio, camera; pool, touched, camera
 const float WATER_RING_WIDTH = 0.15;
 
-// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
+// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; the field water
 const float WATER_RIPPLE_STEEP = 0.025;
 
-// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
+// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; the field water
 const float WATER_STEEP = 0.16;
 
-// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
+// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; the field water
 const float WATER_TAU = 6.28318531;
 
 // every page
 const int FROST_TAPS = 9;
+
+// the field reaction diffusion
+const int NN = 512;
 
 // film
 const int PK_FILM_TAPS = 41;
@@ -931,13 +1209,16 @@ const int SHADOW_STEPS = 40;
 // pool in rain, soft, in a studio, camera
 const int WATER_RAIN_LAYERS = 2;
 
-// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
+// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; the field water
 const int WATER_RIPPLE = 6;
 
-// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
+// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; the field water
 const int WATER_SWELL = 7;
 
-// matte under an artist's sky
+// the field halftone
+const vec2 CORNER[6] = vec2[6](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
+
+// matte under an artist's sky; sea under a sun and an artist's sky, camera
 const vec3 PK_ART_TAPS[32] = vec3[32](
   vec3(0.125000, 0.000000, 0.992157),
   vec3(-0.216506, 0.000000, 0.976281),
@@ -1064,6 +1345,23 @@ const vec3 PK_SPECTRUM_WHITE = vec3(8.2999054e-1, 1.0545065e+0, 1.1002654e+0);
 // foil; film; foil in a studio
 const vec3 PK_SPECTRUM_Y = vec3(0.2126, 0.7152, 0.0722);
 
+// the field reaction diffusion
+float B(vec2 x) {
+  x -= 0.5;
+  vec2 i = floor(x), f = fract(x);
+  ivec2 q = ivec2(i);
+  return mix(mix(T(q), T(q + ivec2(1, 0)), f.x), mix(T(q + ivec2(0, 1)), T(q + ivec2(1, 1)), f.x), f.y);
+}
+
+// the field reaction diffusion
+float T(ivec2 p) { return texelFetch(uState, (p + NN) & (NN - 1), 0).y; }
+
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; matte under a glow and a hazy lamp; burning paper and its ember; sea under a sun and an artist's sky, camera; matte, camera; exported pictures
+float _cut(float x) { return max(x, 0.0); }
+
+// matte, linear
+float _cut(float x) { return x < 0.0 ? 0.0 : x; }
+
 // matte, all options; card casting, all options; pool, all options
 float _screenArea(float r) {
   float a = 3.14159265 * r * r;
@@ -1076,10 +1374,19 @@ float _screenEdge(float r) {
   return r <= 0.5 ? 6.28318531 * r : 2.0 * r * (3.14159265 - 4.0 * acos(0.5 / r));
 }
 
+// every sheet
+float _sheetDither() { return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5; }
+
+// the field burn
+float burnPast(vec2 q) { return (pkBurnD - pkBurnArrival(q, uRes)) / pkBurnBand; }
+
 // cloth; cloth, host quality
 float denim_1_h(vec2 uv) { return sheetDecode(texture(uSheet, uv)).x; }
 
-// every page
+// sea under a sun and an artist's sky, camera
+float expSeaHash(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+
+// every page; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 float fbm(vec2 p, int octaves) {
   float s = 0.0, a = 0.5, n = 0.0;
   mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
@@ -1087,37 +1394,43 @@ float fbm(vec2 p, int octaves) {
   return s / n;
 }
 
+// the field burn
+float fieldParam(vec2 uv, vec2 q) { return clamp(burnPast(q), 0.0, 1.0); }
+
 // cloth; cloth, host quality
 float glass_3_cov(vec2 uv) { return clamp(sheetDecode(texture(uSheet, uv)).y, 0.0, 1.0); }
 
 // key casting, bounce, gobo
 float gobo_key_0(Surf s) { return pkGobo(s.q, normalize(u_key_0_dir), u_key_0_goboPattern, u_key_0_goboHeight, u_key_0_goboScale, u_key_0_goboSoft, u_key_0_goboSway, u_key_0_goboOrigin, u_key_0_goboPanes, u_key_0_goboAspect, u_key_0_goboTilt, u_key_0_goboFrame); }
 
-// every page
+// every page; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 float hash11(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 
-// every page
+// every page; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 float hash21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 float heightAt(vec2 uv) { return sheetDecode(pkSheetRead(uSheet, uv)).x; }
 
 // matte, tiled export
 float heightAt(vec2 uv) { return sheetDecode(texture(uSheet, fract(uv))).x; }
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; pool under a sky; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; pool under a sky; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte under a glow and a hazy lamp; burning paper and its ember; exported pictures
 float heightAt(vec2 uv) { return sheetDecode(texture(uSheet, uv)).x; }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 float inkAt(vec2 uv) { return clamp(sheetDecode(pkSheetRead(uSheet, uv)).z, 0.0, 1.0) * uInkOn; }
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; pool under a sky; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; pool under a sky; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a glow and a hazy lamp; burning paper and its ember; exported pictures
 float inkAt(vec2 uv) { return clamp(sheetDecode(texture(uSheet, uv)).z, 0.0, 1.0) * uInkOn; }
 
-// paper lit from behind; paper with a lamp behind; cloth; cloth, host quality; cloth in haze, camera
+// the sheet under a camera
+float m_dh(vec2 uv) { return sheetDecode(textureLod(uSheet, uv, 0.0)).x; }
+
+// paper with a lamp behind; burning paper and its ember
 float paper_0_scorch(float p) { return 0.5 * smoothstep(0.0, 0.3, p) + 0.5 * smoothstep(0.3, 1.0, p); }
 
-// paper lit from behind; paper with a lamp behind; cloth; cloth, host quality; cloth in haze, camera
+// paper lit from behind; paper with a lamp behind; cloth; cloth, host quality; cloth in haze, camera; burning paper and its ember
 float paper_0_strands(vec2 q) {
   float side = min(uSheetSize.x, uSheetSize.y);
   float h = 0.0;
@@ -1141,11 +1454,8 @@ float paper_0_strandsDrawn(vec2 q, vec4 w) {
   return h / 3.0 * 0.85 + w.w * snoise(q * side * 0.45 + 41.0) * 0.15;
 }
 
-// paper lit from behind; paper with a lamp behind
+// paper lit from behind; paper with a lamp behind; burning paper and its ember
 float paper_0_thick(float h) { return exp(-3.0 * max(h, 0.0) / 0.0625); }
-
-// card casting; card casting, all options
-float paper_1_scorch(float p) { return 0.5 * smoothstep(0.0, 0.3, p) + 0.5 * smoothstep(0.3, 1.0, p); }
 
 // card casting; card casting, all options
 float paper_1_strands(vec2 q) {
@@ -1159,13 +1469,38 @@ float paper_1_strands(vec2 q) {
   return h / 3.0 * 0.85 + snoise(q * side * 0.45 + 41.0) * 0.15;
 }
 
-// every page
+// every page; every field; every sheet
 float paramDecode(vec4 e) { return e.z; }
 
-// cloth in haze, camera
+// cloth in haze, camera; matte under a glow and a hazy lamp
 float pkAirKeep(float dist) { return exp(-uAir.x * dist * uAir.y); }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// burning paper and its ember; the field burn
+float pkBurnArrival(vec2 q, vec2 res) {
+  float a = pkBurnCoarse(q, res);
+  if (pkBurnTear <= 0.0) return a;
+  vec2 off = pkBurnOff();
+  float fine = 0.0;
+  fine += 0.0220 * (1.0 - 2.0 * abs(snoise(q * 13.0 + off * 0.53)));
+  fine += 0.0110 * (1.0 - 2.0 * abs(snoise(q * 29.0 + off * 0.82)));
+  fine += 0.0055 * (1.0 - 2.0 * abs(snoise(q * 61.0 + off * 1.11)));
+  fine += 0.0028 * (1.0 - 2.0 * abs(snoise(q * 127.0 + off * 1.40)));
+  return a + pkBurnTear * fine;
+}
+
+// burning paper and its ember; the field burn
+float pkBurnCoarse(vec2 q, vec2 res) {
+  vec2 sc = res / min(res.x, res.y);
+  float d = pkBurnFrom.x < 0.5 ? q.y + 0.5 * sc.y : length(q - vec2((pkBurnFrom.y - 0.5) * sc.x, (0.5 - pkBurnFrom.z) * sc.y));
+  vec2 off = pkBurnOff();
+  float n = 0.65 * snoise(q * 2.50 + off) + 0.35 * snoise(q * 7.00 - off);
+  float a = d + pkBurnRag * 0.0800 * n;
+  if (pkBurnTear <= 0.0) return a;
+  vec2 w = q + 0.06 * vec2(snoise(q * 3.1 + off.yx), snoise(q * 3.1 - off.yx + 7.0));
+  return a + pkBurnTear * 0.2600 * (0.72 * snoise(w * 1.7 + off * 0.37) + 0.28 * snoise(w * 4.6 - off * 0.61));
+}
+
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 float pkDrawn(float period, vec2 foot, vec2 along) {
   float span = length(foot * along);
   if (span <= 0.0) return 1.0;
@@ -1174,14 +1509,14 @@ float pkDrawn(float period, vec2 foot, vec2 along) {
   return u * u * (3.0 - 2.0 * u);
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 float pkDrawnOn(float period, mat2 foot, vec2 dir) {
   vec2 len = vec2(length(foot[0]), length(foot[1]));
   vec2 along = vec2(dot(dir, foot[0]), dot(dir, foot[1])) / max(len, vec2(1e-20));
   return pkDrawn(period, len, along);
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 float pkDrawnRound(float period, mat2 foot) {
   float a = dot(foot[0], foot[0]) + dot(foot[1], foot[1]);
   float d = determinant(foot);
@@ -1221,10 +1556,17 @@ float pkHazeKeep(float dist) {
   return pkAirKeep(dist);
 }
 
-// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera
+// the sheet under a camera
+float pkOwn(vec2 uv) {
+  int s = int(sheetDecode(textureLod(uSheet, uv, 0.0)).w + 0.5);
+  bool listed = s >= 1 && s < uSlots;
+  return (uSlot == 0 ? !listed : s == uSlot) ? 1.0 : 0.0;
+}
+
+// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 float pkPdf(float x) { return 0.39894228 * exp(-0.5 * x * x); }
 
-// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera
+// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 float pkPhi(float x) { return pkPhi(vec4(x)).x; }
 
 // every page
@@ -1234,7 +1576,64 @@ float pkSchlick(float f0, float c) {
   return f0 + (1.0 - f0) * k2 * k2 * k;
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// sea under a sun and an artist's sky, camera
+float pkSeaCell(vec2 P, float size, float t, float q, float rate) {
+  vec2 c = floor(P / size) + (uSeed - 1.0) * 37.0;
+  float life = t * rate + hash21(c + size * 13.1);
+  float u = hash21(c * 1.37 + floor(life) * 17.3 + size * 3.7);
+  return u < q ? 1.5708 * sin(3.14159 * fract(life)) / q : 0.0;
+}
+
+// sea under a sun and an artist's sky, camera
+float pkSeaFoot = 1.0;
+
+// sea under a sun and an artist's sky, camera
+float pkSeaGlint(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
+  vec3 hv = normalize(l + view);
+  vec2 g = -n.xy / max(n.z, 1e-3);
+  vec2 sh = -hv.xy / max(hv.z, 1e-3);
+  vec2 dz = sh - g;
+  vec2 v = max(pkSlopeSpread, 0.0) + vec2(1.5e-4);
+  float pdf = exp(-0.5 * (dz.x * dz.x / v.x + dz.y * dz.y / v.y)) / (6.2831853 * sqrt(v.x * v.y));
+  vec2 vm = pkSeaVTot + vec2(1.5e-4);
+  vec2 gm = vec2(0.0);
+  float hz = max(hv.z, 1e-3);
+  float cvz = max(view.z, 0.01);
+  float F = 0.02 + 0.98 * pow(1.0 - clamp(dot(view, hv), 0.0, 1.0), 5.0);
+  float glint = F * pdf / (4.0 * hz * hz * hz * hz * cvz) * pkSeaMask(view, cvz, vm, gm) * pkSeaMask(l, max(l.z, 0.01), vm, gm);
+  if (m.glitD > 0.0) {
+    float q = clamp(pkSeaFoot * pkSeaFoot / 0.006 * m.glitD, 0.035 * m.glitD, 1.0);
+    glint *= pkSeaSparkle(pkSeaP - uSeaWind * (m.glitDrift * uTime), pkSeaFoot, uTime, q, m.glitRate);
+  }
+  return lightSpec * m.spec * 3.14159265 * glint / max(l.z, 0.2) * m.glint;
+}
+
+// sea under a sun and an artist's sky, camera
+float pkSeaGlint(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec);
+
+// sea under a sun and an artist's sky, camera
+float pkSeaMask(vec3 d, float c, vec2 v, vec2 g) {
+  float q = dot(d.xy, d.xy);
+  float var = q > 1e-12 ? (v.x * d.x * d.x + v.y * d.y * d.y) / q : 0.5 * (v.x + v.y);
+  float cot = c / sqrt(max(1.0 - c * c, 1e-6));
+  float q2 = dot(d.xy, d.xy);
+  float mu = q2 > 1e-12 ? dot(g, d.xy) / sqrt(q2) : 0.0;
+  float k = cot - mu;
+  if (k <= 0.0) return 0.0;
+  float a = k / sqrt(2.0 * var);
+  if (a >= 1.6) return 1.0;
+  float lam = (1.0 - 1.259 * a + 0.396 * a * a) / (3.535 * a + 2.181 * a * a);
+  return 1.0 / (1.0 + lam);
+}
+
+// sea under a sun and an artist's sky, camera
+float pkSeaSparkle(vec2 P, float f, float t, float q, float rate) {
+  float lev = log2(max(f, 1e-4) * 1.5);
+  float l0 = floor(lev);
+  return mix(pkSeaCell(P, exp2(l0), t, q, rate), pkSeaCell(P + 0.5 * exp2(l0), exp2(l0 + 1.0), t, q, rate), lev - l0);
+}
+
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 float pkSheetLod(vec2 size) { return log2(max(max(length(pkSheetGx * size), length(pkSheetGy * size)), 1e-8)); }
 
 // pool in rain, soft, in a studio, camera; pool, touched, camera; foil in a studio
@@ -1309,10 +1708,10 @@ float pkStudioPanel(vec3 p, vec3 w, vec3 c, vec2 hs) {
   return (1.0 - smoothstep(hs.x - e, hs.x + e, abs(dot(x, ew)))) * (1.0 - smoothstep(hs.y - e, hs.y + e, abs(dot(x, eh))));
 }
 
-// matte, tiled export
+// matte, tiled export; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 float pkTileFbm(vec2 p, vec2 period, int octaves) { return pkTileFbm(p, period, octaves, vec2(0.0)); }
 
-// matte, tiled export
+// matte, tiled export; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 float pkTileFbm(vec2 p, vec2 period, int octaves, vec2 seed) {
   float s = 0.0, a = 0.5, n = 0.0;
   for (int i = 0; i < 8; i++) {
@@ -1323,10 +1722,10 @@ float pkTileFbm(vec2 p, vec2 period, int octaves, vec2 seed) {
   return s / n;
 }
 
-// matte, tiled export
+// matte, tiled export; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 float pkTileNoise(vec2 p, vec2 period) { return pkTileNoise(p, period, vec2(0.0)); }
 
-// matte, tiled export
+// matte, tiled export; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 float pkTileNoise(vec2 p, vec2 period, vec2 seed) {
   vec2 i = floor(p);
   vec2 f = p - i;
@@ -1337,6 +1736,9 @@ float pkTileNoise(vec2 p, vec2 period, vec2 seed) {
   float d = dot(_pkTileGrad(i + vec2(1.0, 1.0), period, seed), f - vec2(1.0, 1.0));
   return 1.4 * mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
 }
+
+// matte, tiled export; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
+float pkWrap(float k, float n) { return floor(mod(k + 0.5, n)); }
 
 // film
 float pk_filmF0(float a, float b) { float r = (a - b) / (a + b); return r * r; }
@@ -1416,7 +1818,7 @@ float sheen_0_h(vec2 uv) { return sheetDecode(texture(uSheet, uv)).x; }
 // cloth; cloth, host quality
 float sheen_2_h(vec2 uv) { return sheetDecode(texture(uSheet, uv)).x; }
 
-// every page
+// every page; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 float snoise(vec2 v) {
   const vec4 C = vec4(0.211324865405187, 0.366025403784439, -0.577350269189626, 0.024390243902439);
   vec2 i = floor(v + dot(v, C.yy));
@@ -1439,11 +1841,28 @@ float snoise(vec2 v) {
   return 130.0 * dot(m, g);
 }
 
+// sea under a sun and an artist's sky, camera
+float specLobe(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
+  if (m.glint > 0.0) return pkSeaGlint(m, n, l, view, lightSpec);
+  vec3 hv = normalize(l + view);
+  float k = m.spec * lightSpec;
+  if (m.aniso <= 0.0) return k * pow(max(dot(n, hv), 0.0), mix(8.0, 128.0, 1.0 - m.rough)) * step(0.0, dot(n, l));
+  vec3 g = vec3(m.tdir, 0.0);
+  vec3 t = normalize(g - n * dot(g, n) + 1e-6);
+  vec3 b = cross(n, t);
+  float hn = max(dot(hv, n), 1e-3);
+  float ax = max(m.rough * (1.0 + m.aniso), 0.02);
+  float ay = max(m.rough * (1.0 - 0.9 * m.aniso), 0.02);
+  float ht = dot(hv, t) / ax;
+  float hb = dot(hv, b) / ay;
+  return k * exp(-(ht * ht + hb * hb) / (hn * hn)) * step(0.0, dot(n, l));
+}
+
 // matte, all options; card casting, all options; pool, all options
 float specLobe(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
   vec3 hv = normalize(l + view);
   float k = m.spec * lightSpec;
-  if (m.aniso <= 0.0) return k * pow(max(dot(n, hv), 0.0), mix(8.0, 128.0, 1.0 - m.rough));
+  if (m.aniso <= 0.0) return k * pow(max(dot(n, hv), 0.0), mix(8.0, 128.0, 1.0 - m.rough)) * step(0.0, dot(n, l));
   vec3 g = vec3(m.tdir, 0.0);
   g = uTilt * g;
   vec3 t = normalize(g - n * dot(g, n) + 1e-6);
@@ -1456,11 +1875,11 @@ float specLobe(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
   return k * exp(-(ht * ht + hb * hb) / (hn * hn)) * step(0.0, dot(n, l));
 }
 
-// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; matte under a glow and a hazy lamp; burning paper and its ember; matte, camera; exported pictures
 float specLobe(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
   vec3 hv = normalize(l + view);
   float k = m.spec * lightSpec;
-  if (m.aniso <= 0.0) return k * pow(max(dot(n, hv), 0.0), mix(8.0, 128.0, 1.0 - m.rough));
+  if (m.aniso <= 0.0) return k * pow(max(dot(n, hv), 0.0), mix(8.0, 128.0, 1.0 - m.rough)) * step(0.0, dot(n, l));
   vec3 g = vec3(m.tdir, 0.0);
   vec3 t = normalize(g - n * dot(g, n) + 1e-6);
   vec3 b = cross(n, t);
@@ -1471,6 +1890,15 @@ float specLobe(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
   float hb = dot(hv, b) / ay;
   return k * exp(-(ht * ht + hb * hb) / (hn * hn)) * step(0.0, dot(n, l));
 }
+
+// the field twill
+float twillHeight(vec2 q, float wales, float angle, float side, float detail) {
+  vec2 r = twillRelief(q, wales, angle, side, detail);
+  return r.x + r.y;
+}
+
+// the field twill
+float twillYarn(float t) { return sqrt(max(1.0 - (2.0 * t - 1.0) * (2.0 * t - 1.0), 0.0)); }
 
 // pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
 float waterBed(vec2 x) {
@@ -1503,7 +1931,7 @@ float waterCellHash(vec2 c, float s) { return waterHash(waterHash(c.x * 1.37 + s
 // pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
 float waterDet(vec3 H, float c) { return (1.0 + c * H.x) * (1.0 + c * H.y) - c * c * H.z * H.z; }
 
-// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
+// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; the field water
 float waterHash(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
 
 // pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
@@ -1514,32 +1942,85 @@ float waterLayerDepth() {
 // pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
 float waterLayerRise() { return max(uWaterLayerRise, 0.0); }
 
-// every page
+// the field weave, wool
+float weaveWarpSlot(float id) {
+  float k = pkWrap(id, 64.0);
+  if (k < 40.0) return 0.0;
+  return 1.0;
+}
+
+// the field weave, wool
+float weaveWeftSlot(float id) {
+  float k = pkWrap(id, 64.0);
+  if (k < 40.0) return 0.0;
+  return 1.0;
+}
+
+// the field wood
+float woodClimb(float y, float k) {
+  float total = 0.0, sum = 0.0;
+  for (int n = 1; n <= 8; n++) { float h = hash11(k + 0.71 + float(n) * 0.137); total += h * h; }
+  for (int n = 1; n <= 8; n++) {
+    float fn = float(n);
+    float h = hash11(k + 0.71 + fn * 0.137);
+    float a = 0.8 * h * h / total;
+    sum += a * sin(6.2831853 * (fn * y + hash11(k + 0.79 + fn * 0.211))) / (6.2831853 * fn);
+  }
+  return y + sum;
+}
+
+// the field wood
+float woodLineCover(float x, float c, float lw, float px) {
+  return max(0.0, min(x + 0.5 * px, c + 0.5 * lw) - max(x - 0.5 * px, c - 0.5 * lw)) / px;
+}
+
+// the field wood
+float woodPithWander(float y, float k) {
+  float w1 = hash11(k + 0.31), w2 = hash11(k + 0.37);
+  return 0.012 * (w1 * sin(6.2831853 * (y + hash11(k + 0.41))) + w2 * sin(6.2831853 * (2.0 * y + hash11(k + 0.43)))) / (w1 + w2);
+}
+
+// the field halftone
+in float vR;
+
+// the field halftone
+in vec2 vLocal;
+
+// every page; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field reaction diffusion; the field water; the field burn; the field a page's own shape
 in vec2 vUv;
 
 // cloth, host quality
 int pkQualityCount(int full, int least) { return clamp(int(float(full) * uQuality + 0.5), least, full); }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 mat2 pkFootAxes(PkHit h) {
   vec2 ndc = pkFrag() / uView * 2.0 - 1.0;
   vec2 pxStep = 2.0 / uView;
   return mat2(pkFootAlong(h, pkRayAt(ndc + vec2(pxStep.x, 0.0))), pkFootAlong(h, pkRayAt(ndc + vec2(0.0, pxStep.y))));
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
-mat2 pkFootprint() {
-  PkHit h = pkCameraHit();
-  return h.sky > 0.5 ? mat2(0.0) : pkFootAxes(h);
-}
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
+mat2 pkFootNow = mat2(0.0);
 
-// every page
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
+mat2 pkFootprint() { return pkFootNow; }
+
+// the field halftone
+out float vR;
+
+// the field halftone
+out vec2 vLocal;
+
+// the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field reaction diffusion; the field water; the field burn; the field a page's own shape; every sheet
+out vec2 vUv;
+
+// every page; every field; every sheet
 out vec4 o;
 
-// every page
+// every page; every field; every sheet
 precision highp float;
 
-// every page
+// every page; every field; every sheet
 precision highp int;
 
 // every page
@@ -1548,38 +2029,59 @@ struct LightSum { vec3 diffuse; vec3 spec; };
 // pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera
 struct MatOut { vec3 albedo; float wrap; float spec; float rough; vec3 n; vec2 tdir; float aniso; vec3 transmit; float frost; vec4 grating; float diffract; vec4 film; float filmBase; float filmShare; float f0; float mirror; float blur; float blurRough; };
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; matte, linear; matte, export; matte, tiled export
+// sea under a sun and an artist's sky, camera
+struct MatOut { vec3 albedo; float wrap; float spec; float rough; vec3 n; vec2 tdir; float aniso; vec3 transmit; float frost; vec4 grating; float diffract; vec4 film; float filmBase; float filmShare; float f0; float mirror; float glint; float glitD; float glitRate; float glitDrift; float blur; float blurRough; };
+
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; matte, linear; matte, export; matte, tiled export; matte under a glow and a hazy lamp; burning paper and its ember; matte, camera; exported pictures
 struct MatOut { vec3 albedo; float wrap; float spec; float rough; vec3 n; vec2 tdir; float aniso; vec3 transmit; float frost; vec4 grating; float diffract; vec4 film; float filmBase; float filmShare; float f0; float mirror; };
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 struct PkHit { vec3 dir; vec2 q; float dist; vec2 foot; float sky; };
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 struct Surf { vec2 uv; vec2 q; vec2 px; vec3 n; vec3 view; float height; float coverage; float ink; float slot; vec2 dir; float dirLen; vec2 rest; vec2 restUv; float param;
   float dist; vec2 foot; float sky;
 };
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; pool under a sky; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; foil; film; pool under a sky; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a glow and a hazy lamp; burning paper and its ember; exported pictures
 struct Surf { vec2 uv; vec2 q; vec2 px; vec3 n; vec3 view; float height; float coverage; float ink; float slot; vec2 dir; float dirLen; vec2 rest; vec2 restUv; float param;
 };
+
+// the field twill
+struct TwillWeave { vec2 c; vec2 cell; vec2 f; float m; float pw; float pf; };
 
 // pool in rain, soft, in a studio, camera; pool, touched, camera
 struct Water { float h; vec2 g; vec3 hess; vec2 v; };
 
-// pool; pool, all options; pool under a sky
+// pool; pool, all options; pool under a sky; the field water
 struct Water { float h; vec2 g; vec3 hess; };
 
-// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
+// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sea under a sun and an artist's sky, camera
 struct WaterSample { float h; vec2 slope; vec2 spread; };
+
+// burning paper and its ember; the field burn
+uniform float pkBurnRag, pkBurnD, pkBurnBand, pkBurnTear, pkBurnLinger;
+
+// the field halftone
+uniform float uCell, uAngle, uGrow;
+
+// the field halftone
+uniform float uFilm;
 
 // every page
 uniform float uGrain;
 
-// every page
+// every page; the sheet under a camera
 uniform float uHasDir, uHasParam;
+
+// the sheet under a camera
+uniform float uHasDir;
 
 // cloth, host quality
 uniform float uQuality;
+
+// the field reaction diffusion
+uniform float uScale;
 
 // matte, all options; card casting, all options; pool, all options
 uniform float uScreenAngle;
@@ -1587,11 +2089,26 @@ uniform float uScreenAngle;
 // matte, all options; card casting, all options; pool, all options
 uniform float uScreenCell;
 
+// sea under a sun and an artist's sky, camera
+uniform float uSeaMetres;
+
+// sea under a sun and an artist's sky, camera
+uniform float uSeaSeed;
+
 // every page
 uniform float uSeed;
 
 // every page
 uniform float uTime, uDetail, uInkOn;
+
+// the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
+uniform float uTime, uDt, uDetail, uSeed;
+
+// the field twill
+uniform float uWales, uAngle, uScale;
+
+// the field sheet
+uniform float uWarp;
 
 // pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
 uniform float uWaterHasLayer, uWaterLayerRise;
@@ -1605,11 +2122,23 @@ uniform float uWaterTouches;
 // pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
 uniform float uWaterWaves, uWaterSpeed, uWaterDepth, uWaterIor, uWaterFloor, uWaterRise, uWaterHasRise;
 
+// the field water
+uniform float uWaves, uSpeed, uDepth;
+
+// every sheet
+uniform float uWritesDir, uWritesParam;
+
 // matte under an artist's sky
 uniform float u_artistSky_0_fill, u_artistSky_0_mirror;
 
+// sea under a sun and an artist's sky, camera
+uniform float u_artistSky_1_fill, u_artistSky_1_mirror;
+
 // cloth; cloth, host quality; cloth in haze, camera
 uniform float u_denim_1_wear, u_denim_1_dye;
+
+// burning paper and its ember
+uniform float u_ember_1_level, u_ember_1_reach;
 
 // film
 uniform float u_film_0_ior, u_film_0_base, u_film_0_pull, u_film_0_target, u_film_0_rough;
@@ -1619,6 +2148,9 @@ uniform float u_foil_0_spacing, u_foil_0_orders, u_foil_0_pull, u_foil_0_target,
 
 // cloth; cloth, host quality
 uniform float u_glass_3_frost, u_glass_3_transmit, u_glass_3_rim, u_glass_3_rimWidth, u_glass_3_gloss, u_glass_3_etch;
+
+// matte under a glow and a hazy lamp
+uniform float u_glow_0_radius, u_glow_0_level, u_glow_0_tint, u_glow_0_count;
 
 // key casting, bounce, gobo
 uniform float u_key_0_bounce;
@@ -1647,7 +2179,7 @@ uniform float u_key_0_goboSway;
 // card casting; card casting, all options; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; cloth in haze, camera
 uniform float u_key_0_soft;
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; film; sheen in a studio; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; film; sheen in a studio; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; burning paper and its ember; matte, camera; exported pictures
 uniform float u_key_0_specular;
 
 // paper lit from behind
@@ -1659,17 +2191,23 @@ uniform float u_lamp_0_soft;
 // lamp casting
 uniform float u_lamp_0_specular;
 
-// paper with a lamp behind
+// matte under a glow and a hazy lamp
+uniform float u_lamp_1_scatter;
+
+// paper with a lamp behind; matte under a glow and a hazy lamp
 uniform float u_lamp_1_specular;
 
-// paper lit from behind; paper with a lamp behind; cloth; cloth, host quality; cloth in haze, camera
-uniform float u_paper_0_fibre, u_paper_0_translucency, u_paper_0_scorch;
+// paper lit from behind; paper with a lamp behind; cloth; cloth, host quality; cloth in haze, camera; burning paper and its ember
+uniform float u_paper_0_fibre, u_paper_0_translucency;
 
-// paper lit from behind; paper with a lamp behind
+// paper lit from behind; paper with a lamp behind; burning paper and its ember
 uniform float u_paper_0_transmit;
 
 // card casting; card casting, all options
-uniform float u_paper_1_fibre, u_paper_1_translucency, u_paper_1_scorch;
+uniform float u_paper_1_fibre, u_paper_1_translucency;
+
+// exported pictures
+uniform float u_picture_0_spec;
 
 // sheen in a studio
 uniform float u_sheen_0_rough, u_sheen_0_aniso;
@@ -1695,14 +2233,32 @@ uniform float u_studio_1_fill, u_studio_1_mirror, u_studio_1_edge;
 // sheen in a studio
 uniform float u_studio_1_om0, u_studio_1_om1, u_studio_1_om2, u_studio_1_om3;
 
+// sea under a sun and an artist's sky, camera
+uniform float u_sun_0_discCos;
+
+// sea under a sun and an artist's sky, camera
+uniform float u_sun_0_discGain;
+
+// sea under a sun and an artist's sky, camera
+uniform float u_sun_0_glowCos;
+
+// sea under a sun and an artist's sky, camera
+uniform float u_sun_0_glowPeak;
+
+// sea under a sun and an artist's sky, camera
+uniform float u_sun_0_specular;
+
 // pool; pool, all options
 uniform float u_throughWater_0_caustic;
 
 // pool; pool, all options
 uniform float u_throughWater_0_in_specular;
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; sea under a sun and an artist's sky, camera
 uniform float u_water_0_body;
+
+// sea under a sun and an artist's sky, camera
+uniform float u_water_0_glint, u_water_0_glitD, u_water_0_glitRate, u_water_0_glitDrift;
 
 // pool in rain, soft, in a studio, camera
 uniform float u_water_0_soft;
@@ -1710,20 +2266,44 @@ uniform float u_water_0_soft;
 // matte, export; matte, tiled export
 uniform int uExportChannel;
 
+// the field halftone
+uniform int uN;
+
+// the sheet under a camera
+uniform int uSlot, uSlots;
+
 // matte, all options; card casting, all options; pool, all options
 uniform mat3 uTilt;
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 uniform mat4 uInvViewProj;
+
+// the sheet under a camera
+uniform sampler2D uDir;
 
 // every page
 uniform sampler2D uDirTex;
 
+// every sheet
+uniform sampler2D uPrev, uField, uPrevDir, uFieldDir;
+
+// the field sheet; the field twill
+uniform sampler2D uRest;
+
 // matte, all options; card casting, all options; pool, all options; cloth; cloth, host quality; cloth in haze, camera
 uniform sampler2D uRestTex;
 
-// every page
+// the sheet under a camera
+uniform sampler2D uSheet, uDirTex;
+
+// every page; every sheet
 uniform sampler2D uSheet;
+
+// the field halftone
+uniform sampler2D uSrc;
+
+// the field reaction diffusion
+uniform sampler2D uState;
 
 // pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
 uniform sampler2D uWaterLayer;
@@ -1734,20 +2314,50 @@ uniform sampler2D uWaterRiseMap;
 // cloth in haze, camera
 uniform sampler2D u_denim_1_derived;
 
+// exported pictures
+uniform sampler2D u_picture_0_color, u_picture_0_normal, u_picture_0_rough;
+
 // pool; pool, all options; pool under a sky
 uniform sampler2D u_water_0_under;
 
-// cloth in haze, camera
+// cloth in haze, camera; matte under a glow and a hazy lamp
 uniform vec2 uAir;
+
+// the field reaction diffusion
+uniform vec2 uAmp;
+
+// the field reaction diffusion
+uniform vec2 uCover;
 
 // matte, tiled export
 uniform vec2 uExportShift;
 
+// the field reaction diffusion
+uniform vec2 uFK;
+
 // every page
 uniform vec2 uOrigin;
 
+// the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field halftone; the field water; the field burn; the field a page's own shape
+uniform vec2 uRes;
+
+// sea under a sun and an artist's sky, camera
+uniform vec2 uSeaSteep;
+
+// sea under a sun and an artist's sky, camera
+uniform vec2 uSeaWind;
+
 // every page
 uniform vec2 uSheetSize, uView;
+
+// the sheet under a camera
+uniform vec2 uSheetSize;
+
+// every sheet
+uniform vec2 uSize, uGrid;
+
+// the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
+uniform vec2 uTileShift;
 
 // pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
 uniform vec2 uWaterLayerShift;
@@ -1761,6 +2371,9 @@ uniform vec2 uWaterShift;
 // film
 uniform vec2 u_film_0_range;
 
+// matte under a glow and a hazy lamp
+uniform vec2 u_glow_0_at;
+
 // key casting, bounce, gobo
 uniform vec2 u_key_0_goboOrigin;
 
@@ -1773,7 +2386,7 @@ uniform vec2 u_key_0_goboTilt;
 // lamp casting
 uniform vec2 u_lamp_0_edge;
 
-// paper with a lamp behind
+// paper with a lamp behind; matte under a glow and a hazy lamp
 uniform vec2 u_lamp_1_edge;
 
 // pool in rain, soft, in a studio, camera; pool, touched, camera; foil in a studio
@@ -1782,7 +2395,10 @@ uniform vec2 u_studio_0_s0, u_studio_0_s1, u_studio_0_s2, u_studio_0_s3;
 // sheen in a studio
 uniform vec2 u_studio_1_s0, u_studio_1_s1, u_studio_1_s2, u_studio_1_s3;
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// burning paper and its ember; the field burn
+uniform vec3 pkBurnFrom;
+
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 uniform vec3 uEye;
 
 // every page
@@ -1812,8 +2428,26 @@ uniform vec3 u_artistSky_0_warm;
 // matte under an artist's sky
 uniform vec3 u_artistSky_0_zenith;
 
+// sea under a sun and an artist's sky, camera
+uniform vec3 u_artistSky_1_horizon;
+
+// sea under a sun and an artist's sky, camera
+uniform vec3 u_artistSky_1_sol;
+
+// sea under a sun and an artist's sky, camera
+uniform vec3 u_artistSky_1_sunDir;
+
+// sea under a sun and an artist's sky, camera
+uniform vec3 u_artistSky_1_warm;
+
+// sea under a sun and an artist's sky, camera
+uniform vec3 u_artistSky_1_zenith;
+
 // cloth; cloth, host quality; cloth in haze, camera
 uniform vec3 u_denim_1_tone, u_denim_1_away;
+
+// burning paper and its ember
+uniform vec3 u_ember_1_edge, u_ember_1_core;
 
 // film
 uniform vec3 u_film_0_tone, u_film_0_away;
@@ -1824,16 +2458,16 @@ uniform vec3 u_foil_0_tone, u_foil_0_away;
 // cloth; cloth, host quality
 uniform vec3 u_glass_3_tone, u_glass_3_away;
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; film; sheen in a studio; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; film; sheen in a studio; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; burning paper and its ember; matte, camera; exported pictures
 uniform vec3 u_key_0_colour;
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; film; sheen in a studio; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; film; sheen in a studio; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; burning paper and its ember; matte, camera; exported pictures
 uniform vec3 u_key_0_dir;
 
 // card casting; card casting, all options; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; cloth in haze, camera
 uniform vec3 u_key_0_rayDir;
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; film; sheen in a studio; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; film; sheen in a studio; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; burning paper and its ember; matte, camera; exported pictures
 uniform vec3 u_key_0_specDir;
 
 // paper lit from behind
@@ -1857,22 +2491,22 @@ uniform vec3 u_lamp_0_colour;
 // lamp casting
 uniform vec3 u_lamp_0_rayAt;
 
-// paper with a lamp behind
+// paper with a lamp behind; matte under a glow and a hazy lamp
 uniform vec3 u_lamp_1_aim;
 
-// paper with a lamp behind
+// paper with a lamp behind; matte under a glow and a hazy lamp
 uniform vec3 u_lamp_1_at;
 
-// paper with a lamp behind
+// paper with a lamp behind; matte under a glow and a hazy lamp
 uniform vec3 u_lamp_1_colour;
 
-// matte; matte, all options; card casting; card casting, all options; key casting; key casting, bounce, gobo; lamp casting; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera
+// matte; matte, all options; card casting; card casting, all options; key casting; key casting, bounce, gobo; lamp casting; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; matte under a glow and a hazy lamp; matte, camera
 uniform vec3 u_matte_0_tone, u_matte_0_away;
 
 // pool under a sky
 uniform vec3 u_matte_1_tone, u_matte_1_away;
 
-// paper lit from behind; paper with a lamp behind; cloth; cloth, host quality; cloth in haze, camera
+// paper lit from behind; paper with a lamp behind; cloth; cloth, host quality; cloth in haze, camera; burning paper and its ember
 uniform vec3 u_paper_0_tone, u_paper_0_away;
 
 // card casting; card casting, all options
@@ -1914,6 +2548,15 @@ uniform vec3 u_studio_1_col0, u_studio_1_col1, u_studio_1_col2, u_studio_1_col3;
 // sheen in a studio
 uniform vec3 u_studio_1_walls;
 
+// sea under a sun and an artist's sky, camera
+uniform vec3 u_sun_0_colour;
+
+// sea under a sun and an artist's sky, camera
+uniform vec3 u_sun_0_dir;
+
+// sea under a sun and an artist's sky, camera
+uniform vec3 u_sun_0_specDir;
+
 // pool; pool, all options
 uniform vec3 u_throughWater_0_in_colour;
 
@@ -1926,29 +2569,70 @@ uniform vec3 u_throughWater_0_in_specDir;
 // pool; pool, all options
 uniform vec3 u_throughWater_0_ldir;
 
+// the field brushed
+uniform vec4 uBrush;
+
+// the field reaction diffusion
+uniform vec4 uFreqF;
+
+// the field reaction diffusion
+uniform vec4 uFreqK;
+
+// every sheet
+uniform vec4 uMask;
+
+// the field page edges
+uniform vec4 uPages;
+
+// the field reaction diffusion
+uniform vec4 uPhase;
+
+// the field plaster
+uniform vec4 uPlaster;
+
 // matte, all options; card casting, all options; pool, all options
 uniform vec4 uScreenSlots;
+
+// the field weave, fine; the field weave, wool
+uniform vec4 uWeave;
+
+// the field wood
+uniform vec4 uWood;
 
 // matte under an artist's sky
 uniform vec4 u_artistSky_0_shape;
 
-// every page
+// sea under a sun and an artist's sky, camera
+uniform vec4 u_artistSky_1_shape;
+
+// matte under a glow and a hazy lamp
+uniform vec4 u_glow_0_hues;
+
+// the field reaction diffusion
+vec2 S(ivec2 p) { return texelFetch(uState, (p + NN) & (NN - 1), 0).xy; }
+
+// every page; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 vec2 _mod289(vec2 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 
-// matte, tiled export
+// matte, tiled export; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 vec2 _pkTileGrad(vec2 cell, vec2 period, vec2 seed) {
-  vec2 w = floor(mod(cell + 0.5, period));
+  vec2 w = pkWrap(cell, period);
   return normalize(hash22(w + seed * 157.0) * 2.0 - 1.0 + 1e-4);
 }
 
-// matte, all options; card casting, all options; pool, all options
+// matte, all options; card casting, all options; pool, all options; every sheet
 vec2 _restBytes(float v) { float n = clamp(floor(v * 8.0 + 0.5) + 32768.0, 0.0, 65535.0); float hi = floor(n / 256.0); return vec2(hi, n - hi * 256.0) / 255.0; }
 
-// matte, all options; card casting, all options; pool, all options
+// matte, all options; card casting, all options; pool, all options; every sheet
 vec2 dirDecode(vec4 e) { return e.xy * 2.0 - 1.0; }
 
-// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; matte under a glow and a hazy lamp; burning paper and its ember; sea under a sun and an artist's sky, camera; matte, camera; exported pictures; every field; every sheet
 vec2 dirDecode(vec4 e) { return e.xy; }
+
+// the field twill
+vec2 fieldDir(vec2 uv, vec2 q) {
+  return twillDir(q, uWales, uAngle);
+}
 
 // every page
 vec2 frostTap(int k) {
@@ -1957,13 +2641,16 @@ vec2 frostTap(int k) {
   return sqrt(float(k) / float(FROST_TAPS - 1)) * vec2(cos(a), sin(a));
 }
 
-// every page
+// every page; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 vec2 hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 
 // pool in rain, soft, in a studio, camera
 vec2 pkBlurVar = vec2(0.0);
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// burning paper and its ember; the field burn
+vec2 pkBurnOff() { return vec2(hash11(uSeed * 1.37 + 3.1), hash11(uSeed * 2.11 + 8.7)) * 100.0; }
+
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 vec2 pkFootAlong(PkHit h, vec3 next) {
   vec3 dd = next - h.dir;
   return h.dist * (dd.xy - h.dir.xy * (dd.z / h.dir.z));
@@ -1972,11 +2659,20 @@ vec2 pkFootAlong(PkHit h, vec3 next) {
 // every page
 vec2 pkFrag() { return gl_FragCoord.xy - uOrigin; }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// sea under a sun and an artist's sky, camera
+vec2 pkSeaP = vec2(0.0);
+
+// sea under a sun and an artist's sky, camera
+vec2 pkSeaVTot = vec2(0.0);
+
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 vec2 pkSheetGx = vec2(0.0), pkSheetGy = vec2(0.0);
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 vec2 pkSlopeSpread = vec2(0.0);
+
+// matte, tiled export; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
+vec2 pkWrap(vec2 k, vec2 n) { return floor(mod(k + 0.5, n)); }
 
 // film
 vec2 pk_filmBase(float ior, float metal, float nm) {
@@ -1999,11 +2695,37 @@ vec2 pk_filmIron(float nm) {
   return C;
 }
 
-// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; matte under a glow and a hazy lamp; burning paper and its ember; sea under a sun and an artist's sky, camera; matte, camera; exported pictures; every field; every sheet
 vec2 restDecode(vec4 e) { return e.xy; }
 
-// matte, all options; card casting, all options; pool, all options
+// matte, all options; card casting, all options; pool, all options; every sheet
 vec2 restDecode(vec4 e) { vec4 b = floor(e * 255.0 + 0.5); return (vec2(b.x * 256.0 + b.y, b.z * 256.0 + b.w) - 32768.0) / 8.0; }
+
+// every field; every sheet
+vec2 restOffsetHere(sampler2D tex) { return restDecode(texelFetch(tex, ivec2(gl_FragCoord.xy), 0)); }
+
+// the field twill
+vec2 twillDir(vec2 q, float wales, float angle) {
+  TwillWeave w = twillWeave(q, wales, angle);
+  float warp = angle + atan(1.0 / TWILL_RATIO);
+  return vec2(cos(warp), sin(warp)) * (w.m > 2.5 ? 0.6 : 1.0);
+}
+
+// the field twill
+vec2 twillRelief(vec2 q, float wales, float angle, float side, float detail) {
+  TwillWeave w = twillWeave(q, wales, angle);
+  bool weft = w.m > 2.5;
+  float across = weft ? twillYarn(w.f.y) : twillYarn(w.f.x);
+  float along = (2.0 - w.m + w.f.y) / 3.0;
+  float weaveH = weft ? 0.55 * across : mix(0.25, 1.0, across) * pow(sin(TWILL_PI * clamp(along, 0.0, 1.0)), 0.35);
+  float pitch = weft ? w.pf : w.pw;
+  vec2 axis = weft ? w.c.yx : w.c;
+  float twist = sin(2.0 * TWILL_PI * (axis.y + axis.x * 1.4) / (pitch * 0.7));
+  float slub = snoise(vec2((weft ? w.cell.y : w.cell.x) * 13.1 + uSeed, axis.y / (weft ? w.pw : w.pf) * 0.45));
+  float fuzz = snoise(q * side * 0.7 + uSeed * 0.37);
+  float thread = (0.55 * twist + 0.3 * slub) * across + 0.15 * fuzz;
+  return vec2(TWILL_WEAVE * weaveH, TWILL_THREAD * detail * thread);
+}
 
 // pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
 vec2 waterFloorUv(vec2 x) { return (x - uWaterShift) / (uSheetSize / min(uSheetSize.x, uSheetSize.y)) + 0.5; }
@@ -2036,6 +2758,59 @@ vec2 waterView(vec2 g, float ior, float bed) {
   return r.xy / max(-r.z, 1e-3) * bed;
 }
 
+// the field weave, fine
+vec2 weaveThread(float a, float b, float n, float salt, vec2 seed, float parity) {
+  float ia = floor(a * n);
+  float f = fract(a * n) - 0.5;
+  float id = pkWrap(ia, n);
+  float sgn = mod(id, 2.0) * 2.0 - 1.0;
+  float r = hash21(vec2(id, salt) + seed * 157.0);
+  float thick = 1.0 + 0.2 * (r * 2.0 - 1.0);
+  float lift = 0.5 + 0.5 * parity * (-sgn) * sin(3.14159265 * b * n);
+  float slub = pkTileNoise(vec2(b * 6.0, id * 0.37 + salt), vec2(6.0, n), seed + salt) * 0.5 + 0.5;
+  float prof = max(0.0, 1.0 - 4.0 * f * f);
+  float body = prof * (0.35 + (1.0 - 0.35) * lift) * thick * (1.0 + 0.3 * (slub - 0.5));
+  float fw = max(fwidth(a), fwidth(b)) * 12.0 * n;
+  float stri = sin(6.2831853 * (12.0 * f + 290.0 * b + r)) * (1.0 - smoothstep(0.35, 0.5, fw));
+  float h = body + uDetail * 0.05454545454545454 * prof * lift * stri;
+  return vec2(h, mix(r, slub, 0.4));
+}
+
+// the field weave, wool
+vec2 weaveYarn(float a, float b, float n, float salt, vec2 seed, float parity) {
+  float ia = floor(a * n);
+  float f = fract(a * n) - 0.5;
+  float id = pkWrap(ia, n);
+  float sgn = mod(id, 2.0) * 2.0 - 1.0;
+  float r = hash21(vec2(id, salt) + seed * 157.0);
+  float thick = 1.0 + 0.12 * (r * 2.0 - 1.0);
+  float sw = parity * (-sgn) * sin(3.14159265 * b * n);
+  float lift = 0.5 + 0.5 * sign(sw) * pow(abs(sw), 0.5);
+  float slub = pkTileNoise(vec2(b * 8.0, id * 0.37 + salt), vec2(8.0, n), seed + salt) * 0.5 + 0.5;
+  float swell = thick * (1.0 + 0.25 * (slub - 0.5));
+  float width = min(1.0, (0.55 + 0.41999999999999993 * lift) * swell);
+  float prof = max(0.0, 1.0 - pow(abs(2.0 * f) / width, 3.0));
+  float body = prof * (0.2 + (1.0 - 0.2) * lift) * swell;
+  float turn = 22.0 * b + 0.3178639542275906 * f + r;
+  float plyRidge = 0.5 + 0.5 * cos(6.2831853 * 2.0 * turn);
+  body *= 1.0 - 0.3 * (1.0 - plyRidge);
+  float fw = max(fwidth(a), fwidth(b)) * 16.0 * n;
+  float stri = sin(6.2831853 * (16.0 * f + 1126.0 * b + r)) * (1.0 - smoothstep(0.35, 0.5, fw));
+  float h = body + uDetail * 0.03428571428571429 * prof * lift * stri;
+  float wander = pkTileNoise(vec2(b * 21.0, id * 0.53 + salt + 2.0), vec2(21.0, n), seed + salt + 3.0) * 0.5 + 0.5;
+  float hatch = 0.5 + 0.5 * cos(6.2831853 * turn);
+  float ink = 0.1 * mix(slub, r, 0.6) + 0.22 * wander + 0.2 * hatch;
+  return vec2(h, ink);
+}
+
+// the field wood
+vec2 woodNoise1(float x, float k) {
+  float i = floor(x), f = x - i;
+  float a = hash11(i * 1.731 + k), b = hash11((i + 1.0) * 1.731 + k);
+  float s = f * f * (3.0 - 2.0 * f);
+  return vec2(mix(a, b, s), (b - a) * 6.0 * f * (1.0 - f));
+}
+
 // every page
 vec3 _fromOklab(vec3 c) {
   float l = c.x + 0.3963377774 * c.y + 0.2158037573 * c.z;
@@ -2055,10 +2830,10 @@ vec3 _grain(vec3 c, float g) {
   return max(_fromOklab(lab), 0.0);
 }
 
-// every page
+// every page; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 vec3 _mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 
-// every page
+// every page; the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
 vec3 _permute(vec3 x) { return _mod289(((x * 34.0) + 1.0) * x); }
 
 // every page
@@ -2072,7 +2847,7 @@ vec3 _toOklab(vec3 c) {
   float l = 0.4122214708 * c.r + 0.5363325363 * c.g + 0.0514459929 * c.b;
   float m = 0.2119034982 * c.r + 0.6806995451 * c.g + 0.1073969566 * c.b;
   float s = 0.0883024619 * c.r + 0.2817188376 * c.g + 0.6299787005 * c.b;
-  l = pow(max(l, 0.0), 1.0 / 3.0); m = pow(max(m, 0.0), 1.0 / 3.0); s = pow(max(s, 0.0), 1.0 / 3.0);
+  l = pow(_cut(l), 1.0 / 3.0); m = pow(_cut(m), 1.0 / 3.0); s = pow(_cut(s), 1.0 / 3.0);
   return vec3(0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
               1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
               0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s);
@@ -2080,6 +2855,16 @@ vec3 _toOklab(vec3 c) {
 
 // key casting, bounce, gobo
 vec3 bounce_key_0(Surf s, MatOut m) { return pkBounce(u_key_0_colour, u_key_0_bounce, normalize(u_key_0_dir), s.n); }
+
+// sea under a sun and an artist's sky, camera
+vec3 dome_sun_0(Surf s) {
+  vec3 l = normalize(u_sun_0_dir);
+  if (dot(l, uUp) <= 0.0) return vec3(0.0);
+  float c = dot(-s.view, l);
+  float g = max((c - u_sun_0_glowCos) / (1.0 - u_sun_0_glowCos), 0.0);
+  float k = (c >= u_sun_0_discCos ? u_sun_0_discGain : 0.0) + u_sun_0_glowPeak * g * g;
+  return u_sun_0_colour / max(l.z, 0.2) * k;
+}
 
 // film
 vec3 filmSpec(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
@@ -2147,6 +2932,20 @@ vec3 gratingSpec(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
   return lobe * c;
 }
 
+// matte under a glow and a hazy lamp
+vec3 halo_lamp_1(Surf s) {
+  vec3 lp = lamp_1_toSheet(u_lamp_1_at);
+  vec3 da = lp - lamp_1_toSheet(u_lamp_1_aim);
+  float ref2 = max(dot(da, da), 1e-4);
+  float intensity = ref2 / max(normalize(da).z, 0.2);
+  vec3 p = vec3(s.q, s.height) - lp;
+  float b = dot(s.view, p);
+  float r = 0.030000 / max(uAir.y, 1e-6);
+  float h = sqrt(max(dot(p, p) - b * b, 0.0) + r * r);
+  float g = (1.5707963 - atan(b / h)) / h;
+  return u_lamp_1_colour * (u_lamp_1_scatter * uAir.x * uAir.y * 0.079577472 * intensity * g);
+}
+
 // cloth in haze, camera
 vec3 horizonDirOf(vec3 dir) {
   vec3 p = dir - dot(dir, uUp) * uUp;
@@ -2162,7 +2961,7 @@ vec3 lamp_0_toSheet(vec3 p) {
   return vec3((p.x - 0.5) * sc.x, (0.5 - p.y) * sc.y, p.z);
 }
 
-// paper with a lamp behind
+// paper with a lamp behind; matte under a glow and a hazy lamp
 vec3 lamp_1_toSheet(vec3 p) {
   vec2 sc = uSheetSize / min(uSheetSize.x, uSheetSize.y);
   return vec3((p.x - 0.5) * sc.x, (0.5 - p.y) * sc.y, p.z);
@@ -2171,7 +2970,15 @@ vec3 lamp_1_toSheet(vec3 p) {
 // every page
 vec3 mixOklab(vec3 a, vec3 b, float t) { return _fromOklab(mix(_toOklab(a), _toOklab(b), t)); }
 
-// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera
+// exported pictures
+vec3 picture_0_decode(vec3 c) {
+  return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+}
+
+// matte under a glow and a hazy lamp
+vec3 pkAirLight = vec3(0.0);
+
+// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 vec3 pkBlurGradient(float mu, float su, vec3 H, vec3 Z) {
   float a = -mu / su;
   float b = (1.0 - mu) / su;
@@ -2188,14 +2995,17 @@ vec3 pkBounce(vec3 colour, float level, vec3 l, vec3 n) {
   return colour * ground * (level * max(dot(l, uUp), 0.0) * face);
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 vec3 pkDerivedRead(sampler2D t, vec2 uv) {
   vec4 f = pkSheetRead(t, uv);
   vec3 own = f.rgb / max(f.a, 1e-6);
   return mix(pkSheetLevel0(t, uv).rgb, own, clamp(f.a / PK_OWN_MIN, 0.0, 1.0));
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// sea under a sun and an artist's sky, camera
+vec3 pkDome(Surf s) { return dome_sun_0(s); }
+
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 vec3 pkEmit = vec3(0.0);
 
 // cloth in haze, camera
@@ -2206,7 +3016,7 @@ vec3 pkHazeLight(vec3 dir) {
   return pkSurround(normalize(horizonDirOf(dir) + PK_HORIZON_LIFT * uUp));
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 vec3 pkRayAt(vec2 ndc) {
   vec4 a = uInvViewProj * vec4(ndc, -1.0, 1.0);
   vec4 b = uInvViewProj * vec4(ndc, 1.0, 1.0);
@@ -2229,7 +3039,20 @@ vec3 pkSkyAbove(vec3 w, float u) {
     + u_artistSky_0_sol * exp(-g / u_artistSky_0_shape.w);
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// sea under a sun and an artist's sky, camera
+vec3 pkSkyAbove(vec3 w, float u) {
+  vec3 s = normalize(u_artistSky_1_sunDir);
+  float t = 1.0 - exp(-u / u_artistSky_1_shape.x);
+  vec3 wh = w - u * uUp;
+  vec3 sh = s - dot(s, uUp) * uUp;
+  float a = dot(wh, sh) / max(length(wh) * length(sh), 1e-6);
+  float g = acos(clamp(dot(w, s), -1.0, 1.0));
+  return u_artistSky_1_zenith * t + u_artistSky_1_horizon * (1.0 - t)
+    + u_artistSky_1_warm * pow(max(0.5 * (1.0 + a), 0.0), u_artistSky_1_shape.z) * exp(-u / u_artistSky_1_shape.y)
+    + u_artistSky_1_sol * exp(-g / u_artistSky_1_shape.w);
+}
+
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 vec3 pkSkySeen(Surf s) { return pkSurround(-s.view); }
 
 // pool under a sky
@@ -2251,7 +3074,7 @@ vec3 pkSurround(vec3 dir) {
   return pkSurroundAt(vec3(0.0), dir);
 }
 
-// matte under an artist's sky
+// matte under an artist's sky; sea under a sun and an artist's sky, camera
 vec3 pkSurround(vec3 dir) {
   vec3 w = normalize(dir);
   float u = dot(w, uUp);
@@ -2263,7 +3086,7 @@ vec3 pkSurround(vec3 dir) {
   return F * pkSkyAbove(m, max(-u, 1e-5));
 }
 
-// pool under a sky; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera
+// pool under a sky; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 vec3 pkSurroundAt(vec3 p, vec3 dir) {
   return pkSurround(dir);
 }
@@ -2320,7 +3143,7 @@ vec3 pkSurroundBlur(Surf s, MatOut m) {
   return c;
 }
 
-// pool under a sky; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera
+// pool under a sky; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 vec3 pkSurroundBlur(Surf s, MatOut m) {
   vec3 n = s.n;
   vec3 v = s.view;
@@ -2384,7 +3207,7 @@ vec3 pkSurroundBlurAt(vec3 p, vec3 r0, vec3 g1, vec3 g2) {
   return L;
 }
 
-// matte under an artist's sky
+// matte under an artist's sky; sea under a sun and an artist's sky, camera
 vec3 pkSurroundBlurAt(vec3 p, vec3 r0, vec3 g1, vec3 g2) {
   return pkSurround(r0);
 }
@@ -2438,7 +3261,7 @@ vec3 pkSurroundFill(vec3 n) {
   return E;
 }
 
-// matte under an artist's sky
+// matte under an artist's sky; sea under a sun and an artist's sky, camera
 vec3 pkSurroundFill(vec3 n) {
   vec3 tx = normalize(abs(n.z) < 0.9 ? cross(n, vec3(0.0, 0.0, 1.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
   vec3 ty = cross(n, tx);
@@ -2447,10 +3270,10 @@ vec3 pkSurroundFill(vec3 n) {
   return sum / 32.0;
 }
 
-// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera
+// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 vec3 pkSurroundP(Surf s) { return vec3(s.q, 0.0); }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 vec3 pkSurroundSpread(Surf s, MatOut m) {
   vec2 v = pkSlopeSpread;
   if (v.x + v.y <= 0.0) return pkSchlick(m.f0, dot(s.n, s.view)) * pkSurroundAt(pkSurroundP(s), reflect(-s.view, s.n));
@@ -2547,7 +3370,7 @@ vec3 specColour(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
   return vec3(specLobe(m, n, l, view, lightSpec));
 }
 
-// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; matte, all options; card casting; card casting, all options; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; pool, all options; cloth; cloth, host quality; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; matte under a glow and a hazy lamp; burning paper and its ember; sea under a sun and an artist's sky, camera; matte, camera; exported pictures
 vec3 specColour(MatOut m, vec3 n, vec3 l, vec3 view, float lightSpec) {
   return vec3(specLobe(m, n, l, view, lightSpec));
 }
@@ -2568,11 +3391,251 @@ vec3 waterRing(float x, float k, float width) {
   return e * vec3(s, k * c + p * s, 2.0 * p * k * c + (p * p - k * k - 2.0 / (width * width)) * s);
 }
 
-// matte, all options; card casting, all options; pool, all options
+// the sheet under a camera
+vec4 derive_m(vec2 uv) {
+  float side = min(uSheetSize.x, uSheetSize.y);
+  vec2 r = vec2(0.02 * side) / uSheetSize;
+  float ring = 0.0;
+  for (int i = 0; i < 8; i++) {
+    float a = float(i) * 0.785398;
+    ring += m_dh(uv + vec2(cos(a), sin(a)) * r);
+  }
+  float local = m_dh(uv) - ring / 8.0;
+  float crest = smoothstep(0.0, 0.0012, local);
+  float cavity = mix(0.72, 1.0, smoothstep(-0.0006, 0.0002, local));
+  float warp = uHasDir > 0.5 ? textureLod(uDirTex, uv, 0.0).a : 1.0;
+  return vec4(cavity, crest, warp, 1.0);
+}
+
+// matte, all options; card casting, all options; pool, all options; every sheet
 vec4 dirEncode(vec2 d) { return vec4(d * 0.5 + 0.5, 0.0, 1.0); }
 
-// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; matte under a glow and a hazy lamp; burning paper and its ember; sea under a sun and an artist's sky, camera; matte, camera; exported pictures; every field; every sheet
 vec4 dirEncode(vec2 d) { return vec4(d, 0.0, 1.0); }
+
+// the field burn
+vec4 field(vec2 uv, vec2 q) {
+  float e = (1.0 - burnPast(q)) * pkBurnBand;
+  float px = pkBurnTear > 0.0 ? e / max(fwidth(e), 1e-6) : e * min(uRes.x, uRes.y);
+  return vec4(0.0, clamp(px + 0.5, 0.0, 1.0), 0.0, -1.0);
+}
+
+// the field wood
+vec4 field(vec2 uv, vec2 q) {
+  float rings = uWood.x, figure = uWood.y, pores = uWood.z;
+  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0));
+  float w = 1.0 / rings;
+  float across = fract(uv.x) * 2.0;
+  float b = floor(across);
+  float bx = (across - b) / 2.0;
+  float k = b * 17.0 + uSeed * 3.71;
+  float pith = (0.5 + 0.22 * (2.0 * hash11(k + 0.13) - 1.0)) / 2.0;
+  float d = mix(0.25, 0.5, hash11(k + 0.29));
+  float m = floor(figure * mix(2.0, 4.0, hash11(k + 0.47)) + 0.5);
+  m *= hash11(k + 0.61) < 0.5 ? -1.0 : 1.0;
+  float ecc = 0.15 * (2.0 * hash11(k + 0.83) - 1.0);
+  float x = bx - pith - woodPithWander(uv.y, k);
+  float rho = (sqrt(x * x + d * d) + ecc * x) / w;
+  vec2 wn = woodNoise1(rho / 1.6, k * 0.37 + 11.0);
+  float year = rho + 0.43200000000000005 * wn.x;
+  float yearSlope = 1.0 + 0.27 * wn.y;
+  float r = year + m * woodClimb(uv.y, k);
+  float fw = fwidth(r);
+  float fade = smoothstep(0.3, 0.5, fw);
+  float t = fract(r);
+  float e = clamp(0.001 * yearSlope / w, 0.12, 0.65);
+  float soft = max(0.02, fw);
+  float band = smoothstep(0.0, soft, t) * (1.0 - smoothstep(e, e + soft, t));
+  float eb = mix(band, e, fade);
+  vec2 sn = woodNoise1(year / 3.0, k * 0.53 + 29.0);
+  float strength = 0.75 + 0.5 * sn.x;
+  vec2 bc = vec2(2.0);
+  float blotch = pkTileFbm(uv * bc, bc, 3, seed + 7.7) * 0.5 + 0.5;
+  vec2 sc = vec2(40.0, 3.0);
+  float streak = pkTileNoise(uv * sc, sc, seed + 11.3) * 0.5 + 0.5;
+  vec2 pc = vec2(300.0, 100.0);
+  float thr = 0.75 - 0.75 * pores * uDetail;
+  float px = max(fwidth(uv.x), 1e-6);
+  float ci = floor(uv.x * pc.x), rj = pkWrap(floor(uv.y * pc.y), pc.y);
+  float pore = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    float cj = ci + float(j);
+    float c = (cj + 0.5 + 0.5 * (hash11(pkWrap(cj, pc.x) * 1.913 + rj * 0.173 + uSeed * 0.59) - 0.5)) / pc.x;
+    float pn = pkTileNoise(vec2(c, uv.y) * pc, pc, seed + 19.9);
+    pore += smoothstep(thr, thr + 0.12, pn) * woodLineCover(uv.x, c, 0.0004833333333333333, px);
+  }
+  pore = min(pore, 1.0) * eb;
+  vec2 fc = vec2(192.0, 12.0);
+  float fibre = pkTileNoise(uv * fc, fc, seed + 23.1);
+  float ink = 0.32 * eb * strength + 0.4 * pore + 0.07 * blotch + 0.05 * streak + uDetail * 0.04 * fibre;
+  float h = 0.0001 * (1.0 - eb) - 0.0005 * pore + uDetail * 0.0001 * fibre;
+  return vec4(h, 1.0, clamp(ink, 0.0, 1.0), 0.0);
+}
+
+// the field twill
+vec4 field(vec2 uv, vec2 q) {
+  float side = min(uRes.x, uRes.y);
+  float a = hash11(uSeed * 0.53) * PI;
+  vec2 p = mat2(cos(a), sin(a), -sin(a), cos(a)) * q;
+  vec2 off = vec2(hash11(uSeed + 3.0), hash11(uSeed + 9.0)) * 100.0;
+  float drift = uTime * 0.03;
+  float drape = snoise(p * vec2(0.9, 2.3) + off + vec2(drift, -0.5 * drift)) * 0.7 + snoise(p * vec2(2.1, 4.4) - off - vec2(0.4 * drift, drift)) * 0.3;
+  vec2 r = twillRelief(q, uWales, uAngle, side, uDetail);
+  return vec4(uScale * 0.035 * drape + r.x + r.y, 1.0, 0.0, 0.0);
+}
+
+// the field brushed
+vec4 field(vec2 uv, vec2 q) {
+  float strokes = uBrush.x;
+  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0));
+  vec2 ab = uBrush.y > 0.5 ? uv.yx : uv;
+  float a = ab.x, b = ab.y;
+  vec2 wc = vec2(12.0, 6.0);
+  float wander = pkTileNoise(vec2(a, b) * wc, wc, seed + 3.1);
+  float phase = strokes * a + 0.6 * wander;
+  float fw = fwidth(phase);
+  float fade1 = 1.0 - smoothstep(0.35, 0.5, fw);
+  float fade3 = 1.0 - smoothstep(0.35, 0.5, 3.0 * fw);
+  vec2 ac = vec2(25.0, 5.0);
+  float amp = 0.2 + (1.0 - 0.2) * (pkTileNoise(vec2(a, b) * ac, ac, seed + 9.7) * 0.5 + 0.5);
+  float ph3 = hash11(uSeed * 0.77 + 2.0);
+  float ridge = fade1 * sin(6.2831853 * phase) + 0.25 * fade3 * sin(6.2831853 * (3.0 * phase + ph3));
+  float h = 0.00004 * amp * ridge;
+  vec2 gc = vec2(160.0, 4.0);
+  float ghost = pkTileNoise(vec2(a, b) * gc, gc, seed + 13.3) * 0.5 + 0.5;
+  vec2 fc = vec2(480.0, 12.0);
+  float fibre = pkTileNoise(vec2(a, b) * fc, fc, seed + 17.9);
+  float ink = 1.0 - 0.1 * ghost - uDetail * 0.04 * (fibre * 0.5 + 0.5);
+  return vec4(h, 1.0, clamp(ink, 0.0, 1.0), 0.0);
+}
+
+// the field water
+vec4 field(vec2 uv, vec2 q) {
+  return vec4(waterSurface(q, uTime, uSeed, uWaves, uSpeed, uDepth, uDetail).h, 1.0, 0.0, 0.0);
+}
+
+// the field sheet
+vec4 field(vec2 uv, vec2 q) {
+  vec2 off = vec2(hash11(uSeed), hash11(uSeed + 7.0)) * 100.0;
+  float drift = uTime * 0.05;
+  vec2 p = q * 1.4 + off;
+  float macro = snoise(p + vec2(drift, -0.6 * drift)) * 0.65 + snoise(p * 2.3 - vec2(0.4 * drift, drift)) * 0.35;
+  float micro = fbm(q * 180.0 + off, 2);
+  return vec4(uWarp * 0.04 * macro + uDetail * 0.0004 * micro, 1.0, 0.0, 0.0);
+}
+
+// the field page edges
+vec4 field(vec2 uv, vec2 q) {
+  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0));
+  float n = uPages.x;
+  float fwY = fwidth(uv.y);
+  float fade = smoothstep(0.35, 0.5, fwY * n);
+  float span = 1.0 * fwY + fade / n;
+  vec4 avg = vec4(0.0);
+  for (int i = 0; i < 8; i++) avg += pageLeaf(uv.x, uv.y + ((float(i) + 0.5) / 8.0 - 0.5) * span, n, seed);
+  avg /= 8.0;
+  float cover = avg.z;
+  float prof = avg.y;
+  float fibreFade = 1.0 - smoothstep(0.35, 0.5, max(fwidth(uv.x), fwY) * 1200.0);
+  float fibre = pkTileNoise(uv * 1200.0, vec2(1200.0), seed + 9.0) * uDetail * 0.0003 * fibreFade;
+  float h = avg.x + fibre * prof;
+  float ink = clamp(0.5 * (0.5 * avg.w + 0.5 * (1.0 - cover)), 0.0, 1.0);
+  return vec4(h, 1.0, ink, 0.0);
+}
+
+// the field weave, fine
+vec4 field(vec2 uv, vec2 q) {
+  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0));
+  float n = uWeave.x;
+  vec2 warp = weaveThread(uv.x, uv.y, n, 0.0, seed, 1.0);
+  vec2 weft = weaveThread(uv.y, uv.x, n, 5.0, seed, -1.0);
+  float h = 0.0055 * max(warp.x, weft.x);
+  float tone = warp.x >= weft.x ? warp.y : weft.y;
+  return vec4(h, 1.0, clamp(0.5 * tone, 0.0, 1.0), 0.0);
+}
+
+// the field weave, wool
+vec4 field(vec2 uv, vec2 q) {
+  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0));
+  float n = uWeave.x;
+  vec2 warp = weaveYarn(uv.x, uv.y, n, 0.0, seed, 1.0);
+  vec2 weft = weaveYarn(uv.y, uv.x, n, 5.0, seed, -1.0);
+  float h = 0.00546875 * max(warp.x, weft.x);
+  float zw = max(fwidth(uv.x), fwidth(uv.y)) * 512.0;
+  float fz = pkTileNoise(uv * 512.0, vec2(512.0), seed + 11.0) * 0.5 + 0.5;
+  h += uDetail * 0.0003125 * fz * (1.0 - smoothstep(0.35, 0.5, zw));
+  vec2 jit = vec2(pkTileNoise(uv * 512.0, vec2(512.0), seed + 21.0), pkTileNoise(uv * 512.0, vec2(512.0), seed + 23.0));
+  vec2 cu = uv + 0.001328125 * jit;
+  vec2 cWarp = weaveYarn(cu.x, cu.y, n, 0.0, seed, 1.0);
+  vec2 cWeft = weaveYarn(cu.y, cu.x, n, 5.0, seed, -1.0);
+  bool onWarp = cWarp.x >= cWeft.x;
+  float ink = onWarp ? cWarp.y : cWeft.y;
+  float slot = onWarp ? weaveWarpSlot(pkWrap(floor(cu.x * n), n)) : weaveWeftSlot(pkWrap(floor(cu.y * n), n));
+  return vec4(h, 1.0, clamp(ink, 0.0, 1.0), slot);
+}
+
+// the field plaster
+vec4 field(vec2 uv, vec2 q) {
+  vec2 seed = vec2(hash11(uSeed * 1.37), hash11(uSeed * 2.91 + 5.0));
+  vec2 lc = vec2(uPlaster.x);
+  vec2 tc = vec2(6.0);
+  vec2 sc = vec2(uPlaster.y);
+  float lump = pkTileFbm(uv * lc, lc, 3, seed + 3.1);
+  float tf = pkTileFbm(uv * tc, tc, 2, seed + 9.7);
+  float pm = smoothstep(-0.05, 0.1, tf);
+  vec2 gc = vec2(1500.0);
+  float fw = max(fwidth(uv.x), fwidth(uv.y)) * 1500.0;
+  float grain = pkTileNoise(uv * gc, gc, seed + 13.3) * (1.0 - smoothstep(0.35, 0.5, fw));
+  vec2 sp = uv * sc;
+  vec2 c0 = floor(sp);
+  float ridge = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      vec2 cell = c0 + vec2(float(i), float(j));
+      vec2 w = pkWrap(cell, sc);
+      vec2 r1 = hash22(w + seed * 157.0 + 11.0);
+      vec2 r2 = hash22(w + seed * 157.0 + 37.0);
+      vec2 centre = cell + 0.5 + (r1 - 0.5) * 2.0 * 0.5;
+      float ang = 3.14159265 * r2.x;
+      vec2 d = vec2(cos(ang), sin(ang));
+      vec2 p = sp - centre;
+      float a = dot(p, d);
+      float b = dot(p, vec2(-d.y, d.x));
+      float e = (a - 0.8) / 0.12;
+      float side = 1.0 - smoothstep(0.5 - 0.15, 0.5, abs(b));
+      float k = exp(-e * e) * side * (0.4 + (1.0 - 0.4) * r2.y);
+      ridge = max(ridge, k);
+    }
+  }
+  float h = 0.00055 * ridge + 0.0033 * lump * (1.0 - 0.75 * pm) + 0.0002 * pm + uDetail * 0.0002 * grain;
+  float mot = 0.0;
+  for (int m = 0; m < 3; m++) {
+    vec2 mc = vec2(m == 0 ? 3.0 : (m == 1 ? 9.0 : 27.0));
+    float share = m == 0 ? 0.5 : (m == 1 ? 0.3 : 0.2);
+    mot += share * (pkTileNoise(uv * mc, mc, seed + 17.9 + float(m) * 5.3) * 0.5 + 0.5);
+  }
+  float ink = 0.55 * mot;
+  return vec4(h, 1.0, clamp(ink, 0.0, 1.0), 0.0);
+}
+
+// the field a page's own shape
+vec4 field(vec2 uv, vec2 q) { return vec4(uv, q); } vec2 fieldDir(vec2 uv, vec2 q) { return q; } float fieldParam(vec2 uv, vec2 q) { return uv.x; } vec2 fieldRest(vec2 uv, vec2 q) { return uv; }
+
+// the field page edges
+vec4 pageLeaf(float x, float y, float n, vec2 seed) {
+  float t = fract(y * n);
+  float id = pkWrap(floor(y * n), n);
+  float rGap = hash21(vec2(id, 1.0) + seed * 157.0);
+  float rLift = hash21(vec2(id, 2.0) + seed * 157.0);
+  float rTone = hash21(vec2(id, 3.0) + seed * 157.0);
+  float gap = 0.12 + 0.28 * rGap;
+  float body = 1.0 - gap;
+  float u = t / body;
+  float prof = u <= 1.0 ? 1.0 - pow(abs(2.0 * u - 1.0), 2.0) : 0.0;
+  float along = pkTileNoise(vec2(x * 6.0, id * 0.37 + 3.1), vec2(6.0, n), seed);
+  float lift = 0.0045 * (0.35 + (1.0 - 0.35) * rLift) * (1.0 + 0.25 * along);
+  return vec4(lift * prof, prof, smoothstep(0.0, 0.2, prof), rTone);
+}
 
 // cloth in haze, camera
 vec4 paper_0_drawn(float side) {
@@ -2586,16 +3649,17 @@ vec4 paper_0_drawn(float side) {
   return w;
 }
 
-// every page
+// every page; every field; every sheet
 vec4 paramEncode(float p) { return vec4(0.0, 0.0, clamp(p, 0.0, 1.0), 1.0); }
 
 // matte, linear
 vec4 pkLinearOut(vec3 c, float a) {
-  c = max(c, 0.0);
+  c = vec3(_cut(c.r), _cut(c.g), _cut(c.b));
+  for (int k = 0; k < 3; k++) if (c[k] > 65504.0 && !isinf(c[k])) c[k] = 65504.0;
   return vec4(c, clamp(a, 0.0, 1.0));
 }
 
-// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera
+// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 vec4 pkPhi(vec4 x) {
   vec4 z = abs(x) * 0.70710678;
   vec4 t = 1.0 / (1.0 + 0.3275911 * z);
@@ -2603,10 +3667,10 @@ vec4 pkPhi(vec4 x) {
   return 0.5 + 0.5 * sign(x) * y;
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 vec4 pkSheetLevel0(sampler2D t, vec2 uv) { return textureLod(t, uv, 0.0); }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 vec4 pkSheetRead(sampler2D t, vec2 uv) { return textureGrad(t, uv, pkSheetGx, pkSheetGy); }
 
 // card casting; card casting, all options; key casting; key casting, bounce, gobo; cloth; cloth, host quality; foil; cloth in haze, camera
@@ -2618,17 +3682,105 @@ vec4 ray_lamp_0(Surf s) {
   return vec4(normalize(d), length(d.xy));
 }
 
-// matte, all options; card casting, all options; pool, all options
+// matte, all options; card casting, all options; pool, all options; every sheet
 vec4 restEncode(vec2 off) { return vec4(_restBytes(off.x), _restBytes(off.y)); }
 
-// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; matte under a glow and a hazy lamp; burning paper and its ember; sea under a sun and an artist's sky, camera; matte, camera; exported pictures; every field; every sheet
 vec4 restEncode(vec2 off) { return vec4(off, 0.0, 1.0); }
 
-// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera
+// matte; card casting; paper lit from behind; paper with a lamp behind; key casting; key casting, bounce, gobo; lamp casting; pool; cloth; cloth, host quality; foil; film; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte, linear; matte, export; matte, tiled export; matte under a sky, camera; cloth in haze, camera; matte under a glow and a hazy lamp; burning paper and its ember; sea under a sun and an artist's sky, camera; matte, camera; exported pictures; every field; every sheet
 vec4 sheetDecode(vec4 e) { return e; }
 
-// matte, all options; card casting, all options; pool, all options
+// matte, all options; card casting, all options; pool, all options; every sheet
 vec4 sheetDecode(vec4 e) { return vec4((e.x - 0.5) * 0.125, e.y, e.z, floor(e.w * 4.0 + 0.5) - 1.0); }
+
+// every field; every sheet
+vec4 sheetEncode(vec4 v) { return v; }
+
+// every sheet
+vec4 sheetEncode(vec4 v) { return vec4(v.x * 8.0 + 0.5 + _sheetDither() / 255.0, v.y, v.z, (v.w + 1.0) / 4.0); }
+
+// the field halftone
+void main() {
+  float d = length(vLocal);
+  float ink = clamp(vR + 0.5 - d, 0.0, 1.0);
+  if (ink <= 0.0) discard;
+  float dome = sqrt(max(1.0 - (d * d) / max(vR * vR, 1e-4), 0.0));
+  o = sheetEncode(vec4(uFilm * dome, 1.0, ink, -1.0));
+}
+
+// the field reaction diffusion
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec2 c = S(p);
+  vec2 lap = -c
+    + 0.2 * (S(p + ivec2(1, 0)) + S(p - ivec2(1, 0)) + S(p + ivec2(0, 1)) + S(p - ivec2(0, 1)))
+    + 0.05 * (S(p + ivec2(1, 1)) + S(p + ivec2(-1, 1)) + S(p + ivec2(1, -1)) + S(p + ivec2(-1, -1)));
+  vec2 uv = (vec2(p) + 0.5) / float(NN);
+  const float TAU = 6.28318531;
+  float gf = 0.6 * sin(TAU * dot(uv, uFreqF.xy) + uPhase.x) + 0.4 * sin(TAU * dot(uv, uFreqF.zw) + uPhase.y);
+  float gk = 0.6 * sin(TAU * dot(uv, uFreqK.xy) + uPhase.z) + 0.4 * sin(TAU * dot(uv, uFreqK.zw) + uPhase.w);
+  float f = uFK.x + uAmp.x * gf;
+  float k = uFK.y + uAmp.y * gk;
+  float a = c.x, b = c.y;
+  float r = a * b * b;
+  a += 1.0 * lap.x - r + f * (1.0 - a);
+  b += 0.5 * lap.y + r - (k + f) * b;
+  o = vec4(clamp(a, 0.0, 1.0), clamp(b, 0.0, 1.0), 0.0, 1.0);
+}
+
+// every sheet
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 f = sheetDecode(texelFetch(uField, p, 0));
+  float cov = uMask.y > 0.5 ? f.y : 1.0;
+  vec4 a = sheetDecode(texelFetch(uPrev, p, 0));
+  a.x += uMask.x * f.x;
+  a.y *= mix(1.0, f.y, uMask.y);
+  a.z = max(a.z, uMask.z * f.z);
+  if (uMask.w > 0.5 && cov > 0.5 && f.w > -0.5) a.w = f.w;
+  o = sheetEncode(a);
+}
+
+// every sheet
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 f = sheetDecode(texelFetch(uField, p, 0));
+  float cov = uMask.y > 0.5 ? f.y : 1.0;
+  vec4 prevTexel = texelFetch(uPrevDir, p, 0);
+  vec4 fieldTexel = texelFetch(uFieldDir, p, 0);
+  vec2 prev = dirDecode(prevTexel);
+  vec2 fd = dirDecode(fieldTexel);
+  vec4 e = dirEncode(uWritesDir > 0.5 && cov > 0.5 && dot(fd, fd) > 0.25 ? fd : prev);
+  e.z = uWritesParam > 0.5 && cov > 0.5 && fieldTexel.a > 0.5 ? paramDecode(fieldTexel) : paramDecode(prevTexel);
+  o = e;
+}
+
+// the field halftone
+void main() {
+  vec2 cell = vec2(float((gl_VertexID / 6) % uN), float((gl_VertexID / 6) / uN)) - 0.5 * float(uN - 1);
+  float ca = cos(uAngle), sa = sin(uAngle);
+  vec2 c = 0.5 * uRes + mat2(ca, sa, -sa, ca) * (cell * uCell);
+  vec2 uv = c / uRes;
+  float r = 0.0;
+  if (all(greaterThan(c, vec2(-uCell))) && all(lessThan(c, uRes + uCell))) {
+    vec3 s = texture(uSrc, vec2(clamp(uv.x, 0.0, 1.0), 1.0 - clamp(uv.y, 0.0, 1.0))).rgb;
+    float tone = 1.0 - dot(s, vec3(0.2126, 0.7152, 0.0722));
+    r = uCell * sqrt(clamp(tone * uGrow, 0.0, 1.0) / 3.14159265);
+  }
+  float half_ = r > 0.1 ? r + 1.0 : 0.0;
+  vec2 local = CORNER[gl_VertexID % 6] * half_;
+  vLocal = local;
+  vR = r;
+  gl_Position = vec4((c + local) / uRes * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// the field sheet; the field twill; the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field reaction diffusion; the field water; the field burn; the field a page's own shape; every sheet
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  vUv = p;
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
 
 // cloth in haze, camera
 void main() {
@@ -2637,7 +3789,7 @@ void main() {
   vec2 sheetUv = vUv;
   PkHit hit = pkCameraHit();
   if (hit.sky < 0.5) sheetUv = hit.q * side / uSheetSize + 0.5;
-  pkSheetFoot(hit.sky > 0.5 ? mat2(0.0) : pkFootAxes(hit), side / uSheetSize);
+  pkSheetFoot(pkFootNow, side / uSheetSize);
   vec4 e = pkSheetRead(uSheet, sheetUv), e0 = pkSheetLevel0(uSheet, sheetUv);
   vec4 c = sheetDecode(e);
   c.w = sheetDecode(e0).w;
@@ -2680,10 +3832,13 @@ void main() {
   LightSum L;
   L.diffuse = vec3(0.0);
   L.spec = vec3(0.0);
+  bool meets = s.sky < 0.5;
+  if (meets) {
   { LightSum k = light_key_0(s, m); float v = shadowMarch(s, ray_key_0(s), u_key_0_soft);
   L.diffuse += k.diffuse * v; pkShadowLost += k.diffuse * (1.0 - v);
   L.spec += k.spec * v; }
   { LightSum k = light_sky_1(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  }
   if (s.sky > 0.5) pkShadowLost = vec3(0.0);
   if (s.sky > 0.5) pkEmit = vec3(0.0);
   if (s.sky > 0.5) {
@@ -2709,7 +3864,7 @@ void main() {
   vec2 sheetUv = vUv;
   PkHit hit = pkCameraHit();
   if (hit.sky < 0.5) sheetUv = hit.q * side / uSheetSize + 0.5;
-  pkSheetFoot(hit.sky > 0.5 ? mat2(0.0) : pkFootAxes(hit), side / uSheetSize);
+  pkSheetFoot(pkFootNow, side / uSheetSize);
   vec4 e = pkSheetRead(uSheet, sheetUv), e0 = pkSheetLevel0(uSheet, sheetUv);
   vec4 c = sheetDecode(e);
   c.w = sheetDecode(e0).w;
@@ -2752,8 +3907,11 @@ void main() {
   LightSum L;
   L.diffuse = vec3(0.0);
   L.spec = vec3(0.0);
+  bool meets = s.sky < 0.5;
+  if (meets) {
   { LightSum k = light_key_0(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
   { LightSum k = light_sky_1(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  }
   if (s.sky > 0.5) pkEmit = vec3(0.0);
   if (s.sky > 0.5) {
     s.coverage = 1.0;
@@ -2767,6 +3925,65 @@ void main() {
   o = vec4(finish(col, pkFrag()), 1.0);
 }
 
+// matte, camera
+void main() {
+  vec2 px = K / uSheetSize;
+  float side = min(uSheetSize.x, uSheetSize.y);
+  vec2 sheetUv = vUv;
+  PkHit hit = pkCameraHit();
+  if (hit.sky < 0.5) sheetUv = hit.q * side / uSheetSize + 0.5;
+  pkSheetFoot(pkFootNow, side / uSheetSize);
+  vec4 e = pkSheetRead(uSheet, sheetUv), e0 = pkSheetLevel0(uSheet, sheetUv);
+  vec4 c = sheetDecode(e);
+  c.w = sheetDecode(e0).w;
+  vec2 st = max(px, max(abs(pkSheetGx), abs(pkSheetGy)));
+  vec4 ex1 = pkSheetRead(uSheet, sheetUv + vec2(st.x, 0.0)), ex0 = pkSheetRead(uSheet, sheetUv - vec2(st.x, 0.0));
+  vec4 ey1 = pkSheetRead(uSheet, sheetUv + vec2(0.0, st.y)), ey0 = pkSheetRead(uSheet, sheetUv - vec2(0.0, st.y));
+  float dx = (sheetDecode(ex1).x - sheetDecode(ex0).x) * side / (2.0 * st.x * uSheetSize.x);
+  float dy = (sheetDecode(ey1).x - sheetDecode(ey0).x) * side / (2.0 * st.y * uSheetSize.y);
+  vec4 sd = abs(vec4(ex1.w, ex0.w, ey1.w, ey0.w) - e0.w);
+  if (max(max(abs(e.w - e0.w), max(sd.x, sd.y)), max(sd.z, sd.w)) > PK_SLOT_MIXED) {
+    dx = (sheetDecode(pkSheetLevel0(uSheet, sheetUv + vec2(px.x, 0.0))).x - sheetDecode(pkSheetLevel0(uSheet, sheetUv - vec2(px.x, 0.0))).x) * side * 0.5 / K;
+    dy = (sheetDecode(pkSheetLevel0(uSheet, sheetUv + vec2(0.0, px.y))).x - sheetDecode(pkSheetLevel0(uSheet, sheetUv - vec2(0.0, px.y))).x) * side * 0.5 / K;
+  }
+  Surf s;
+  s.uv = sheetUv;
+  s.q = (sheetUv - 0.5) * uSheetSize / side;
+  s.px = vUv * uView;
+  s.n = normalize(vec3(-dx, -dy, 1.0));
+  s.view = vec3(0.0, 0.0, 1.0);
+  s.view = -hit.dir;
+  s.dist = hit.dist;
+  s.foot = hit.foot;
+  s.sky = hit.sky;
+  s.height = c.x;
+  s.coverage = clamp(c.y, 0.0, 1.0);
+  if (s.sky > 0.5 || any(lessThan(sheetUv, vec2(0.0))) || any(greaterThan(sheetUv, vec2(1.0)))) s.coverage = 0.0;
+  s.ink = c.z * uInkOn;
+  s.slot = c.w;
+  vec4 de = uHasParam > 0.5 ? pkSheetRead(uDirTex, sheetUv) : vec4(0.0);
+  vec2 dd = uHasDir > 0.5 ? dirDecode(de) : vec2(1.0, 0.0);
+  s.dirLen = min(length(dd), 1.0);
+  s.dir = normalize(dd + 1e-6);
+  s.param = uHasParam > 0.5 ? paramDecode(de) : 0.0;
+  s.restUv = sheetUv;
+  s.rest = s.q;
+  MatOut m;
+  int slot = int(c.w + 0.5);
+  m = mat_matte_0(s);
+  s.n = m.n;
+  LightSum L;
+  L.diffuse = vec3(0.0);
+  L.spec = vec3(0.0);
+  bool meets = s.sky < 0.5;
+  if (meets) {
+  { LightSum k = light_key_0(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  }
+  vec3 col = m.albedo * L.diffuse + L.spec;
+  col = mix(uGround, col, s.coverage);
+  o = vec4(finish(col, pkFrag()), 1.0);
+}
+
 // pool in rain, soft, in a studio, camera; pool, touched, camera
 void main() {
   vec2 px = K / uSheetSize;
@@ -2774,7 +3991,7 @@ void main() {
   vec2 sheetUv = vUv;
   PkHit hit = pkCameraHit();
   if (hit.sky < 0.5) sheetUv = hit.q * side / uSheetSize + 0.5;
-  pkSheetFoot(hit.sky > 0.5 ? mat2(0.0) : pkFootAxes(hit), side / uSheetSize);
+  pkSheetFoot(pkFootNow, side / uSheetSize);
   vec4 e = pkSheetRead(uSheet, sheetUv), e0 = pkSheetLevel0(uSheet, sheetUv);
   vec4 c = sheetDecode(e);
   c.w = sheetDecode(e0).w;
@@ -2817,7 +4034,10 @@ void main() {
   LightSum L;
   L.diffuse = vec3(0.0);
   L.spec = vec3(0.0);
+  bool meets = s.sky < 0.5;
+  if (meets) {
   { LightSum k = light_studio_0(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  }
   if (s.sky > 0.5) pkEmit = vec3(0.0);
   if (s.sky > 0.5) {
     s.coverage = 1.0;
@@ -2825,6 +4045,75 @@ void main() {
     L.spec = vec3(0.0);
     pkEmit = pkSkySeen(s);
   }
+  vec3 col = m.albedo * L.diffuse + L.spec;
+  col = mix(uGround, col, s.coverage);
+  col += pkEmit;
+  o = vec4(finish(col, pkFrag()), 1.0);
+}
+
+// sea under a sun and an artist's sky, camera
+void main() {
+  vec2 px = K / uSheetSize;
+  float side = min(uSheetSize.x, uSheetSize.y);
+  vec2 sheetUv = vUv;
+  PkHit hit = pkCameraHit();
+  if (hit.sky < 0.5) sheetUv = hit.q * side / uSheetSize + 0.5;
+  pkSheetFoot(pkFootNow, side / uSheetSize);
+  vec4 e = pkSheetRead(uSheet, sheetUv), e0 = pkSheetLevel0(uSheet, sheetUv);
+  vec4 c = sheetDecode(e);
+  c.w = sheetDecode(e0).w;
+  vec2 st = max(px, max(abs(pkSheetGx), abs(pkSheetGy)));
+  vec4 ex1 = pkSheetRead(uSheet, sheetUv + vec2(st.x, 0.0)), ex0 = pkSheetRead(uSheet, sheetUv - vec2(st.x, 0.0));
+  vec4 ey1 = pkSheetRead(uSheet, sheetUv + vec2(0.0, st.y)), ey0 = pkSheetRead(uSheet, sheetUv - vec2(0.0, st.y));
+  float dx = (sheetDecode(ex1).x - sheetDecode(ex0).x) * side / (2.0 * st.x * uSheetSize.x);
+  float dy = (sheetDecode(ey1).x - sheetDecode(ey0).x) * side / (2.0 * st.y * uSheetSize.y);
+  vec4 sd = abs(vec4(ex1.w, ex0.w, ey1.w, ey0.w) - e0.w);
+  if (max(max(abs(e.w - e0.w), max(sd.x, sd.y)), max(sd.z, sd.w)) > PK_SLOT_MIXED) {
+    dx = (sheetDecode(pkSheetLevel0(uSheet, sheetUv + vec2(px.x, 0.0))).x - sheetDecode(pkSheetLevel0(uSheet, sheetUv - vec2(px.x, 0.0))).x) * side * 0.5 / K;
+    dy = (sheetDecode(pkSheetLevel0(uSheet, sheetUv + vec2(0.0, px.y))).x - sheetDecode(pkSheetLevel0(uSheet, sheetUv - vec2(0.0, px.y))).x) * side * 0.5 / K;
+  }
+  Surf s;
+  s.uv = sheetUv;
+  s.q = (sheetUv - 0.5) * uSheetSize / side;
+  s.px = vUv * uView;
+  s.n = normalize(vec3(-dx, -dy, 1.0));
+  s.view = vec3(0.0, 0.0, 1.0);
+  s.view = -hit.dir;
+  s.dist = hit.dist;
+  s.foot = hit.foot;
+  s.sky = hit.sky;
+  s.height = c.x;
+  s.coverage = clamp(c.y, 0.0, 1.0);
+  if (s.sky > 0.5) s.coverage = 0.0;
+  s.ink = c.z * uInkOn;
+  s.slot = c.w;
+  vec4 de = uHasParam > 0.5 ? pkSheetRead(uDirTex, sheetUv) : vec4(0.0);
+  vec2 dd = uHasDir > 0.5 ? dirDecode(de) : vec2(1.0, 0.0);
+  s.dirLen = min(length(dd), 1.0);
+  s.dir = normalize(dd + 1e-6);
+  s.param = uHasParam > 0.5 ? paramDecode(de) : 0.0;
+  s.restUv = sheetUv;
+  s.rest = s.q;
+  MatOut m;
+  int slot = int(c.w + 0.5);
+  m = mat_water_0(s);
+  s.n = m.n;
+  LightSum L;
+  L.diffuse = vec3(0.0);
+  L.spec = vec3(0.0);
+  bool meets = s.sky < 0.5;
+  if (meets) {
+  { LightSum k = light_sun_0(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  { LightSum k = light_artistSky_1(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  }
+  if (s.sky > 0.5) pkEmit = vec3(0.0);
+  if (s.sky > 0.5) {
+    s.coverage = 1.0;
+    L.diffuse = vec3(0.0);
+    L.spec = vec3(0.0);
+    pkEmit = pkSkySeen(s);
+  }
+  if (s.sky > 0.5) pkEmit += pkDome(s);
   vec3 col = m.albedo * L.diffuse + L.spec;
   col = mix(uGround, col, s.coverage);
   col += pkEmit;
@@ -3240,6 +4529,45 @@ void main() {
   o = vec4(finish(col, pkFrag()), 1.0);
 }
 
+// matte under a glow and a hazy lamp
+void main() {
+  vec2 px = K / uSheetSize;
+  float side = min(uSheetSize.x, uSheetSize.y);
+  vec2 sheetUv = vUv;
+  vec4 c = sheetDecode(texture(uSheet, sheetUv));
+  float dx = (heightAt(sheetUv + vec2(px.x, 0.0)) - heightAt(sheetUv - vec2(px.x, 0.0))) * side * 0.5 / K;
+  float dy = (heightAt(sheetUv + vec2(0.0, px.y)) - heightAt(sheetUv - vec2(0.0, px.y))) * side * 0.5 / K;
+  Surf s;
+  s.uv = sheetUv;
+  s.q = (sheetUv - 0.5) * uSheetSize / side;
+  s.px = vUv * uView;
+  s.n = normalize(vec3(-dx, -dy, 1.0));
+  s.view = vec3(0.0, 0.0, 1.0);
+  s.height = c.x;
+  s.coverage = clamp(c.y, 0.0, 1.0);
+  s.ink = c.z * uInkOn;
+  s.slot = c.w;
+  vec2 dd = uHasDir > 0.5 ? dirDecode(texture(uDirTex, sheetUv)) : vec2(1.0, 0.0);
+  s.dirLen = min(length(dd), 1.0);
+  s.dir = normalize(dd + 1e-6);
+  s.param = uHasParam > 0.5 ? paramDecode(texture(uDirTex, sheetUv)) : 0.0;
+  s.restUv = sheetUv;
+  s.rest = s.q;
+  MatOut m;
+  int slot = int(c.w + 0.5);
+  m = mat_matte_0(s);
+  s.n = m.n;
+  LightSum L;
+  L.diffuse = vec3(0.0);
+  L.spec = vec3(0.0);
+  { LightSum k = light_glow_0(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  { LightSum k = light_lamp_1(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  vec3 col = m.albedo * L.diffuse + L.spec;
+  col = mix(uGround, col, s.coverage);
+  col += pkAirLight;
+  o = vec4(finish(col, pkFrag()), 1.0);
+}
+
 // matte, linear
 void main() {
   vec2 px = K / uSheetSize;
@@ -3521,6 +4849,44 @@ void main() {
   o = vec4(finish(col, pkFrag(), opaque ? 0.0 : 1.0), 1.0);
 }
 
+// burning paper and its ember
+void main() {
+  vec2 px = K / uSheetSize;
+  float side = min(uSheetSize.x, uSheetSize.y);
+  vec2 sheetUv = vUv;
+  vec4 c = sheetDecode(texture(uSheet, sheetUv));
+  float dx = (heightAt(sheetUv + vec2(px.x, 0.0)) - heightAt(sheetUv - vec2(px.x, 0.0))) * side * 0.5 / K;
+  float dy = (heightAt(sheetUv + vec2(0.0, px.y)) - heightAt(sheetUv - vec2(0.0, px.y))) * side * 0.5 / K;
+  Surf s;
+  s.uv = sheetUv;
+  s.q = (sheetUv - 0.5) * uSheetSize / side;
+  s.px = vUv * uView;
+  s.n = normalize(vec3(-dx, -dy, 1.0));
+  s.view = vec3(0.0, 0.0, 1.0);
+  s.height = c.x;
+  s.coverage = clamp(c.y, 0.0, 1.0);
+  s.ink = c.z * uInkOn;
+  s.slot = c.w;
+  vec2 dd = uHasDir > 0.5 ? dirDecode(texture(uDirTex, sheetUv)) : vec2(1.0, 0.0);
+  s.dirLen = min(length(dd), 1.0);
+  s.dir = normalize(dd + 1e-6);
+  s.param = uHasParam > 0.5 ? paramDecode(texture(uDirTex, sheetUv)) : 0.0;
+  s.restUv = sheetUv;
+  s.rest = s.q;
+  MatOut m;
+  int slot = int(c.w + 0.5);
+  m = mat_paper_0(s);
+  s.n = m.n;
+  LightSum L;
+  L.diffuse = vec3(0.0);
+  L.spec = vec3(0.0);
+  { LightSum k = light_key_0(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  { LightSum k = light_ember_1(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  vec3 col = m.albedo * L.diffuse + L.spec;
+  col = mix(uGround, col, s.coverage);
+  o = vec4(finish(col, pkFrag()), 1.0);
+}
+
 // paper lit from behind
 void main() {
   vec2 px = K / uSheetSize;
@@ -3554,6 +4920,43 @@ void main() {
   L.spec = vec3(0.0);
   { LightSum k = light_key_0(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
   { LightSum k = light_key_1(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
+  vec3 col = m.albedo * L.diffuse + L.spec;
+  col = mix(uGround, col, s.coverage);
+  o = vec4(finish(col, pkFrag()), 1.0);
+}
+
+// exported pictures
+void main() {
+  vec2 px = K / uSheetSize;
+  float side = min(uSheetSize.x, uSheetSize.y);
+  vec2 sheetUv = vUv;
+  vec4 c = sheetDecode(texture(uSheet, sheetUv));
+  float dx = (heightAt(sheetUv + vec2(px.x, 0.0)) - heightAt(sheetUv - vec2(px.x, 0.0))) * side * 0.5 / K;
+  float dy = (heightAt(sheetUv + vec2(0.0, px.y)) - heightAt(sheetUv - vec2(0.0, px.y))) * side * 0.5 / K;
+  Surf s;
+  s.uv = sheetUv;
+  s.q = (sheetUv - 0.5) * uSheetSize / side;
+  s.px = vUv * uView;
+  s.n = normalize(vec3(-dx, -dy, 1.0));
+  s.view = vec3(0.0, 0.0, 1.0);
+  s.height = c.x;
+  s.coverage = clamp(c.y, 0.0, 1.0);
+  s.ink = c.z * uInkOn;
+  s.slot = c.w;
+  vec2 dd = uHasDir > 0.5 ? dirDecode(texture(uDirTex, sheetUv)) : vec2(1.0, 0.0);
+  s.dirLen = min(length(dd), 1.0);
+  s.dir = normalize(dd + 1e-6);
+  s.param = uHasParam > 0.5 ? paramDecode(texture(uDirTex, sheetUv)) : 0.0;
+  s.restUv = sheetUv;
+  s.rest = s.q;
+  MatOut m;
+  int slot = int(c.w + 0.5);
+  m = mat_picture_0(s);
+  s.n = m.n;
+  LightSum L;
+  L.diffuse = vec3(0.0);
+  L.spec = vec3(0.0);
+  { LightSum k = light_key_0(s, m); L.diffuse += k.diffuse; L.spec += k.spec; }
   vec3 col = m.albedo * L.diffuse + L.spec;
   col = mix(uGround, col, s.coverage);
   o = vec4(finish(col, pkFrag()), 1.0);
@@ -3635,13 +5038,85 @@ void main() {
   o = vec4(finish(col, pkFrag()), 1.0);
 }
 
-// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera
+// the field reaction diffusion
+void main() {
+  vec2 uv = (vUv - 0.5) * uCover + 0.5;
+  o = sheetEncode(vec4(B(uv * float(NN)) * uScale, 1.0, 0.0, -1.0));
+}
+
+// the sheet under a camera
+void main() {
+  vec2 uv = gl_FragCoord.xy / uSheetSize;
+  float own = pkOwn(uv);
+  o = vec4(clamp(derive_m(uv).rgb, 0.0, 1.0) * own, own);
+}
+
+// the field sheet; the field twill
+void main() {
+  vec2 uv = vUv + restOffsetHere(uRest) / uRes + uTileShift;
+  vec2 q = (uv - 0.5) * uRes / min(uRes.x, uRes.y);
+  o = sheetEncode(field(uv, q));
+}
+
+// the field twill
+void main() {
+  vec2 uv = vUv + restOffsetHere(uRest) / uRes + uTileShift;
+  vec2 q = (uv - 0.5) * uRes / min(uRes.x, uRes.y);
+  vec2 d = fieldDir(uv, q);
+  float l = length(d);
+  o = dirEncode(l > 1.0 ? d / l : d);
+}
+
+// the field burn; the field a page's own shape
+void main() {
+  vec2 uv = vUv + uTileShift;
+  vec2 q = (uv - 0.5) * uRes / min(uRes.x, uRes.y);
+  field(uv, q);
+  o = paramEncode(fieldParam(uv, q));
+}
+
+// the field a page's own shape
+void main() {
+  vec2 uv = vUv + uTileShift;
+  vec2 q = (uv - 0.5) * uRes / min(uRes.x, uRes.y);
+  if (field(uv, q).y <= 0.5) discard;
+  o = restEncode((fieldRest(uv, q) - uv) * uRes);
+}
+
+// the field weave, fine; the field weave, wool; the field wood; the field brushed; the field plaster; the field page edges; the field water; the field burn; the field a page's own shape
+void main() {
+  vec2 uv = vUv + uTileShift;
+  vec2 q = (uv - 0.5) * uRes / min(uRes.x, uRes.y);
+  o = sheetEncode(field(uv, q));
+}
+
+// the field a page's own shape
+void main() {
+  vec2 uv = vUv + uTileShift;
+  vec2 q = (uv - 0.5) * uRes / min(uRes.x, uRes.y);
+  vec2 d = fieldDir(uv, q);
+  float l = length(d);
+  o = dirEncode(l > 1.0 ? d / l : d);
+}
+
+// the sheet under a camera
+void main() {
+  vec4 e = texelFetch(uDir, ivec2(gl_FragCoord.xy), 0);
+  vec2 d = uHasDir > 0.5 ? dirDecode(e) : vec2(1.0, 0.0);
+  e.a = smoothstep(0.7, 0.9, min(length(d), 1.0));
+  o = e;
+}
+
+// every sheet
+void main() { o = texelFetch(uSheet, ivec2(floor(gl_FragCoord.xy / uGrid * uSize)), 0); }
+
+// pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; sheen in a studio; foil in a studio; matte under an artist's sky; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera
 void pkBlurUp(vec3 r0, vec3 g1, vec3 g2, out float mu, out float su) {
   mu = dot(r0, uUp) * exp(-0.5 * (dot(g1, g1) + dot(g2, g2)));
   su = max(length(vec2(dot(g1, uUp), dot(g2, uUp))), 1e-6);
 }
 
-// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera
+// pool in rain, soft, in a studio, camera; pool, touched, camera; matte under a sky, camera; cloth in haze, camera; sea under a sun and an artist's sky, camera; matte, camera
 void pkSheetFoot(mat2 foot, vec2 toUv) {
   pkSheetGx = foot[0] * toUv * PK_FOOT_SCALE;
   pkSheetGy = foot[1] * toUv * PK_FOOT_SCALE;
@@ -3718,7 +5193,7 @@ void waterUndrawn(inout Water w, vec2 dir, float steep, float drawn) {
   w.v += (1.0 - drawn * drawn) * 0.5 * steep * steep * dir * dir;
 }
 
-// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera
+// pool; pool, all options; pool under a sky; pool in rain, soft, in a studio, camera; pool, touched, camera; the field water
 void waterWave(inout Water w, vec2 q, float t, vec2 dir, float k, float omega, float amp, float phase) {
   vec2 kv = dir * k;
   float th = dot(kv, q) - omega * t + phase;

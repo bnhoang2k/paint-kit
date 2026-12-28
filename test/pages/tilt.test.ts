@@ -13,10 +13,12 @@
 //   call draws the same pixels as `?tilt=off` (no tilt option), in light and dark. The mirror law's test page relies on it.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, resolveTarget, runEntry } from "../../src/checks/gate.ts";
+import { CHECKS, runEntry } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
 import { closeBrowsers, openPage, type OpenOpts, type PageHandle, type Rgba } from "../../src/checks/harness.ts";
 import { meanAbsDiff } from "../../src/checks/image.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
+import { lumAt } from "../../src/engine/colour.ts";
 import { easeOfTau } from "../../src/engine/pointer.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -53,7 +55,7 @@ function highlight(f: Rgba): { x: number; y: number } {
   for (let y = CARD.y; y < CARD.y + CARD.h; y++) {
     for (let x = CARD.x; x < CARD.x + CARD.w; x++) {
       const o = (y * f.w + x) * 4;
-      lum.push({ l: 0.2126 * f.data[o]! + 0.7152 * f.data[o + 1]! + 0.0722 * f.data[o + 2]!, x, y });
+      lum.push({ l: lumAt(f.data, o), x, y });
     }
   }
   lum.sort((a, b) => b.l - a.l);
@@ -148,6 +150,22 @@ describe("tilt", () => {
       expect(m.dxRight).toBe(0);
       expect(m.dyUp).toBe(0);
     });
+  });
+
+  it("the sheen's highlight does not jump where its streak starts: anisotropy 0 and 0.01 draw nearly the same picture", async () => {
+    // A streak of 0.01 widens the lobe exp(-x^2) by 1% along the grain, which moves its light by at most
+    // 2 x^2 exp(-x^2) x 1% = 0.74% of the peak. The peak is under 1 in linear light, where a step of 0.0074 is at most
+    // about 6 codes of 255 (the sRGB curve's slope is under 4 above a linear 0.05). So no pixel may move by more than 6,
+    // and most far less. Before ANISO_ROUND, anisotropy 0 went through the round lobe and drew a highlight half as wide.
+    const shot = (q: string) => {
+      let f: Rgba | undefined;
+      return withPage(url("tilt", q), { t: 0 }, async (h) => void (f = await h.shot())).then(() => f!);
+    };
+    const [round, streak] = await Promise.all([shot("?rough=0.3&aniso=0"), shot("?rough=0.3&aniso=0.01")]);
+    let worst = 0;
+    for (let i = 0; i < round.data.length; i++) worst = Math.max(worst, Math.abs(round.data[i]! - streak.data[i]!));
+    console.log(`anisotropy 0 against 0.01 at roughness 0.3: the worst channel moves ${worst} of 255`);
+    expect(worst).toBeLessThanOrEqual(6);
   });
 
   /** The card's mean linear luminance (Rec. 709 on the sRGB-decoded channels). */
@@ -280,7 +298,7 @@ describe("tilt", () => {
     expect(tilt).toEqual([0, 0]);
   });
 
-  it("the tilt page in light and dark (for the report's look)", async () => {
+  it("a tilted card draws without an error, in light and dark", async () => {
     for (const dark of [false, true]) {
       await withPage(url(), { t: 0, dark }, async (h) => {
         await h.hook(`__paint.setTilt([${MAX * 0.6}, ${MAX * 0.3}])`);

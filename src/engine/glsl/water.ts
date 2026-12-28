@@ -1,5 +1,6 @@
 // The water surface and its optics in GLSL: the one source for `fields.water` (height into the sheet), for
 // `materials.water` (the floor refracted) and for `lights.throughWater` (the caustic lines).
+import { hashGlsl } from "./noise.ts";
 
 /**
  * The water surface as a GLSL chunk: `Water waterSurface(vec2 q, float t, float seed, float waves, float speed,
@@ -50,7 +51,7 @@ void waterUndrawn(inout Water w, vec2 dir, float steep, float drawn) {
 #else
 struct Water { float h; vec2 g; vec3 hess; };
 #endif
-float waterHash(float p) { p = fract(p * 0.1031); p *= p + 33.33; p *= p + p; return fract(p); }
+${hashGlsl("waterHash")}
 void waterWave(inout Water w, vec2 q, float t, vec2 dir, float k, float omega, float amp, float phase) {
   vec2 kv = dir * k;
   float th = dot(kv, q) - omega * t + phase;

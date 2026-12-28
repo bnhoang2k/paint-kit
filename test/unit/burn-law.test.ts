@@ -2,18 +2,7 @@
 // from the front, the scorch reading (b), the ember reading by distance from the front (c) and the verdict.
 // test/pages/burn.test.ts runs the law end to end on burn.html and its planted faults.
 import { describe, expect, it } from "vitest";
-import {
-  BURN_MIN_PX,
-  burnTimes,
-  burnVerdict,
-  emberReading,
-  frontDistance,
-  scorchReading,
-  shareDrop,
-  type BurnFrame,
-  type BurnReading,
-  type EmberReading,
-} from "../../src/checks/relight.ts";
+import { BURN_MIN_PX, burnTimes, burnVerdict, emberReading, frontDistance, scorchReading, shareDrop, type BurnFrame, type BurnReading, type EmberReading } from "../../src/checks/laws/burn.ts";
 import type { Rgba } from "../../src/checks/harness.ts";
 import { partText, partsAt } from "../verdict.ts";
 

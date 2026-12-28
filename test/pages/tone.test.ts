@@ -26,6 +26,7 @@ import { closeBrowsers, openPage, type OpenOpts, type Rgba } from "../../src/che
 import { meanOklab, oklabDistance, srgbToOklab } from "../../src/checks/image.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold } from "../../src/checks/threshold.ts";
+import { seedsToRun } from "./seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 const PAGE = "test/pages/tone.html";
@@ -69,7 +70,7 @@ async function split(page: string, opts: OpenOpts): Promise<{ split: number; car
   }
 }
 
-const CASES = [false, true].flatMap((dark) => [1, 2, 3].map((seed) => ({ dark, seed, name: `${dark ? "dark" : "light"} seed ${seed}` })));
+const CASES = [false, true].flatMap((dark) => seedsToRun().map((seed) => ({ dark, seed, name: `${dark ? "dark" : "light"} seed ${seed}` })));
 
 describe("tone: a card and a desk in two tones", () => {
   it.each(CASES)("tone.html splits the card from the desk above tone.minSplit: $name", async ({ dark, seed }) => {

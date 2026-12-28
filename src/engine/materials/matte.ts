@@ -52,6 +52,7 @@ export function matte(opts: MatteOptions = {}): Material {
     props: { ...opts },
     with: (p) => matte({ ...opts, ...p } as MatteOptions),
     laws: ["relief"],
+    local: true,
     ...(colourLed === undefined ? {} : { colourLed }),
     ...(plain === undefined ? {} : { plain }),
     glsl: glslWith(VARIATION),

@@ -92,7 +92,11 @@ z toward the viewer; short-side units; the sheet's plane at z = 0).
   stretch. What a caller does not draw it keeps as slope spread (the water: `Water.v`, which widens its highlight with
   its light kept), so far detail turns into roughness, not a flat mirror. Paper's strands (each of its three layers,
   across and along) and pulp, and denim's abrash, fine streak and mottle, fade the same way toward their mean (zero-mean
-  noise: the sheet's normal, the tone, the dye's base fade). The weave and thread relief that `fields.twill` and
+  noise: the sheet's normal, the tone, the dye's base fade). Sheen's brushing lines, glass's etch and the grain of
+  `foil` and `film` fade too. The slopes the first two held widen the highlight with its light kept; the grain's are too
+  slight to. The brushing is about one sheet texel across and the others about three, so on a camera page they show only
+  where the view magnifies the sheet: brushed metal elsewhere reads as a smooth, wider streak. Matte's tone variation does
+  not fade: far away it flickers by 0.29 levels, under the footprint law's 1.212. The weave and thread relief that `fields.twill` and
   `fields.paper` bake into the sheet are filtered by mips instead, because a field program has no camera and keeps it
   that way (derive.ts, glsl/sample.ts). After the sheet changes, and only before a perspective draw, the engine derives
   at level 0 what does not average as stored: the warp share (denim's `smoothstep(0.7, 0.9, len)` of the direction's
@@ -103,13 +107,9 @@ z toward the viewer; short-side units; the sheet's plane at z = 0).
   sheet uv, times 1.6, the scale measured to track pkDrawn's fade; trilinear, no anisotropy); the slot and the shadow march read level 0
   (`pkSheetLevel0`); the normal's differences step by the footprint's extent, at least K texels. Denim mixes warp and weft
   by the filtered share in linear light. The rest image is never mipped and is read at its texel as before. The textures
-  sample trilinear for the perspective draw alone and go back to nearest after it. A material that sets
-  `moments: true` also gets opt-in slope moments, on a float sheet only: E[sx], E[sy], E[sx^2 + sy^2] of the height's
-  slope at level 0 in one RGBA16F image, mipped; the shade pass recovers the slope variance sigma^2 = max(E[s.s] -
-  |E[s]|^2, 0) over the footprint and widens that material's highlight by it, its light kept (round lobe: the water's
-  spread form; Ward lobe: sigma^2 added to each axis's squared width). No kit material sets it, so paper and denim
-  allocate, run and read none; the 8-bit sheet has none whatever a material asks. What each channel averages to is
-  the table under "The sheet". Under the ortho camera none of it compiles, runs or allocates, and nothing is filtered. Test faults: `footprint-none` (pkDrawn returns 1), `footprint-dropped` (the water drops its spread), `footprint-unfiltered` (the sheet read at level 0 under the perspective camera: no mips). The `footprint` law reads them (Laws).
+  sample trilinear for the perspective draw alone and go back to nearest after it. What each channel averages to is the
+  table under "The sheet". A mip keeps the mean surface and drops the slopes inside the footprint, so a rough surface shades smoother far
+  away (water and the open sea hand theirs to the highlight and the reflection). Under the ortho camera none of it compiles, runs or allocates, and nothing is filtered. Test faults: `footprint-none` (pkDrawn returns 1), `footprint-dropped` (the water drops its spread), `footprint-unfiltered` (the sheet read at level 0 under the perspective camera: no mips). The `footprint` law reads them (Laws).
 - **A ray that misses the plane** (above the horizon) has `sky` 1. With `lights.sky` on, the eye sees the sky there:
   the sky's own radiance along the ray (`pkSurround(-view)`), opaque and lit by nothing. The display output draws it in
   place of the ground (put through the finish), and the linear output writes it with alpha 1. With no sky light it has
@@ -157,7 +157,7 @@ z toward the viewer; short-side units; the sheet's plane at z = 0).
   `haze` (the page's `air`: off for falloff, tint, shadow and mirror, which fit the light a surface sends back) and
   `gobo` (off for relief, highlight and shadow). A new law does not compile without its row. ctx.ts `airRule` applies
   the row before a law reads, on both paths a law is read by: relight.ts `LAWS` (the gate) and ctx.ts
-  `lawSchemeReading`, the direct path every `<law>SchemeReading` takes (scripts/measure.mjs, scripts/film-readings.mjs).
+  `lawSchemeReading`, the direct path every `<law>SchemeReading` takes (scripts/measure.mjs).
   `restore()` and `lightBack` keep the row while they put a light back mid-reading. A page with none of the three terms
   reads as it would without the rule.
 - **The relight laws under a camera** (spec Behavior 45: a law never passes unread). Each law reads the camera through
@@ -178,8 +178,10 @@ z toward the viewer; short-side units; the sheet's plane at z = 0).
   relief: its waves. A page with an ocean field and a sheet at or under that floor reads the sea's
   relief from `__paint.waterProbe` instead: the root-mean-square slope, `sqrt(mean of sx^2 + sy^2)`, over a 16 x 16 grid
   of cell centres of one 200 m square (the report's `metres` scales it to sheet units) at the paint time, with a footprint
-  of 1e-4 m, far under every wave. It must be over `relight.minSeaSlope` (no unit; honest seas read 0.130 to
-  0.201 over seeds 1 to 3, detail 0 and the page's own, four instants; a sea with no waves reads 0: `test/faults/sea-flat`). The frame change (`relight.reliefDiff`) and
+  of 1e-4 m, far under every wave. It must be over `relight.minSeaSlope` (no unit; honest seas at 10 m/s read 0.130 to
+  0.201 over seeds 1 to 3, detail 0 and the page's own, four instants; a sea with no waves reads 0: `test/faults/sea-flat`). A calmer sea is
+  flatter by nature, so the floor goes with the slope the declared wind raises (`seaSlopeFloor`): 0.064 at 10 m/s, 0.024 at 3, 0.0055 at 1,
+  0.082 at 14. The weakest honest reading stays 2.0 to 2.2 times over it at nine winds from 1 to 14 m/s (seeds 1 to 12, detail 0, four instants). The frame change (`relight.reliefDiff`) and
   the raw floor are read as for any page, over the pixels whose ray meets the sheet. A flat sheet with no ocean field, or
   an ocean the probe cannot read (no float render targets), fails as before. Gated page: bars/15-golden-sea.
 - **A press on a slanted sheet**: `canvasToSheet(camera, at, size)`, exported from `paint-kit`, is the sheet point drawn at `at`
@@ -246,9 +248,9 @@ Turning the screen on or off recompiles the shade pass; `cell`, `angle`, `ground
 
 What `__paint.stats()` returns: `p5`, `p50`, `p95`, `p99` (luminance percentiles of the canvas,
 0..1), `frames`, `dpr`, `webgl`, `sheetW`, `sheetH`, `compiles` (shade-pass compiles), `settle`
-(the page's settle time in s; 0 for none) and `prep`: `{ fieldDraws, derives, mipGens, moments }`, the field draws,
-derive passes, mip chains and slope-moment passes since the painter was made (a camera move adds 0 to each; an ortho
-page's derives, mipGens and moments stay 0).
+(the page's settle time in s; 0 for none) and `prep`: `{ fieldDraws, derives, mipGens }`, the field draws,
+derive passes and mip chains since the painter was made (a camera move adds 0 to each; an ortho
+page's derives and mipGens stay 0).
 
 ### `paint(host, options)`: host mode
 
@@ -375,7 +377,7 @@ type HostPainter = Painter & { draw(t: number, d?: HostDraw): void; readonly set
   linear output it throws `paint-kit: stats() reads display light; a host painter with linear
   output has none (read it with linear())` before it reads anything. So in linear output
   `stats()` gives none of its other fields either (`frames`, `dpr`, `sheetW`, `sheetH`,
-  `compiles`, `settle`): a check that needs them runs the host in display output. A read of
+  `compiles`, `settle`): `info()` gives those without a read. A read of
   the target needs a single-sampled `PaintHost.framebuffer` (resolve a multisampled one first);
   a multisampled one throws `paint-kit: a host frame read needs a single-sampled
   PaintHost.framebuffer (resolve a multisampled one first)`, and a read that raises any GL error
@@ -412,7 +414,8 @@ type HostPainter = Painter & { draw(t: number, d?: HostDraw): void; readonly set
   type HostCamera = { eye: Vec3; invViewProj: number[]; model: number[] }; // 16 numbers each, column order (GL's)
   ```
 
-  `HostCamera` is a pinhole camera: every ray starts at `eye`. `eye` is the eye's position in the world; `invViewProj`
+  `HostCamera` is a pinhole camera: every ray starts at `eye`. `eye` is the eye's position in the world (where it is not
+  `invViewProj`'s own centre, the matrix's counts); `invViewProj`
   the inverse view-projection, the host's clip space to the world, whose ndc are the rect's (-1..1 across
   `PaintHost.rect`, x right and y up, as the host's viewport set to the rect gives them); `model` the surface's model
   matrix, its sheet frame (x right, y up, z out of the sheet, short-side units, the origin at the sheet's centre) to
@@ -495,7 +498,7 @@ reference.
 
 | Channel or read | Meaning | Encoding (float / 8-bit) | Under perspective | Why, and what it leaves |
 |---|---|---|---|---|
-| Sheet `x`: height | relief, short-side units | RGBA16F as is / `h * 8 + 0.5`, +-0.0625, dithered | filtered: main()'s read, the normal's four `heightAt` reads, sheen's 5 x 5 plane fit | Height is linear, so its mean is the mean surface. The normal's differences step by the footprint's extent (at least K texels), so the slope is the filtered surface's. What the mean drops is the slope spread: the opt-in slope moments keep it (row below); without them a far rough surface shades smooth. |
+| Sheet `x`: height | relief, short-side units | RGBA16F as is / `h * 8 + 0.5`, +-0.0625, dithered | filtered: main()'s read, the normal's four `heightAt` reads, sheen's 5 x 5 plane fit | Height is linear, so its mean is the mean surface. The normal's differences step by the footprint's extent (at least K texels), so the slope is the filtered surface's. What the mean drops is the slope spread, so a far rough surface shades smooth. |
 | Sheet `x` in the shadow march (`shadowHeight`) | the surface a shadow ray passes | as above | level 0 | A shadow is a visibility test of the surface as drawn. A filtered height would lower ridges and move the shadow's edge with the camera. |
 | Sheet `y`: coverage | 0 no surface, 1 surface | as is / as is | filtered: main(); glass's rim (8 reads) | A coverage averages: a footprint half on a hole shows half ground, and main() mixes ground and surface by it in linear light. Glass's rim reads it as "how much of the ring is off the glass", also a share. |
 | Sheet `z`: ink | 0..1 printed coverage | as is / as is | filtered: main() (`s.ink`) and `inkAt` (printInk's feather, up to 2 texels along the fibre) | Ink is a coverage. Where the footprint is wider than the feather's 2-texel offset, both reads give the same mean and the feather vanishes, as it should below a pixel. printInk mixes the albedo toward the ink as the ortho path does (OKLab) where the read is at level 0, where the footprint resolves the ink, so resolved partial ink matches the flat page pixel for pixel (the owner's decision, a deviation from HO-1's linear-light wording). The linear mix (a half-inked footprint holds half paper's light and half ink's) fades in by the read's trilinear level, 0 at level 0 to 1 at level 1 and above (`pkSheetLod`). Both mixes are equal at 0 and 1. |
@@ -504,12 +507,11 @@ reference.
 | Direction image `a`: warp share | the share of the footprint that is warp | written at level 0 by `smoothstep(0.7, 0.9, length(d))` (sheet.ts `deriveShare`) / a byte | read at level 0 by denim's derive pass into its derived image (below), so it is filtered over denim's own texels | The smoothstep of a mean length is not the mean share (a 3/4-warp footprint has length 0.9 and would read as all warp); the share averages as a coverage. Denim mixes warp and weft colour by it in linear light. Unused before (the committed image held 1); without a written direction the share is 1. |
 | Direction image `z`: param | a free 0..1 value per pixel | as is / as is | filtered, linearly | A linear value averages. A material that puts param through a curve derives the curved value at level 0 and reads that filtered value. Paper's scorch does (part F3, only when `scorch` is set): its derived image stores (1 - scorch(p))^3, the linear-light share the scorch keeps, and the camera path scales the OKLab lightness by its cube root (the lab's mixed-param far / mid / near against the 4 x 4 reference: -78.82 / -49.10 / -3.92% to +0.12 / -0.41 / -1.95%; a single param value moves +0.5%, the 8-bit store). Open: a film's thickness is linear in param, but its colour is the shade pass's interference for each light and the view, so it cannot be derived at level 0; a far edge of mixed thickness gets the colour of the mean thickness. |
 | Derived image (`Material.derive`): denim's cavity, crest, warp share; foil's doubled-angle heading and grade (`FOIL_DERIVE`); scorched paper's kept share | denim's hollow shadow and rib-top wear, from the local relief; the share of warp; foil's axial groove heading and its grating share (the direction rows); the linear-light share paper's scorch keeps (the param row) | RGBA8 on both sheets, one per deriving material, written at level 0 after each sheet change: rgb times the own-slot mask, the mask in alpha | filtered over the material's own texels (`pkDerivedRead(u_$_derived, s.uv)`: filtered rgb over filtered alpha) | Each is non-linear in what it is derived from, so the mean of the function is stored, not the function of the mean: denim's cavity and crest in the relief (the cavity of the mean relief tends to 0.93 where the mean of the cavity keeps the gaps' 0.72 shadow, the dark-denim far band, EXP-001); foil's heading is axial, so its mean is the doubled-angle mean; paper's scorch is a curve of param. Open: the albedo is colour times cavity, a product of two separately filtered values. With the separate channels the dark-denim far band reads +0.38 to +1.36% against the 4 x 4 reference (it read +7.2 to +10.7% before them); joint filtering of colour and cavity was not built or tested. |
-| Slope moments (`Material.moments`, opt-in): E[sx], E[sy], E[sx^2 + sy^2] | the height's slope at each texel and its square | RGBA16F, float sheet only (none on the 8-bit sheet) | filtered (`pkSlopeVar`), then sigma^2 = max(E[s.s] - &#124;E[s]&#124;^2, 0) widens the opted material's lobe | Moments are linear, so their mip is the footprint's mean, and the variance of the slope inside the footprint is recovered. Slopes, not heights: the lobe widens by slope variance. Scalar (no cross moment), so a footprint's anisotropic spread widens both axes alike. On the 8-bit sheet E[s.s]'s step is about the size of the whole signal, so they are off there. No kit material opts in. |
 | Rest image: rest offset | where a moved point sat on the flat sheet, sheet px | RG of RGBA16F / each axis as a high and a low byte | level 0: `texture()` on a texture that is never mipped and stays NEAREST | Bytes of a split number must not be averaged (the mean of two high-and-low pairs is a third number). It places procedural texture (`s.rest`), which pkDrawn fades by the footprint instead. |
 | Material pictures (`Material.textures`, water's `under`) and field-chunk textures (water's rise map and layer) | a picture or a field's own data | RGBA8 / as uploaded | `texture()` with LINEAR min and mag, no mips | Not baked sheet detail, out of this audit's scope: under a far footprint a detailed picture aliases. A follow-up if a page shows it. |
 
-The passes that write the derived data read level 0 only: the warp share (`texelFetch` of the direction image), a
-material's `derive` (`textureLod(uSheet, uv, 0.0)`) and the slope moments (`texelFetch` of the sheet).
+The passes that write the derived data read level 0 only: the warp share (`texelFetch` of the direction image) and a
+material's `derive` (`textureLod(uSheet, uv, 0.0)`).
 
 ## Fields
 
@@ -540,6 +542,14 @@ scales with detail. Carried. Writes height and coverage.
 ### `fields.text(options?)` and `TextOptions`
 
 Draws text from HTML elements into the ink channel, at their laid-out place. Writes ink only. Kind `ink`.
+It lays the text out again when the page changes it: a new box size, font, window size or place after a scroll (of the
+window or of an element inside it), and any change of the elements' words, `class` or inline `style`. A rule that changes
+only the weight or colour of the words with none of these (a `:hover`, a class on a parent) is not seen.
+Font, size, weight, spacing, kerning, small capitals, case and a CSS `rotate`, `scale` or skew (on the element or any box
+round it, whether or not the canvas is in that box) are drawn as the browser draws them. A CSS transition or animation is
+followed when it ends, not on the way. Text turned out of the page's plane (`rotateX`, `perspective`) is drawn upright, and
+so is text inside an `<svg>`, placed by `offset-path` or in a vertical `writing-mode`. `font-feature-settings` and
+`font-variant-numeric` are not followed: a 2D canvas has no such setting.
 
 - `selector`: which elements. Default the `data-paint-ink` elements.
 - `carried`: the words ride the moved surface. Default true. False keeps them at their HTML boxes.
@@ -603,11 +613,10 @@ A plain-weave cloth (linen, cotton or wool), seamless across one tile (`tiles: t
 at least 2 (64 on a 4 cm tile is 16 threads per cm); an odd, fractional or zero count throws a named error (even, so the over-under pattern matches
 across the tile edge). Writes height, coverage and ink, and slot when `warp` is set. Height: warp threads up the tile and weft threads across it, each going over one crossing
 thread and under the next; a thread is a rounded cross-section times its lift, with its own seeded thickness and slubs (a tiling noise along it).
-The weave is the macro relief and does not scale with the dial; the detail dial adds fibre striations, fine ridges along each thread tilted at the twist angle. Ink: one faint seeded shade per thread. Promoted from
-`test/smoke/linen-card`.
+The weave is the macro relief and does not scale with the dial; the detail dial adds fibre striations, fine ridges along each thread tilted at the twist angle. Ink: one faint seeded shade per thread.
 
-- `yarn`: `"fine"` (the default: `WEAVE_LOOK`, lengths in tiles as `swatches/cloth` set them, 0.0055 tile = 0.22 mm thread height, 12 striations per
-  thread at 0.0003 tile; its GLSL is unchanged), `"linen"` or `"wool"` (`WEAVE_YARNS`, lengths in thread pitches so a yarn keeps its shape at any count;
+- `yarn`: `"fine"` (the default: `WEAVE_LOOK`, lengths in tiles as `swatches/cloth` set them at 64 threads, 0.0055 tile = 0.22 mm thread height, 12
+  striations per thread at 0.0003 tile; at another count its height, twist and slubs follow the thread's width), `"linen"` or `"wool"` (`WEAVE_YARNS`, lengths in thread pitches so a yarn keeps its shape at any count;
   `yarnLook(yarn, threads)` turns one into tile numbers, rounding every lattice count to a whole number per tile). A named yarn has its own code:
   - float shape: the over-under sine is raised to `liftPower` (under 1 holds a float high and dives at the crossing) and the yarn's width runs from
     `widthEnd` where it dives to `widthMid` where it rides on top, so each float swells in its middle and neighbours nearly touch;
@@ -704,15 +713,14 @@ caustics (`lights.throughWater`).
 
 ### `fields.ocean(options)` and `OceanOptions`
 
-The open sea: 64 analytic waves summed in the shade from the page's `seed`. `{ wind: { speed, heading }, metres, settle? }`:
-`wind.speed` m/s and `wind.heading` radians from +x toward +y (waves travel downwind); `metres` metres per short side of the
-canvas; `settle` seconds (default 2). Kind `grown`, not stateful (a frame is a function of t alone), writes height and
-coverage but leaves the engine's cleared layer (height 0, coverage 1): the surface reaches the shade pass only through
+The open sea: analytic waves summed in the shade from the page's `seed`, 64 of them at 10 m/s. `{ wind: { speed, heading }, metres, settle? }`:
+`wind.heading` radians from +x toward +y (waves travel downwind); `wind.speed` 1 to 14 m/s (another throws, naming the range):
+how long, high and steep the waves are, see "The wind" below; `metres` metres per short side of the
+canvas; `settle` seconds (default 2). Kind `grown`, not stateful (a frame is a function of t alone). It writes no channel,
+so the sheet stays the engine's cleared layer (height 0, coverage 1): the surface reaches the shade pass only through
 `pkWater` (Water GLSL), so every material that shades it reads its slope there. Today that is `materials.water({ body })`;
 no light reads it (the sun, the sky and the ambient light take the material's normal). With the ocean on a paint,
 `lights.throughWater` or `materials.water({ under })` throws `paint-kit: the ocean has no floor: use fields.water`.
-The FFT grid in cascades (`waves: "fft"`, with `patch`, `chop`, `cascades` and `size`) was removed on 2026-12-03 (no bar
-ran it); passing any of `waves`, `patch`, `chop`, `cascades` or `size` throws a RangeError that names it.
 
 The field allocates nothing and draws no random number. The list is computed on
 the GPU in float32 from the seed uniform `uSeaSeed`, so `Painter.set({ seed })` changes it with no recompile: 64 waves
@@ -729,21 +737,35 @@ the footprint as a matrix in sheet units (columns along the screen's x and y); `
 `pkFootprint()` under a camera. Both set the globals `pkSeaP` (the rest point, metres) and `pkSeaFoot` (the
 footprint, metres: the square root of the matrix's determinant). The probe and the twin agree, on SwiftShader (the software renderer headless Chromium uses), to 8.2e-5 m of height and 3.9e-4 of slope at worst within 0.3 m of the origin (16 points, seeds 1 and 2, t 0 and 1.5); the hash is bit-exact, and the difference is SwiftShader's sin and cos. Farther out it drifts (the fine waves' phase, up to 1000 rad at 5 m, multiplies the sin and cos error: slope 5e-3 at 5 m). The test's bounds are set by the gap rule from those readings: slope 8.0e-4 (a lambda 0.1% mutation of the twin reads 1.65e-3 at its weakest), height 1.3e-4 (a phase shift of 0.002 rad reads 2.0e-4 at its weakest; lambda 0.1% reads a height as low as 5.6e-5, so it cannot hold height apart). Two limits of the mode, both inherited from the accepted look: the seed is a float in the hash, so a very large seed collapses the hash (its 32-bit arguments lose their fractions) and the wave list stops varying with it; and the fine waves' phases come from the GPU's own float32 hash and sin, so a real browser's GPU may draw other fine waves than the gate's SwiftShader does (the long waves, the sea's look, agree).
 
+**The wind** (`seaState`, src/engine/ocean/analytic.ts). The list above is the sea at 10 m/s, and at 10 m/s nothing in it changes.
+Another wind takes the same list further or less far, so a wave keeps its length, heading and phase in any wind:
+
+- The longest wave is 60 m x (U / 10)^2, to the nearest wave of the list, as a fully grown sea's peak wave grows (Pierson and Moskowitz
+  1964): 0.6 m at 1 m/s, 15 m at 5, 118 m at 14. So 25 waves are drawn at 1 m/s and 70 at 14, and the cost goes with them.
+- The waves over 1 m are steeper with the square root of the wind (Phillips 1985: at one wavelength their energy grows in step with the wind).
+- The waves under 1 m carry what the longer ones leave of the whole slope variance, which grows along Cox and Munk's measured line,
+  0.003 + 0.00508 U (1954).
+
+The height from trough to crest of the highest third (four times the height's standard deviation) reads 0.10 m at 3 m/s, 0.33 at 5, 1.9 at 10
+and 4.7 at 14. A fully grown sea's is 0.0246 U^2: 0.22, 0.61, 2.5 and 4.8 m, so light winds draw lower waves than old seas have. The range is
+the winds Cox and Munk measured in. In more wind a real sea breaks and foams, and stands up against the sky, which this one does not: it shades
+a flat sheet. Changing the speed on a running page (the hook's `setField`) can compile the shade again: the first wave is in its text.
+
 The `ocean` law (bar-listed, src/checks/laws/ocean.ts) reads the engine's own water function, `__paint.waterProbe`
-(height and slope, both times in one `__paint.waterProbeRows` call), on a 45 x 45 grid of one 200 m square at t and t + 0.5 s with a footprint of 1e-4 m (all 64 waves drawn
+(height and slope, both times in one `__paint.waterProbeRows` call), on a 45 x 45 grid of one 200 m square (over 10 m/s, as many times wider as the longest wave is longer) at t and t + 0.5 s with a footprint of 1e-4 m (all 64 waves drawn
 whole). It fits all 64 waves' complex amplitudes at once (Hann-weighted least squares onto each wave's cos and sin, on the
 probe's height and slope rows). From the TypeScript twin it takes each wave's wavelength and heading (`analyticWaves`) and
 the gust (`analyticGust`, a multiplier on the waves under 4 m); the steepness, the long waves' raised-sine shape and the
 detail share are written in the law. It reads no phase from the twin. A plain per-wave projection leaks between aliased waves,
 gusts and harmonics (0.016 to 1.9 rad per band on a noise-free twin), and the height rows alone left the fine waves too
 weak on SwiftShader (the first version read the honest sea at detail 0 up to 0.86 rad in band 3), so the slope rows are used.
-Four bands of 16 waves (quarters of the log spacing, 60 m to 3 cm). (a) each band's weighted phase advance fits
+Four bands of 16 waves (quarters of the log spacing, 60 m to 3 cm; in another wind quarters of its own range, so of fewer or more waves). (a) each band's weighted phase advance fits
 `omega(k) x 0.5` within its own limit, `relight.oceanDispersionAnalytic0` to `3`. Where two waves give columns in the fit's
 own rows that agree over 0.9, the weaker (the law's own amplitude, steepness x the detail share / k, times the norm of its
 column in the fit) is left out of (a) and the stronger kept; the line names
 each cut wave with its wavelength, band and share of the band's weight. A band that reads nothing FAILS; a band with under half
 its weight judged reads PARTIAL. (b) the frame at t is pixel-equal after a seek to t + 5 and back. (c) each band's share of the energy follows the share the formula gives
-(steepness 0.035, 0.042 under 1 m, the detail share under 1 m) within `relight.oceanSpectrumAnalytic`, and the share of the
+(steepness 0.035, 0.042 under 1 m, the wind's part, the detail share under 1 m; `seaWind` states the wind in the law's own words) within `relight.oceanSpectrumAnalytic`, and the share of the
 energy that travels against its wave's heading (the two travel directions solved from the two times) is
 under `relight.oceanAgainstShare`: the sea's direction as a whole. And each wave alone: every wave of bands 0 to 2 (60 m to 20 cm)
 whose two directions can be split has its own share against its heading, |B|^2 / (|A|^2 + |B|^2), under
@@ -764,6 +786,10 @@ Named limits:
   `relight.oceanWaveAgainst` (seed 1: 0.7421, 0.6924 and 0.1901). Read with the 64 waves taken from that GPU's own shader, the
   worst share is under 0.0001 at each of those seeds, and a sea with every wave reversed still reads 1 (seeds 1 and 2). So the sea is sound there and
   only the law's list is wrong: judge a sea on SwiftShader.
+- (c) compares shares of the energy, so a sea whose every wave is too steep or too flat by one factor passes it, and so does a sea that
+  ignores a wind near 10 m/s: with the fault `ocean-wind-ignored` the law fails at 3, 5, 7, 8 and 14 m/s and passes at 12 (seeds 1 to 3) and
+  at 11 and 13 (seeds 2 and 3). The steepness itself is held by test/pages/ocean-analytic.test.ts, which compares the probe with the
+  TypeScript twin at 1, 3, 10 and 14 m/s.
 - Two probe times cannot split a wave's two travel directions where |sin(omega 0.5)| is under 0.5 (`seaSplitWindows`): waves over
   56.2 m, 1.15 to 2.25 m, 0.333 to 0.465 m, 0.156 to 0.194 m, and shorter windows in band 3. A wave there is not judged alone.
   A kept one stays in (a)'s fit and its band's weighted mean, but on bar 15's seeds (below) (a) did not catch one such wave
@@ -833,7 +859,13 @@ For writing a field of your own.
   `mips: true` sets trilinear filtering and the field builds the mip chain. Keep `live` cheap: the engine may call it
   outside a draw to count units.
 - `FieldRuntime`: what `init` returns: `draw`, optional `drawRest`, `resize`, `dispose`, `settled`,
-  `stateful`, `settleTicks` and `palette`. A stateful field is replayed from its seed by `setTime`.
+  `stateful`, `settleTicks`, `palette` and `still`. A stateful field is replayed from its seed by `setTime`.
+  `still(t)` is true when a draw at `t` would give the layer drawn last. When every field on the page says so, a live
+  frame keeps the sheet and only lights it again; a field that leaves it out is drawn on every frame. The engine asks
+  every field once before each draw, so a field may read there what its page's functions give at `t`. The kit's own
+  fields answer from what their shader reads: `text`, `halftone`, and any `shape` that reads neither `uTime` nor `uDt`.
+  They answer for their own draws only: a wrapper with a `draw` of its own (`{ ...rt, draw }`) is drawn on every frame.
+  A page's function (`frame`, a `cell` or `grow`) is called once a frame, whether the field draws or not.
   A field of your own that writes `param` draws into `sheet.outDir`: blue is the value and alpha is 1
   (alpha 0 means "not written"). If it also writes direction there, it masks each pass to its own
   components (red and green for direction, blue and alpha for param).
@@ -878,12 +910,12 @@ dye leaves no weave colour. Sheen and glass build their dim body from the tone a
     `swatch.json` `tile.detailScaleMm` is the SIZE of the finest feature its detail dial adds, sourced in `notes.md`: for a structure that
     fills its cell (grain, weave, strokes, sand) its period; for a sparse feature much smaller than its cell (wood's 0.29 mm pores in 2 mm
     cells) the feature's width, since at 2 mm / 4 px = 0.5 mm per px a 0.29 mm pore is sub-pixel. The
-    check opens the page at `detailScaleMm / detail.closeScalePx` (4) mm per pixel, so that size spans 4 px, and reads the centre crop
-    of the page's own view size (640 x 640). Why 4, not 2: a size across 2 px is Nyquist (0.5 cycles per px) and a field's
+    check reads the page at `detailScaleMm / detail.closeScalePx` (4) mm per pixel, so that size spans 4 px: the canvas, at the page's
+    own view size (640 x 640), shows the centre of a picture that large (`__paint.closeUp`). Why 4, not 2: a size across 2 px is Nyquist (0.5 cycles per px) and a field's
     anti-alias fade removes it (a structure finer than about 0.35 to 0.5 cycles per px fades out); at 4 px it is 0.25 cycles per px.
     The rule: mm per px = min(the default view's mm per px, max(detailScaleMm / 4, tile mm / `detail.maxSheetPx` (8192))): never coarser
     than the default view, never past the largest sheet. Wood (0.29 mm vessels, the Hamburg wood atlas's mean tangential vessel
-    diameter) reads at the cap, 0.0732 mm per px, an 8192 px sheet.
+    diameter) reads at the cap, 0.0732 mm per px, the centre of an 8192 px picture.
     A colour-led page reads the material's unlit colour picture at every view it is read at (a colour-led swatch with `tile.metres` and no `tile.detailScaleMm` FAILS detail, "colour-led swatch declares no detail scale"; `test/faults/detail-wood-colour-flat-no-scale`): (kit-fix unit, 2026-12-04, "the detail check counts their
     colour detail"): the hook `__paint.setAlbedoView(true)` draws each pixel as the albedo the export pass writes (ink printed,
     sRGB-encoded, no light, shoulder, grain or dither). Every other swatch reads the lit page (finish grain and screen off, all ink
@@ -976,7 +1008,12 @@ dye leaves no weave colour. Sheen and glass build their dim body from the tone a
   `"accent0"` (the ramp's middle stop). Laws: relief, highlight.
 - `materials.sheen(options)` and `SheenOptions`: anisotropic gloss for metal and satin; a Ward
   lobe streaked along the direction image. `roughness` 0..1 (0.1 polished, 0.5 satin).
-  `anisotropy` 0..1 (0 round). Law: highlight.
+  `anisotropy` 0..1 (0 round). `roughness` is the highlight's width at every `anisotropy`: 0 is the streak with its two
+  widths equal. Law: highlight.
+  A roughness has two scales in the kit. On `sheen` and `denim` it is the width itself (sigma = roughness / sqrt 2 in
+  slope). On `foil`, `film`, paper and a material of your own that leaves `m.aniso` at 0, the highlight is the round
+  lobe, whose sigma runs only from 0.088 (roughness 0) to 0.354 (1). So 0.3 on `foil` is as wide as 0.15 on `sheen`.
+  Printed ink has one highlight of its own on all of them: round, sigma 0.121.
 - `await materials.picture(options)` and `PictureOptions`: a surface shaded from an exported picture set (the colour, normal
   and roughness pictures `exportMaps` writes) by the page's own lights, in the reduced model: diffuse plus the kit's
   specular lobe at F0 0.04 (`PICTURE_SPEC`, three.js's dielectric F0), standing in for three.js's GGX; no wrap, no
@@ -995,7 +1032,8 @@ dye leaves no weave colour. Sheen and glass build their dim body from the tone a
   0.15: how unevenly the frost's fine etch passes light, pixel to pixel, at detail 1. It is fine
   structure scaled by the detail dial (none at detail 0). It is the only part of the etch a page lit
   from behind alone shows, and it reads on the dimmer glass: the finish's shoulder flattens it where
-  the glass is blown past white. Lit by a light with `behind: true`. Law: transmit.
+  the glass is blown past white. Printed ink on the glass is opaque: it stops the light behind, as ink on paper does.
+  Lit by a light with `behind: true`. Law: transmit.
 - `materials.water(options)` and `WaterMaterialOptions`: exactly one of `under` and `body`, else a RangeError. `body`, a
   ramp position 0..1, is the deep water's own colour for a sea with no floor (`fields.ocean`): no floor, layer or
   refraction compiles, and `absorb` with it throws. `{ under }`, a canvas drawn at the canvas's
@@ -1014,8 +1052,8 @@ dye leaves no weave colour. Sheen and glass build their dim body from the tone a
   as 16 equal-weight taps of the slope along the view (a unit Gaussian's stratum midpoints, Phi^-1((j + 0.5) / 16),
   scaled to variance 1; the along-view variance is v.x vd.x^2 + v.y vd.y^2, diagonal only: the water keeps no xy
   covariance, so for a wave at 45 degrees to the sheet's axes it reads half the true variance along the wave and half the
-  wave's variance across it, where the truth is 0, an error of up to half; the later ocean path carries its own slope
-  moments). Each tap tilts the normal and reads its own
+  wave's variance across it, where the truth is 0, an error of up to half; the open sea's
+  spread is per axis too). Each tap tilts the normal and reads its own
   mirror ray and its own Schlick reflectance, so Fresnel is averaged over the same slopes as the sky; a tap whose ray
   falls below the horizon reads the sky's 0. Why 16 (builder): at a grazing view a facet mirrors a narrow bright peak
   just above the slope where its ray leaves the sky, which 4 Gauss-Hermite taps step over (they left the far mean 2.7
@@ -1035,9 +1073,8 @@ dye leaves no weave colour. Sheen and glass build their dim body from the tone a
   pure water's own colour. At no depth exp(0) is 1, so the floor shows its own colour for any pull, and the pull acts
   at every depth. Compiles only on a page that sets it (`PK_ABSORB`). `__paint.materials()` reports `absorb: true` for
   its slot, which the `absorb` law reads.
-  There is no `foam` option (removed 2026-12-03: no bar ran it); passing one throws a RangeError.
   `glint: { scale, glitter?: { density, rate, drift? } } | null` (default null; `body` only, a RangeError with `under`): the
-  sea's sun glint in place of the kit's round highlight (glsl/ocean.ts `GLSL_SEA_GLINT`, ported from the experiment's lobe):
+  sea's sun glint in place of the kit's round highlight (glsl/ocean.ts `glslSeaGlint`, ported from the experiment's lobe):
   Gaussian slopes about the pixel's mean slope (variance `pkSlopeSpread` + 1.5e-4), Schlick Fresnel at f0 0.02, Smith masking
   per direction (view and sun): Smith's Lambda from the whole sea's slope variance about its mean plane (`pkSeaVTot`: every wave,
   drawn or not, at its drawn amplitude, plus 1.5e-4), so the masks do not change with the
@@ -1082,7 +1119,7 @@ dye leaves no weave colour. Sheen and glass build their dim body from the tone a
   surface tilts (the highlight still moves), and never moves with the clock. Under one directional key,
   one thickness shows one hue wherever it is. A high `ior` nearly hides the shift. Its body is a dim metal,
   as foil's, in its `tone`. Printed ink covers the film by the ink amount. Laws: iridescence, highlight.
-- `Material`: the contract: `{ id, glsl, uniforms, laws, frame?, resolve?, textures?, derive?, moments?, grating?, film?, props?, with? }`. `derive` and `moments: true` act under a perspective camera only (see "Detail sized to the screen"). A derive pass sees only `uSheet`, `uDirTex`, `uHasDir`, `uHasParam`, `uSheetSize`, `uSlot` and `uSlots`: it does not see the material's own `u_$_*` uniforms, and it is not re-run when they change. A material a
+- `Material`: the contract: `{ id, glsl, uniforms, laws, frame?, resolve?, textures?, derive?, grating?, film?, local?, props?, with? }`. `local: true` says the shader reads the sheet at its own pixel and at most a few texels beside it, so the hook's `closeUp` may draw a part. `derive` acts under a perspective camera only (see "Detail sized to the screen"). A derive pass sees only `uSheet`, `uDirTex`, `uHasDir`, `uHasParam`, `uSheetSize`, `uSlot` and `uSlots`: it does not see the material's own `u_$_*` uniforms, and it is not re-run when they change. A material a
   page writes itself is custom (`__paint.parts()` reports it with `from` null): its `laws` must name at least one law,
   and a custom material whose slot the key's (else the lamp's) specular term lights is held to `highlight` as well; the
   relight check tests both (the gate fails a custom material with no laws). `frame(t)`
@@ -1096,7 +1133,7 @@ dye leaves no weave colour. Sheen and glass build their dim body from the tone a
   MatOut's `f0` (the head-on reflectance, 0..1) and `mirror` (0..1, the share of it that mirrors the surround by
   Schlick's curve) are 0 in `matBase`, so a material reflects nothing until it sets them. MatOut's `blur` (0..1, 0 in
   `matBase`) is the share of that reflection read blurred over the highlight's own lobe (the roughness blur, below)
-  rather than along the single mirror ray. `blur` exists only under `PK_SURROUND_BLUR`, which the shade pass defines only on a page with a surround, so a page's own material writes `m.blur` inside `#ifdef PK_SURROUND_BLUR`, as the kit materials do, or it fails to compile on a page with none. Who sets them: `materials.water` (f0 from its index, mirror 1, blur 0: its
+  rather than along the single mirror ray. `blur` exists only under `PK_SURROUND_BLUR`, which the shade pass defines only on a page with a surround, so a page's own material writes `m.blur` (or its own name for the MatOut) inside `#ifdef PK_SURROUND_BLUR`, as the kit materials do, or it fails to compile on a page with none. Who sets them: `materials.water` (f0 from its index, mirror 1, blur 0: its
   `rough` is its glint's width, so it reflects sharp); `sheen` and `foil` (f0 the Rec. 709 luminance of their dim metal
   body, the plan's "metals take their dim body's reflectance", one channel, so the reflection is not tinted by the body;
   mirror 1, `SHEEN_MIRROR`, `FOIL_MIRROR`, builder; blur 1; on foil's grooves the mirror takes
@@ -1318,9 +1355,14 @@ dye leaves no weave colour. Sheen and glass build their dim body from the tone a
   under MIN_SET_PX far-third pixels or on the float-targets error. Proven on test/pages/footprint (formula water to the
   horizon under a low sun and the sky) and test/pages/footprint-cloth (paper and denim on a twill, no sun path): the
   fault `footprint-none` fails (a) on the water, `footprint-unfiltered` fails (a) on the cloth, and `footprint-dropped`
-  fails (b)'s mean on the water.
-  The key-reading laws (relief, highlight, iridescence and its film branch) move the first `KEY_KINDS` light that is
-  on, `lights.key` or `lights.sun` (`src/checks/relight.ts`).
+  fails (b)'s mean on the water. A named limit: on the open sea (b) stands close to its limit of 0.012 in any wind, because the far water is
+  drawn about 1% darker than its reference and 16 instants still scatter by about 0.005. On copies of bar 15 (light, detail 0.5) seeds 1 to 3
+  read 0.005 to 0.013 at 1, 3, 5, 10 and 14 m/s, and over other instants up to 0.021 at 10 m/s and 0.033 at 3. So an honest sea can miss (b) at some
+  seeds, as bar 15 does at seed 3 (its notes.md).
+  The key-reading laws (relief, highlight, iridescence and its film branch) move a `KEY_KINDS` light that is on,
+  `lights.key` or `lights.sun` (`src/checks/laws/ctx.ts`). Relief moves the first. Highlight, iridescence, falloff, tint and
+  caustic read every light of their kind in turn (`eachLight`): the others at level 0, and the one read at the level of the
+  brightest, so a dim one is judged too. A key with `specular: 0` declares no highlight and is left out. The worst decides.
   transmit, paper branch (the `relight` check, declared by a key or lamp with `behind: true`;
   `src/checks/laws/transmit-paper.ts`): read on the slots `__paint.materials()` reports `transmit: true` for that do not
   declare transmit themselves (`materials.paper` with `transmit`; glass declares it and keeps the glass branch; a page
@@ -1410,7 +1452,7 @@ dye leaves no weave colour. Sheen and glass build their dim body from the tone a
   1.2 x `reach` the frames match within `relight.ambientBand`; and the light the ember adds fades: its mean relative
   luminance gain in the outer quarter of `reach` over the inner quarter is under `relight.emberFade`. Under 400 pixels
   near, beyond, in either quarter, or in (b) is partial; a page with no ember reads (c) partial.
-  iridescence (the `relight` check, under the first key light, on the pixels of every material that declares it;
+  iridescence (the `relight` check, under each key light with a highlight in turn, on the pixels of every material that declares it;
   colours compared in the OKLab chroma plane, a and b, so a white highlight that only brightens is not iridescence):
   (a) moving the key between its test positions, and tilting the surface by half its `max` (a page that tilts),
   each move the foil's colour per point (the mean of each pixel's own change) by more than
@@ -1650,7 +1692,7 @@ Where coverage is 0 no material draws: the ground token shows, unlit, whatever t
   asin(rho) / (2 pi) of the panel's light); the sky within 5.4% for roughness up to 0.7 and views up to 40 degrees,
   10.4% at 70 degrees. A limit: where the slope spread sigma reaches about 0.35 (a round lobe at roughness 1; the ray spread +-40
   degrees) the linear ray fails, up to 19% off at a 40-degree view and 48% near the horizon at 70 degrees; about 0.15 (a round lobe at
-  roughness 0.7) is validated. The limit is sigma, not the roughness: a streaked lobe has sigma = rough (1 + aniso) / sqrt 2 along the grain.
+  roughness 0.7) is validated. The limit is sigma, not the roughness: a streaked lobe (sheen's at every anisotropy, and denim's) has sigma = rough (1 + aniso) / sqrt 2 along the grain.
   No page blurs there today; bar 02's sheen (roughness 0.28, anisotropy 0.5, sigma about 0.30) is one to measure before it gets a surround. Cost: the reflect page's shade
   frame 0.64 to 0.87 ms at 1440 x 900 on an M2 Max (0.05 ms without the studio), where the taps cost 8.1 ms.
   The brightest direction (`pkSurroundBright(out dir)`, under PK_GRATING; TS `surroundBright(light, ramp, up)`,
@@ -1755,8 +1797,10 @@ Where coverage is 0 no material draws: the ground token shows, unlit, whatever t
     (a point at infinity), null under ortho or behind the eye. `skyData` builds `__paint.sky()`.
   - A RangeError for `behind` (below the horizon it gives nothing), a `dir` that is not three finite numbers not all 0,
     and a `disc` outside (0, 90).
-- `lights.throughWater(light, options?)` and `ThroughWaterOptions`: wraps any light (a key, a lamp)
-  and filters it through the water field, drawing moving caustic lines on what lies below.
+- `lights.throughWater(light, options?)` and `ThroughWaterOptions`: wraps a key, a lamp, a glow or a sun
+  and filters it through the water field, drawing moving caustic lines on what lies below. Of a sun it takes the light, not
+  the disc in the sky. It refuses a light with a term it cannot carry (a shadow, a gobo, a bounce, `behind`, a lamp's
+  `scatter`), an ember that glows by itself, and a whole sky or a studio: add that one beside it.
   `caustic` 0..1, default 1. Law: caustic. The law reads it with every absorbing water slot's `absorb` off (absorption
   scales its on and off frames alike, so it only moves the dark floor's pixels under the read's floor of 0.01 linear).
 - `ShadowOptions`: `{ soft, ground? }` (the shape of a light's `shadow` option; the type is not exported). The light casts
@@ -1787,7 +1831,7 @@ Where coverage is 0 no material draws: the ground token shows, unlit, whatever t
   chunk, above), and `__paint.lights()` marks it. `region(t)`: where the light falls at paint time
   `t`, as a circle `{ at, radius }` (`at` in page fractions, y down; `radius` in short-side units),
   for the tint law; unset, the law reads `props.at` and `props.radius` (a glow). The tint law reads
-  the first light that declares tint, and is partial when no pixel lies beyond 1.2 x its radius.
+  each light that declares tint in its turn, and is partial when no pixel lies beyond 1.2 x its radius.
   A light's `resolve` result replaces its `uniforms` (it does not merge), so a `resolve` returns
   every uniform. A page never writes its own light: the palette check flags it.
 - `lampSheetPoint(lamp, aspect, offDeg?, across?)`: where a ray from the lamp, turned `offDeg`
@@ -1922,6 +1966,24 @@ They are for a field or light of your own that must evaluate the water at a poin
   the footprint `foot` (`Surf.foot` under a camera, 0 else) does not hold. Two providers: `fields.water` (its formula,
   `waterAt`) and `fields.ocean` (its 64 analytic waves, each filtered by the footprint along its heading).
 
+## Smaller exports
+
+For a page that works out the same numbers as the shaders do, on the CPU. Each is exported from `paint-kit`.
+
+- `accentStops(ground, ink, accents)`: which ramp stop (0..4) each accent fills, as `buildRamp` places them.
+- `luminance(c)`: the Rec. 709 luminance of a linear colour, 0..1 for a colour in range.
+- `lightOn(light)`: whether a light is on: its `level`, as drawn now, is not exactly 0. A light with no `level` is on.
+
+Types that only name a part of another type:
+
+- `AirOptions`: `PaintOptions.air`. `FieldReport`: one entry of `__paint.fields()`. `SurroundInfo`: a surround light's `id`
+  and `props`, for `surroundAt` and `surroundOf`.
+- `Tone` and `ArtistColours`: a colour of `ArtistSkyOptions`, and what `artistColours` gives. `StudioPanel` and `StudioRoom`: a
+  panel of `StudioOptions`, and what `studioColours` gives.
+- `WaterTouch`: `WaterOptions.touch`. `WeaveYarnName`: the names `WeaveOptions.yarn` takes. `WeaveYarn`: what a name stands
+  for, its lengths in thread pitches.
+- `CmfRow`: one row of `CIE_1931_2DEG`. `PullTarget`: `"nearest"` or `"ground"`, for `pullToRamp`.
+
 ## The debug hook: `window.__paint`
 
 Installed by `paint`; the latest painter on a page owns it. The checks drive a page only through
@@ -1967,6 +2029,20 @@ this hook and the URL. A page without it can get no better than `partial`. Type:
 - `hold(on)`: while on, the page's own `Painter.set` does nothing, so a pointer handler or an easing loop cannot undo what
   the hook set; the hook's own setters still work. The laws hold the page for their whole read, and the harness keeps
   pointer events from the page too (`OpenOpts.hold`).
+- `defer(on)`: while on, a change to a still page (frozen by `setTime` or `?t=`, or resting) draws no frame of its own;
+  `flush()` draws the last state once. A check that sets three lights before it looks pays for one draw. The fields still
+  step at once, and a read (`stats`, `linear`, `sheet`) gives the state as set. Off by default; turning it off draws what is
+  undrawn. The harness turns it on where it holds the page, and its `shot()` flushes first; take no other screenshot of a
+  held page without a `flush()`. Host mode has no frame of its own to put off, so both do nothing there.
+- `closeUp({ width, height, x, y })`: the canvas shows the part at (x, y) of a picture `width` x `height`, all in whole CSS px, each
+  pixel as a page of that size draws it there; `closeUp(null)`: the whole canvas again. `info()` then gives the picture's sheet size.
+  Words printed by `fields.text` are the exception: they stay as the page laid them out, enlarged with the picture.
+  It is how to look closely at a large picture: a browser gives a canvas at most about 33 million px (5760 x 5760) and
+  stretches it over a bigger element, so a page opened at 8192 x 8192 shows another place at another scale. Only the part shown is
+  drawn when every field can draw a part (`FieldRuntime.local`: `text`, and `shape` and the fields built on it, but for one with a
+  `rest` and for `burn`), every material reads nearby (`Material.local`: `matte` and `paper`), no light has the `shadow` law
+  and the camera is `ortho`; else the whole sheet is drawn. Do not read `sheet`, `sheetRegion` or `linear` under it; `exportMaps` throws.
+  A host painter throws: its host decides where it draws.
 - `setMaterial(i, props | null)`: replace material i by its `with` of the props in force with `props` laid over, and
   redraw; `parts()` still names its kit factory. `null` puts back the material the page declared at i (nothing when the
   hook has not changed it, or the page has set its own materials since). Throws on a material with no `with`.
@@ -1981,11 +2057,11 @@ this hook and the URL. A page without it can get no better than `partial`. Type:
 - `grain()`, `setGrain(g)`: read, or redraw with a different finish grain.
 - `screen()`, `setScreen(on)`: whether the finish's halftone screen draws now, or show or hide it and redraw,
   keeping its options (nothing on a page without one). The detail check reads its shares with the screen off.
-- `stats()`: `PaintStats` (in host mode, of the host's rect in display output: see host mode's frame read).
+- `stats()`: `PaintStats` (in host mode, of the host's rect in display output: see host mode's frame read). It draws the
+  frame and reads every pixel back for its percentiles. `info()`: the same numbers without the percentiles, with no draw and
+  no read, also on a host painter with linear output; ask it for a size, a pixel ratio or a count.
   `sheet()`: a 64 x 64 `SheetSample`. `sheetRegion(x, y, w, h)`: a region
-  in CSS px at the sheet's full resolution. `slopeMoments(level)`: the opt-in slope moments at one mip level,
-  `{ w, h, data: Float32Array }` of (E[sx], E[sy], E[s.s], 1) per texel, rows bottom up, or null when no moments image
-  is allocated (no material opts in, the 8-bit sheet, or no perspective draw yet).
+  in CSS px at the sheet's full resolution.
 - `surroundProbe(dirs, normals)`, `waterProbe(points, t, foot)`: the probe pass (src/engine/probe.ts). A draw of
   the shade pass's own program text, main() swapped and built from the same defines (so a planted engine fault reaches it),
   that evaluates one engine function per input and reads float32 back. `surroundProbe` sends each unit direction through
@@ -2029,7 +2105,7 @@ this hook and the URL. A page without it can get no better than `partial`. Type:
   ground and under emitted light there it prints dots the linear frame does not hold.
   With no float render targets (`?nofloat=1`, the 2D fallback) it throws
   `paint-kit: the linear read needs float render targets`; if its RGBA16F target is not framebuffer-complete it throws
-  `paint-kit: the linear read's float render target is incomplete` (with the GL status), rather than return zeros. The harness's `PageHandle.linear` calls it.
+  `paint-kit: the linear read's float render target is incomplete` (with the GL status), rather than return zeros. A value that is not a number is given as it is, standalone; in a host's own picture it is no light. The harness's `PageHandle.linear` calls it.
 - `laws()`: the laws the page declares. `lights()`: id, laws and props of each light as declared
   now, and `region` (`{ at, radius }` at the paint's current time) for a light that has one
   (`lights.ember`), and `surround: true` on the surround (`lights.sky`), and `dome: true` on a light that emits into the dome (`lights.sun`), and `inAir: true` on a light that puts light into the air (`lights.lamp` with `scatter`). `materials()`: id and laws of each material, by slot, and `colourLed` (the reason) on a colour-led material, and `transmit: true` on a material that passes light from behind (`materials.glass`, `materials.paper` with `transmit`), and `absorb: true` on water that absorbs with depth (`materials.water` with `absorb`), and `soft: true` on water with a soft mirror (`materials.water` with `soft`; the `mirror` law does not read it), and `rough` and `aniso`, the highlight's lobe as drawn (specLobe's roughness and anisotropy), on a material that sets them (`materials.sheen`, `foil`, `film`; the `reflect` law orders slots by `rough`).
@@ -2041,7 +2117,8 @@ this hook and the URL. A page without it can get no better than `partial`. Type:
   `{ kind: "water", floor, ior, metres, depths }`: `floor` the floor's depth now (short-side units), `metres` null when
   the page declares none, and `depths` the depth (short-side units) of what the eye meets straight down, the lifted
   layer where it covers (green 0.5 or more) and lies above the floor, else the floor less its rise, at the `sheet()`
-  grid's 64 x 64 points in the same order (row by row from the bottom). Every other field gives `{ kind }`. Without
+  grid's 64 x 64 points in the same order (row by row from the bottom). A `fields.text` gives `{ kind: "ink", selector }`,
+  where it looks for its words. Every other field gives `{ kind }`, `fields.ocean` with its options. Without
   WebGL2 `depths` is empty.
 - `motion()`: `Motion`.
 - `Motion`: `"live" | "still" | "paused"`: whether the loop runs, rests under reduced motion, or
@@ -2061,7 +2138,7 @@ other check runs on the default view. `relight` reads the view's own laws (`Targ
 light and material on the page declares. A result line names a view that is not the default (`relight[day]: ...`),
 and its measured keys gain `@<view>` (`relief.diff.light@day`). Narrow a run with `gate <bar> --views day`
 (`"default"` names the default view; an unknown name is a usage error), `--schemes light` and `--laws relief,falloff`
-(both narrow `relight` only); the verdict names each narrowing, so a slice never reads as the whole gate. `sheet <bar>
+(both narrow `relight` and `detail` only); the verdict names each narrowing, so a slice never reads as the whole gate. `sheet <bar>
 --out <png> --view day` draws the sheet with that view's query. `test/pages/views` is the lab page.
 
 ## Gate options and `kitOnly`
@@ -2075,6 +2152,35 @@ law, scheme, seed and view, with its `status` and its `parts` (`tag`, `status`, 
 `thresholds.json` the part is judged by). `test/verdict.ts` holds the tests' readers of it, and `expectStatuses`, which
 builds a whole gate's expected statuses from the gate's own check list. A law with parts builds its verdict with
 `lawVerdict` (`src/checks/laws/ctx.ts`).
+
+### What a pass has measured
+
+A pass always stands on numbers. A check or a law whose lines all hold is held back to `partial`, naming the reading, when
+(`src/checks/measured.ts`):
+
+- a number it read is not finite (a comparison with NaN is false, and Infinity is over every minimum, so it would look like "nothing wrong");
+- a count of what it read (`px`, `n`, `pairs` and the like) is 0, a list it judges is empty, or a set of pixels a law
+  judges alone is under `MIN_SET_PX` (`src/checks/laws/ctx.ts`);
+- it hands back no numbers at all.
+
+A reading that is honestly empty or without a number on some pages is named where the law hands its reading over (the
+`answers` argument), so it is a choice someone made and can be read. `lawVerdict` takes the reading, so a new law does not
+compile without one. A gate in which every check was skipped ends in `nothing measured`, not `passed`, and `gate --all`
+that finds no page exits 1. `test/unit/unmeasured-sweep.test.ts` plants a NaN, an Infinity, a 0 and an empty list in the reading of every
+law; a new law gets a row there.
+
+The `render` check asks what no law can (`src/checks/drawn.ts`). At each time it reads (`alive`'s, and `settle` when set), and once in each other view of `bar.json` and in the dark scheme:
+
+- a material that covers no texel of the sheet, or a `fields.text` that finds no words or prints none of them, at none of them is `partial`: it may
+  come at another time, but nothing about it is measured. Take the part out, or fix the slot or the selector;
+- a pixel of the linear frame or a texel of the sheet that is not a finite number fails. The display turns such a value into
+  black or white, so no other check can see it. Look for the root or the power of a number below 0, or a division by 0.
+  Known limit: a material whose own normal (`m.n`) is not a number reads as unlit, black but finite, since every light cuts its
+  angle at 0. A host page's `linear` cuts it too, so there this reading sees the sheet's values alone. A light over 65504, the most
+  a half float holds, is bright and not broken: it reads as 65504 and passes.
+
+The `detail` check follows the same rule at detail 0: when relight passes at the page's own detail and is partial at detail
+0, `detail` is partial.
 
 ### GPU preview: `--gl metal` and `PK_GL=metal`
 
@@ -2102,13 +2208,13 @@ names its tests, and the 26 tests that must stay on SwiftShader with the reason 
 
 `bar.json` may set `kitOnly: true` (a boolean). The `parts` check, the tenth (the eleventh is `export`, for swatches), then runs: it reads `__paint.parts()`
 once per seed and fails when any field, material or light is custom, naming each. It is partial when the page's engine
-cannot report its parts. A page without `kitOnly` skips it.
+cannot report its parts, and when the page has none. A page without `kitOnly` skips it.
 
 ## `paint-kit export`
 
 `paint-kit export <swatch-folder> --out <folder> [--size n] [--seed n]` writes a swatch (a folder with a `swatch.json`) as an
 unlit picture set that three.js lights itself: `<name>_color.jpg` (sRGB, JPEG quality 0.92), `<name>_normal.png` (xyz in
-0..1, +Y up), `<name>_rough.png` (roughness in every colour channel; three.js reads green) and `<name>.json`, which holds
+0..1, +Y up), `<name>_rough.png` (roughness in every colour channel, on the kit's own scale; three.js reads green and squares it, so its highlight is not as wide as the kit's: on paper, glass and foil the two agree near 0.4, below it three.js draws a narrower highlight and above it a wider one, and on `sheen` always a narrower one) and `<name>.json`, which holds
 only `name`, `metres` (the real length of the tile's short side), `repeat`, `seed`, `size` (the short side in px), `aspect` (the long side over the short side; 1 for a square tile) and `kit` (the kit's version).
 The colour picture is a JPEG unless the swatch declares otherwise: `swatch.json` `export: { colorFormat: "png", colorFormatReason: "<why>" }`
 (the decision "PNG colour picture only for a non-repeating sheet with text": JPEG blurs hairline strokes of 1 to 2 px) writes a lossless

@@ -17,8 +17,10 @@ import { SHADOW_MARCH } from "../engine/shade.ts";
 import type { Camera, Law } from "../engine/types.ts";
 import { hideText, open } from "./frames.ts";
 import { RELIGHT_T } from "./laws/ctx.ts";
+import { SHEET_READ } from "./laws/surface.ts";
 import { STEP } from "./laws/view.ts";
-import { checkScheme, shadowOracle } from "./relight.ts";
+import { checkScheme } from "./relight.ts";
+import { shadowOracle } from "./laws/shadow.ts";
 import type { CheckOpts, Scheme, Target } from "./types.ts";
 
 /** The page's ortho twin: the same call drawn through the ortho camera (`camera=ortho`). */
@@ -78,9 +80,7 @@ async function shadowGeometry(t: Target, opts: CheckOpts, scheme: Scheme) {
     for (const step of [0, 1] as const) {
       await h.hook(`__paint.moveLight(${i}, ${step})`);
       const dir = (await h.hook<{ props: { dir: number[] } }[]>("__paint.lights()"))[i]!.props.dir;
-      const grid = await h.hookPacked<{ height: number[]; coverage: number[]; w: number; h: number }>(
-        "(() => { const s = __paint.stats(); return { ...__paint.sheetRegion(0, 0, innerWidth, innerHeight), w: s.sheetW, h: s.sheetH }; })()",
-      );
+      const grid = await h.hookPacked<{ height: number[]; coverage: number[]; w: number; h: number }>(SHEET_READ);
       at.push({ geo: shadowOracle(grid, { dir, ground }, SHADOW_MARCH), dir });
     }
     return { camera, view, at };

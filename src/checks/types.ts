@@ -21,14 +21,14 @@ export type LawOutcome = { law: Law | "custom"; status: CheckStatus; line: strin
  * `file` is the page's html on disk (set by `resolveTarget`); unset, a check maps the url's path against the kit repo.
  * `view` is the bar.json view the url is opened with, set by `runEntry` for a non-default view of a per-view check;
  * unset, the default view (the bar's own `query` and `laws`).
+ * `allSeeds` is bar.json's own list, where `bar.seeds` holds the ones this run picked (`--seeds`).
  * `swatch` is set when the folder holds a `swatch.json` (then `bar` is the same config): the export checks read its `tile`.
  */
-export type Target = { url: string; bar: BarConfig | null; control: boolean; file?: string;
+export type Target = { url: string; bar: BarConfig | null; control: boolean; file?: string; allSeeds?: number[];
   /** The folder or page the target was resolved from: resolve it again to open the same page. A planted fault's own, where `file` is its live page. */
   source?: string; view?: PageView; swatch?: SwatchConfig };
 
 export type CheckOpts = {
-  readyTimeout?: number;
   /** Opens the page at this detail instead of the bar's (the detail check runs relight at detail 0). */
   detail?: number;
   /**
@@ -37,8 +37,8 @@ export type CheckOpts = {
    */
   seed?: number;
   /**
-   * Opens the page in the dark colour scheme. The gate never sets it: render, palette, still, hygiene and flash look
-   * at the light scheme, and banding-grain, relight, detail and text-contrast open each scheme themselves and ignore
+   * Opens the page in the dark colour scheme. The gate never sets it: palette, still, hygiene and flash look
+   * at the light scheme, render too but for what the page declares (drawn.ts, both), and banding-grain, relight, detail and text-contrast open each scheme themselves and ignore
    * it. One-off runs set it.
    */
   dark?: boolean;
@@ -47,9 +47,9 @@ export type CheckOpts = {
    * reads it, and a check never does. Unset: every view.
    */
   views?: string[];
-  /** Narrows `relight` to these colour schemes. Unset: both. */
+  /** Narrows `relight` and `detail` to these colour schemes. Unset: both. */
   schemes?: Scheme[];
-  /** Narrows `relight` to these laws (`checkScheme`'s `only`). Unset: the page's declared laws. */
+  /** Narrows `relight`, and the relight `detail` reads at detail 0, to these laws (`checkScheme`'s `only`). Unset: the page's declared laws. */
   laws?: Law[];
 };
 
@@ -72,25 +72,3 @@ export const SCHEMES = ["light", "dark"] as const;
 
 /** One scheme's half of a check: its status, its line (no check name, no scheme label) and its own measured keys. */
 export type SchemePart = { scheme: Scheme; status: CheckStatus; line: string; measured: Record<string, number>; laws?: LawOutcome[] };
-
-const RANK: Record<CheckStatus, number> = { skip: 0, pass: 1, partial: 2, crashed: 3, fail: 4 };
-
-/**
- * Joins a check's light and dark halves. Status: the worse half (fail over crashed over partial over pass; skip only when both
- * skip). Line: `<name>: <scheme>: <line>; <scheme>: <line>`, the worse half first, light first on a tie, so a line
- * names the failing scheme first. Measured: every key gains its half's `.light` or `.dark` suffix. Laws: both halves', each
- * stamped with its scheme.
- */
-export function joinSchemes(name: string, parts: SchemePart[]): CheckResult {
-  const order = [...parts].sort((a, b) => RANK[b.status] - RANK[a.status]);
-  const status = order[0]?.status ?? "skip";
-  const measured: Record<string, number> = {};
-  for (const p of parts) for (const [k, v] of Object.entries(p.measured)) measured[`${k}.${p.scheme}`] = v;
-  return { name, status, line: `${name}: ${order.map((p) => `${p.scheme}: ${p.line}`).join("; ")}`, measured, ...lawsOf(parts.map((p) => ({ from: p, at: { scheme: p.scheme } }))) };
-}
-
-/** The law outcomes of several joined results, each stamped with where it was read; nothing when none of them holds any. */
-export function lawsOf(results: { from: { laws?: LawOutcome[] }; at: Partial<LawOutcome> }[]): { laws?: LawOutcome[] } {
-  const laws = results.flatMap(({ from, at }) => (from.laws ?? []).map((l) => ({ ...l, ...at })));
-  return laws.length ? { laws } : {};
-}

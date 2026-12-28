@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { buildRamp, type Vec3 } from "../../src/engine/palette.ts";
 import { blurFrame, blurGradient, blurRay, blurTaps, gaussPdf, lobeAt, phi, surroundBlur, surroundBlurClosed, surroundTerms, SURROUND_BLUR_TAPS, SURROUND_DIFFUSE, type BlurLobe } from "../../src/engine/lights/surround.ts";
 import { VARNISH_ROUGH } from "../../src/engine/materials/paper.ts";
+import { ANISO_ROUND } from "../../src/engine/shade.ts";
 import { panelPixel, panelSolidAngle, studioBlur, studioBright, studioColours, studioRadiance, type StudioOptions } from "../../src/engine/lights/studio.ts";
 import { skyBlur, skyBright, skyColours, skyGather, skyRadiance } from "../../src/engine/lights/sky.ts";
 import { schlick } from "../../src/engine/glsl/fresnel.ts";
@@ -178,18 +179,27 @@ describe("the roughness blur in closed form (lights/surround.ts, part C ruling 1
   });
 
   // The reflect page's geometry (test/pages/reflect/notes.md), the three strips' centre columns, its two tilts: the
-  // panel's image (the room minus the room with the panel at 0), closed form against part A's 128 taps.
+  // panel's image (the room minus the room with the panel at 0), closed form against part A's 128 taps. First the round
+  // lobe (foil, film, ink, varnish), then the strips the page draws: sheen's, on the streaked lobe with its two widths
+  // equal (ANISO_ROUND), at the same spreads. The sheen rows leave out the move against the taps. A blurred image is
+  // pulled a little past the panel's centre, and the closed form leaves that pull out on either lobe: against 2048 taps
+  // 3.1, 4.6 and 6.5 px on the round lobe, 2.8, 4.3 and 6.4 px on sheen's. At 128 taps the round lobe's widest row reads
+  // 2 px of it too low (4.4), which is why it stays under 5; sheen's reads it in full (6.7). Both groups hold the move
+  // to the panel's own image, the number the reflect law uses.
   const REFLECT: StudioOptions = { level: 1, walls: 0.5, distance: 0.3, panels: [{ dir: [0, 0, 1], size: [150, 8], kelvin: 6500, level: 3 }] };
   const moments = (img: [number, number][]) => {
     const s = img.reduce((a, [, v]) => a + v, 0);
     const c = img.reduce((a, [y, v]) => a + y * v, 0) / s;
     return { s, c, w: Math.sqrt(img.reduce((a, [y, v]) => a + v * (y - c) ** 2, 0) / s) };
   };
-  for (const [k, rough] of [0.1, 0.4, 0.7].entries())
-    it(`the reflect page's strip at roughness ${rough}: closed form against 128 taps (sum 1%, move 5 px, width 5%, any point 9% of peak)`, () => {
+  const STRIPS: [string, number, BlurLobe][] = [
+    ...[0.1, 0.4, 0.7].map((rough, k): [string, number, BlurLobe] => [`round lobe, rough ${rough}`, k, { rough, aniso: 0, grain: [1, 0, 0] }]),
+    ...[0.13, 0.16, 0.21].map((rough, k): [string, number, BlurLobe] => [`the reflect page's sheen, roughness ${rough}`, k, { rough, aniso: ANISO_ROUND, grain: [1, 0, 0] }]),
+  ];
+  for (const [name, k, lobe] of STRIPS)
+    it(`a strip of the reflect page, ${name}: closed form against 128 taps (sum 1%, width 5%, any point 9% of peak, move 1 px from the panel's image${lobe.aniso > 0 ? "" : " and 5 px from the taps'"})`, () => {
       const room = studioColours(REFLECT, RAMP);
       const room0 = studioColours({ ...REFLECT, panels: [{ ...REFLECT.panels[0]!, level: 0 }] }, RAMP);
-      const lobe: BlurLobe = { rough, aniso: 0, grain: [1, 0, 0] };
       const read = (tilt: [number, number]) => {
         const T = turnOfTilt(tilt);
         const n: Vec3 = [T[0]![2]!, T[1]![2]!, T[2]![2]!];
@@ -208,7 +218,7 @@ describe("the roughness blur in closed form (lights/surround.ts, part C ruling 1
       const B = read([0, 6]);
       const [ta, ca, tb, cb] = [moments(A.taps), moments(A.closed), moments(B.taps), moments(B.closed)];
       expect(Math.abs(ca.s / ta.s - 1)).toBeLessThan(0.01);
-      expect(Math.abs(cb.c - ca.c - (tb.c - ta.c))).toBeLessThan(5);
+      if (lobe.aniso <= 0) expect(Math.abs(cb.c - ca.c - (tb.c - ta.c))).toBeLessThan(5);
       expect(Math.abs(ca.w / ta.w - 1)).toBeLessThan(0.05);
       const peak = Math.max(...A.taps.map(([, v]) => v));
       for (const [i, [, v]] of A.closed.entries()) expect(Math.abs(v - A.taps[i]![1]) / peak).toBeLessThan(0.09);
@@ -355,11 +365,14 @@ describe("reflectVerdict", () => {
     expect(v.measured["reflect.rise"]).toBeCloseTo(46 / 38, 6);
   });
   it("(a) fails a reflection that stands still as the card tips (reflect-fixed)", () => {
-    const r = honest();
-    r.slots = r.slots.map((s) => ({ ...s, centroid: [s.centroid[0], s.centroid[0]] }));
-    const v = reflectVerdict(r, LIM);
-    expect(v.status).toBe("fail");
-    expect(partText(v, "a", "fail")).toContain("the reflection does not move the mirror's way");
+    // Still to the last bit, or a hair either way: a drawn page's centroid keeps some rounding, and its sign says nothing.
+    for (const hair of [0, 0.01, -0.01]) {
+      const r = honest();
+      r.slots = r.slots.map((s) => ({ ...s, centroid: [s.centroid[0], [s.centroid[0][0], s.centroid[0][1] + hair]] }));
+      const v = reflectVerdict(r, LIM);
+      expect(v.status).toBe("fail");
+      expect(partText(v, "a", "fail")).toContain("the reflection does not move the mirror's way");
+    }
   });
   it("(a) fails a reflection that moves the wrong way (reflect-with-tilt)", () => {
     const r = honest();
@@ -536,7 +549,7 @@ describe("reflectFits: the panel's image fits a slot along the move", () => {
 
 describe("blurSlopeSigma and panelImage: the fit's sigma and the image's corners", () => {
   it("reads the GLSL lobe's slope sigma: round by rough, the varnish by VARNISH_ROUGH, a streak by its wider axis", () => {
-    expect(blurSlopeSigma({ id: "sheen", rough: 0.4 })).toBeCloseTo(1 / Math.sqrt(80), 12);
+    expect(blurSlopeSigma({ id: "foil", rough: 0.4 })).toBeCloseTo(1 / Math.sqrt(80), 12);
     expect(blurSlopeSigma({ id: "paper", varnish: 0.5 })).toBeCloseTo(1 / Math.sqrt(38), 12);
     expect(blurSlopeSigma({ id: "paper" })).toBeNull();
     expect(blurSlopeSigma({ id: "sheen", rough: 0.28, aniso: 0.5 })).toBeCloseTo((0.28 * 1.5) / Math.SQRT2, 12);
@@ -568,5 +581,13 @@ describe("blurSlopeSigma and panelImage: the fit's sigma and the image's corners
     // The mirror map is linear on the plane, so the corners' mean is the centre's image.
     expect(mid[0]).toBeCloseTo(c[0], 6);
     expect(mid[1]).toBeCloseTo(c[1], 6);
+  });
+});
+
+describe("the reflect law's (d) groups", () => {
+  const slot = (rough: number | null, id = "foil") => ({ id, rough }) as unknown as ReflectSlot;
+  it("compares slots of different roughness only: two of one roughness widen nothing", () => {
+    expect(roughGroups([slot(0.3), slot(0.3)])).toEqual([]);
+    expect(roughGroups([slot(0.6), slot(0.3), slot(0.3)]).map((g) => g.map((s) => s.rough))).toEqual([[0.3, 0.6]]);
   });
 });

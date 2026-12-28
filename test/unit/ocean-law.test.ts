@@ -76,9 +76,21 @@ describe("the analytic sea's projection", { timeout: 30_000 }, () => {
   // not the limits' headroom: the page rows are the evidence for the limits.
   type Fault = { flat?: boolean; slow?: boolean; slowLong?: boolean; against?: boolean; frozen?: number[]; reversed?: number[] };
   // `withAlone` false skips the second read at ALONE_DETAIL (rows that judge (a) and (c)'s spectrum only; each read costs about 0.3 s).
+  // The grid, the fit's matrices and the cut depend on the seed (and the detail) alone, and cost more than all the rest of a read.
+  const seas = new Map<number, { waves: ReturnType<typeof analyticWaves>; g: ReturnType<typeof seaGrid>; fit: ReturnType<typeof waveFitter>; cuts: Map<number, ReturnType<typeof seaCut>> }>();
+  const seaOf = (seed: number) => {
+    let s = seas.get(seed);
+    if (!s) {
+      const waves = analyticWaves(seed, wind);
+      const g = seaGrid(SEA_GRID.n, SEA_GRID.side, (p) => analyticGust(seed, wind, p));
+      seas.set(seed, (s = { waves, g, fit: waveFitter(g, waves, true), cuts: new Map() }));
+    }
+    return s;
+  };
   const read = (seed: number, noise: number, fault: Fault = {}, detail = 0.5, withAlone = true) => {
-    const waves = analyticWaves(seed, wind);
-    const g = seaGrid(SEA_GRID.n, SEA_GRID.side, (p) => analyticGust(seed, wind, p));
+    const { waves, g, fit, cuts } = seaOf(seed);
+    const cut = cuts.get(detail) ?? seaCut(g, waves, detail, wind.speed);
+    cuts.set(detail, cut);
     let q = 11;
     const rand = () => ((q = (q * 16807) % 2147483647) / 2147483647 - 0.5) * 2;
     // The faults as the shade plants them: flat, steepness times k (every amplitude equal); slow, half the deep-water rate (slowLong:
@@ -91,8 +103,6 @@ describe("the analytic sea's projection", { timeout: 30_000 }, () => {
     }));
     const h = (s: { h: number }[]) => Float64Array.from(s, (o) => o.h + noise * rand());
     const sl = (s: { slope: [number, number] }[]) => ({ x: Float64Array.from(s, (o) => o.slope[0]), y: Float64Array.from(s, (o) => o.slope[1]) });
-    const fit = waveFitter(g, waves, true);
-    const cut = seaCut(g, waves, detail);
     const at = (d: number) => {
       const sea = (t: number) => g.pts.map((p) => analyticSample(drawn, seed, wind, p, t, d));
       const s0 = sea(2), s1 = sea(2 + DT);
@@ -164,7 +174,6 @@ describe("the analytic sea's projection", { timeout: 30_000 }, () => {
     expect(verdict(read(30, 0, { reversed: longest(30, 1) })).status).toBe("fail");
   });
 
-  const longestOf = (seed: number, n: number) => analyticWaves(seed, wind).map((w, j) => [w.lambda, j] as const).sort((x, y) => y[0] - x[0]).slice(0, n).map((x) => x[1]);
   const waveAt = (seed: number, lam: number) => analyticWaves(seed, wind).findIndex((w) => Math.abs(w.lambda - lam) < 0.02);
 
   it("leaves out the weaker wave of each pair whose columns agree in the fit's own rows (height and slope), keeps the stronger, and names them", () => {
@@ -172,7 +181,7 @@ describe("the analytic sea's projection", { timeout: 30_000 }, () => {
     const g = seaGrid(SEA_GRID.n, SEA_GRID.side, (p) => analyticGust(30, wind, p));
     const waves = analyticWaves(30, wind);
     expect(Math.max(...seaCoherence(g, waves))).toBeGreaterThan(COHERE_MAX);
-    const cut = seaCut(g, waves, 0.5);
+    const cut = seaCut(g, waves, 0.5, wind.speed);
     const cutLam = waves.filter((_, j) => cut[j]).map((w) => w.lambda);
     expect(cutLam.length).toBe(1);
     expect(cutLam[0]).toBeCloseTo(51.0, 0);
@@ -186,7 +195,7 @@ describe("the analytic sea's projection", { timeout: 30_000 }, () => {
     expect(partsAt(kept, "fail", "a")).toEqual(["a"]);
     expect(verdict(r).line).toMatch(/left out of \(a\), the grid cannot tell them from another wave: 51\.\d+ m \(band 0, \d+(\.\d+)?% of its weight\)/);
     const g1 = seaGrid(SEA_GRID.n, SEA_GRID.side, (p) => analyticGust(1, wind, p));
-    expect(seaCut(g1, analyticWaves(1, wind), 0.5).filter(Boolean).length).toBe(0);
+    expect(seaCut(g1, analyticWaves(1, wind), 0.5, wind.speed).filter(Boolean).length).toBe(0);
   });
 
   it("seed 71's 57.16 m wave (|sin(omega 0.5)| 0.496, so the wind clause cannot split it) is judged by (a): frozen and reversed both FAIL", () => {
@@ -216,7 +225,7 @@ describe("the analytic sea's projection", { timeout: 30_000 }, () => {
 
   it("a kept fine wave that (a) and the whole-sea clause miss is judged alone too: seed 1's 0.297 m frozen FAILS at detail 0.5", () => {
     const j = analyticWaves(1, wind).findIndex((w) => Math.abs(w.lambda - 0.297) < 0.005);
-    expect(seaBand(analyticWaves(1, wind)[j]!.lambda)).toBe(2);
+    expect(seaBand(analyticWaves(1, wind)[j]!.lambda, wind.speed)).toBe(2);
     const v = verdict(read(1, 0, { frozen: [j] }));
     expect(v.status, v.line).toBe("fail");
     expect(partsAt(v, "fail", "a")).toEqual([]);
@@ -263,8 +272,8 @@ describe("the analytic sea's projection", { timeout: 30_000 }, () => {
 
   it("puts 16 waves in each of four bands, and the predicted shares add to 1", () => {
     const waves = analyticWaves(1, wind);
-    for (let b = 0; b < SEA_BANDS; b++) expect(waves.filter((w) => seaBand(w.lambda) === b).length).toBe(16);
-    const p = seaPredicted(0.5);
+    for (let b = 0; b < SEA_BANDS; b++) expect(waves.filter((w) => seaBand(w.lambda, wind.speed) === b).length).toBe(16);
+    const p = seaPredicted(0.5, wind.speed);
     expect(p.length).toBe(SEA_BANDS);
     expect(p[0]! / p.reduce((t, x) => t + x, 0)).toBeGreaterThan(0.9);
   });

@@ -51,6 +51,7 @@
 // `relight.skyOthers` (one part in a thousand, the plan's bound); (c) the disc is within `relight.sunPlace` px of
 // sunDiscPixel at both positions, and `highlightVerdict` passes the strip's highlight (`relight.highlightShift`,
 // `relight.brightShift`). A fail outranks a partial.
+import { unit } from "../../engine/vec.ts";
 import { isBare, readSheet } from "./surface.ts";
 import { sunDiscPixel } from "../../engine/camera.ts";
 import { swing as swingDir } from "../../engine/lights/basic.ts";
@@ -58,10 +59,11 @@ import { SUN_DISC, SUN_GLOW } from "../../engine/lights/sun.ts";
 import type { Vec3 } from "../../engine/palette.ts";
 import type { Camera } from "../../engine/types.ts";
 import { lightOn } from "../../engine/types.ts";
+import { worst } from "../combine.ts";
 import { round } from "../frames.ts";
 import { luminance } from "../image.ts";
 import type { CheckOpts, Scheme, Target } from "../types.ts";
-import { lawVerdict, json, lightBack, MIN_SET_PX, restore, surroundLight, type Ctx, type LawMaterial, type LawPart, type LawResult, type LightInfo, lawSchemeReading } from "./ctx.ts";
+import { lawVerdict, json, lightBack, MIN_SET_PX, restore, surroundLight, type Ctx, type LawMaterial, type LawPart, type LawResult, type LightInfo, lawSchemeReading, WORD } from "./ctx.ts";
 import { linearReadError } from "./headroom.ts";
 import { brightCentroid, highlightVerdict, specularCentroid, type HighlightReading } from "./highlight-verdict.ts";
 import { frameRay, frameToPage, lawCamera, type LawView } from "./view.ts";
@@ -124,7 +126,6 @@ export const noStrip = (mats: readonly LawMaterial[]): string | null =>
 /** The limits: (a) `relight.skyScale`, (b) `relight.skyOthers`, (c) `relight.sunPlace` (px), and the highlight law's `relight.highlightShift` and `relight.brightShift`. */
 export type SkyLimits = { scale: number; others: number; place: number; shift: number; bright: number };
 
-const WORD = { pass: "pass", fail: "FAIL", partial: "PARTIAL" } as const;
 const WHAT: Record<SkyPatchName, string> = {
   dome: "the dome (the rays that miss the plane)",
   matte: "the matte's fill alone (the sky at mirror 0 less the sky at fill 0, mirror 0)",
@@ -208,7 +209,7 @@ export function skyVerdict(r: SkyReading, lim: SkyLimits): LawResult {
       parts.push({ tag: "c", status: hv.status === "skip" ? "partial" : hv.status, text: `on the strip, toward the glint the mirrored direction places: ${hv.line}` });
     }
   }
-  return lawVerdict("sky", parts, measured, { a: ["skyScale"], b: ["skyOthers"], c: ["sunPlace", "highlightShift", "brightShift"] });
+  return lawVerdict("sky", parts, measured, { a: ["skyScale"], b: ["skyOthers"], c: ["sunPlace", "highlightShift", "brightShift"] }, r, { answers: /^sun\.highlight\.(dull|offFrame)$/ });
 }
 
 /**
@@ -223,10 +224,9 @@ export function highlightFromSky(skyResult: LawResult | undefined): LawResult | 
   // partial becomes partial, naming it; a fail in the disc's place stays a fail.
   const noStripRead = (skyResult?.parts ?? []).find((p) => p.strip && p.status === "skip");
   if (!c.length && !noStripRead) return null;
-  const status = c.some((p) => p.status === "fail") ? "fail" : noStripRead || c.some((p) => p.status === "partial") ? "partial" : "pass";
   if (noStripRead) c.push({ ...noStripRead, status: "partial" });
-  const word = { pass: "pass", fail: "FAIL", partial: "PARTIAL" }[status];
-  return { status, line: `highlight ${word} (judged by sky (c): ${c.map((p) => `${p.status === "pass" ? "" : `${WORD[p.status as "fail" | "partial"]}: `}${p.text}`).join("; ")})`, measured: {} };
+  const status = worst(c.map((p) => p.status));
+  return { status, line: `highlight ${WORD[status]} (judged by sky (c): ${c.map((p) => `${p.status === "pass" ? "" : `${WORD[p.status]}: `}${p.text}`).join("; ")})`, measured: {} };
 }
 
 /** The linear read over the whole frame as per-pixel luminance (the harness's `linearLuminance`), rows top down. */
@@ -285,10 +285,6 @@ function patchesOf(v: LawView, grid: { slot: number[]; ink: number[]; coverage: 
 }
 
 type Grid = { slot: number[]; ink: number[]; coverage: number[]; w: number; h: number };
-const unit = (v: readonly number[]): Vec3 => {
-  const l = Math.hypot(v[0]!, v[1]!, v[2]!);
-  return [v[0]! / l, v[1]! / l, v[2]! / l];
-};
 
 /**
  * (b)'s dome: the dome's pixels outside every dome light's disc and glow. Why: a sun's disc and glow are its own light
@@ -444,7 +440,7 @@ async function readSun(c: Ctx, v: LawView, i: number, dome: Int32Array, grid: Gr
     dir: pair(glint),
     dull: [],
     offFrame: read ? [] : [name],
-    slots: [{ name, slot: glossy[0]!, specular: pair(specular), bright: pair(bright) }],
+    slots: [{ name, slot: glossy[0]!, px: read, specular: pair(specular), bright: pair(bright) }],
   };
   return { light: i, places: pair(places), ...(used === SUN_SWING ? {} : { swing: used }), highlight };
 }

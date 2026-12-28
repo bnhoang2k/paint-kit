@@ -99,6 +99,8 @@
 // Partial when no surround is on, the surround is not a studio with a lit panel, the page has no tilt option, draws
 // through a camera that is not the ortho one, has no glossy slot, a slot's set is under MIN_SET_PX, or the panel's
 // centre is off the sheet at a tilt.
+import { luminance } from "../../engine/colour.ts";
+import { overKnee, yOf } from "./pixels.ts";
 import { isBare, readSheet, texelOf } from "./surface.ts";
 import { buildRamp, type Vec3 } from "../../engine/palette.ts";
 import { panelFrame, panelSolidAngle, studioColours, type StudioOptions, type StudioPanel } from "../../engine/lights/studio.ts";
@@ -108,7 +110,7 @@ import { round } from "../frames.ts";
 import type { Rgba } from "../harness.ts";
 import type { CheckOpts, Scheme, Target } from "../types.ts";
 import { cameraWhy, lawCamera } from "./view.ts";
-import { lawVerdict, json, KNEE_8BIT, lawSchemeReading, LIN8, MIN_SET_PX, mirrorShift, RELIGHT_T, restore, surroundLight, tokenColours, turnOfTilt, unsetLine, type Ctx, type LawResult, type LawPart } from "./ctx.ts";
+import { lawVerdict, json, lawSchemeReading, MIN_SET_PX, mirrorShift, RELIGHT_T, restore, surroundLight, tokenColours, turnOfTilt, unsetLine, type Ctx, type LawResult, type LawPart } from "./ctx.ts";
 
 /**
  * The two tilts the law turns the card to, degrees (`setTilt([0, b])`, about the horizontal axis). Builder: small, so a
@@ -301,8 +303,6 @@ export type ReflectReading =
 
 export type ReflectLimits = { shift: number; gone: number; energy: number };
 
-const W709 = [0.2126, 0.7152, 0.0722] as const;
-const yOf = (f: Rgba, p: number) => W709[0] * LIN8[f.data[p * 4]!]! + W709[1] * LIN8[f.data[p * 4 + 1]!]! + W709[2] * LIN8[f.data[p * 4 + 2]!]!;
 
 /** The panel's image at one pixel (header): Y((A - B) - (W - Wb)), linear. Luminance is linear, so it is taken per frame. */
 const imageAt = (f: { a: Rgba; b: Rgba; w: Rgba; wb: Rgba }, p: number) => yOf(f.a, p) - yOf(f.b, p) - (yOf(f.w, p) - yOf(f.wb, p));
@@ -331,11 +331,16 @@ export function bandMoments(values: ArrayLike<number>, xs: ArrayLike<number>, ys
   return { sum: s, centroid: [cx, cy], width: Math.sqrt(Math.max(0, v / s)) };
 }
 
-/** The (d) groups: each material id with two or more glossy slots, its slots ordered by roughness (header). */
+/**
+ * The (d) groups: each material id with two or more glossy slots of different roughness, ordered by roughness (header).
+ * Slots of one roughness give bands of one width, so they are one step of the comparison: the first of them stands for it.
+ */
 export function roughGroups(slots: readonly ReflectSlot[]): ReflectSlot[][] {
   const by = new Map<string, ReflectSlot[]>();
   for (const s of slots) if (s.rough !== null) by.set(s.id, [...(by.get(s.id) ?? []), s]);
-  return [...by.values()].filter((g) => g.length >= 2).map((g) => [...g].sort((x, y) => x.rough! - y.rough!));
+  return [...by.values()]
+    .map((g) => [...g].sort((x, y) => x.rough! - y.rough!).filter((s, k, all) => k === 0 || s.rough !== all[k - 1]!.rough))
+    .filter((g) => g.length >= 2);
 }
 
 /**
@@ -427,7 +432,8 @@ export function reflectVerdict(r: ReflectReading, lim: ReflectLimits): LawResult
   const dark = n.dark.map((k) => `${name(r.slots[k]!)} sums [${r.slots[k]!.sum.map((v) => round(v, 5)).join(", ")}]`);
   if (dark.length) parts.push({ tag: "a", status: "fail", text: `a glossy slot shows no panel reflection at a tilt (its image sums to 0 or less): ${dark.join(", ")}` });
   else if (n.shift === null || n.along === null) parts.push({ tag: "a", status: "partial", text: `not measurable here: no glossy slot holds the panel's image along the move at both tilts, so a clipped centroid would not show a mirror's move: ${unfit.join("; ")}` });
-  else if (!(n.along > 0)) parts.push({ tag: "a", status: "fail", text: `the reflection does not move the mirror's way: ${aText}` });
+  // A share that prints as 0.000 is an image that stood still: its sign is the last bit's, so it does not pick the words.
+  else if (!(Number(round(n.along, 3)) > 0)) parts.push({ tag: "a", status: "fail", text: `the reflection does not move the mirror's way: ${aText}` });
   else parts.push(n.shift < lim.shift ? { tag: "a", status: "pass", text: `${aText}, within ${lim.shift}` } : { tag: "a", status: "fail", text: `the reflection does not move as a mirror's: ${aText}, not within ${lim.shift}` });
   // (b)
   const bText = `one second later at ${json(r.tilts[0])}, ${r.still.px} px of the glossy slots differ (largest ${r.still.max} codes)`;
@@ -447,7 +453,7 @@ export function reflectVerdict(r: ReflectReading, lim: ReflectLimits): LawResult
     if (!((n.rise ?? 0) > 1)) parts.push({ tag: "d", status: "fail", text: `the band does not widen with roughness: ${dText}` });
     else parts.push(n.energy! < lim.energy ? { tag: "d", status: "pass", text: `${dText}, within ${lim.energy}` } : { tag: "d", status: "fail", text: `the blur does not keep the reflected light: ${dText}, not within ${lim.energy}` });
   }
-  return lawVerdict("reflect", parts, reflectMeasured(r), { a: ["reflectShift"], c: ["reflectGone"], d: ["reflectEnergy"] });
+  return lawVerdict("reflect", parts, reflectMeasured(r), { a: ["reflectShift"], c: ["reflectGone"], d: ["reflectEnergy"] }, r, { answers: /^still\.px$/ });
 }
 
 /** The studio's brightest panel's index (studioBright's rule: the most luminance x solid angle, the first on a tie), or -1 with none lit. */
@@ -457,7 +463,7 @@ export function brightestPanel(opts: StudioOptions, colours: Vec3[]): number {
   let k = -1;
   opts.panels.forEach((panel, j) => {
     const P = room.panels[j]!;
-    const e = (W709[0] * P[0] + W709[1] * P[1] + W709[2] * P[2]) * panelSolidAngle(panel.size);
+    const e = luminance(P) * panelSolidAngle(panel.size);
     if (e > best) [best, k] = [e, j];
   });
   return k;
@@ -499,8 +505,7 @@ export async function readReflect(c: Ctx): Promise<ReflectReading> {
   if (panel < 0) return { notRead: "the studio has no lit panel, so no panel's image can be placed" };
   const grain = await c.h.hook<number>("__paint.grain()");
   const up = await c.h.hook<Vec3>("__paint.up()");
-  // The page is frozen at relight's time.
-  const t0 = RELIGHT_T;
+  const t0 = c.t ?? RELIGHT_T;
   try {
     await c.h.hook("__paint.setGrain(0)");
     const grid = await readSheet(c.h);
@@ -534,7 +539,7 @@ export async function readReflect(c: Ctx): Promise<ReflectReading> {
     const u: [number, number] = wl > 0 ? [want[0] / wl, want[1] / wl] : [0, 1];
     const full = c.th("relight.fullCoverage");
     const texel = (p: number) => texelOf(grid, p, f.w, f.h);
-    const under = (fr: Rgba, p: number) => fr.data[p * 4]! <= KNEE_8BIT && fr.data[p * 4 + 1]! <= KNEE_8BIT && fr.data[p * 4 + 2]! <= KNEE_8BIT;
+    const under = (fr: Rgba, p: number) => !overKnee(fr, p);
     const sets = new Map<number, number[]>(glossy.map((k) => [k, []]));
     const plain: number[] = [];
     for (let p = 0; p < f.w * f.h; p++) {

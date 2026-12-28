@@ -1,6 +1,6 @@
 // The planted-fault switch: a name the engine does not know must throw. Read as "no fault", it would open an honest page in a fault's row.
 import { describe, expect, it } from "vitest";
-import { TEST_FAULTS, testFault } from "../../src/engine/paint.ts";
+import { TEST_FAULTS, testFault } from "../../src/engine/faults.ts";
 
 describe("testFault", () => {
   it("is empty with no fault asked for, and every known name is itself", () => {

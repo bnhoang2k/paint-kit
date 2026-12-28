@@ -7,7 +7,7 @@ import { sky } from "../../src/engine/lights/sky.ts";
 import { water } from "../../src/engine/materials/water.ts";
 import { PROBE_MAX, packSurround, packWater, surroundProbe, unpackSurround, unpackWater, waterProbe, type ProbeRun } from "../../src/engine/probe.ts";
 import { fieldChunks, shadeSource } from "../../src/engine/shade.ts";
-import { TEST_FAULTS } from "../../src/engine/paint.ts";
+import { TEST_FAULTS } from "../../src/engine/faults.ts";
 
 describe("probe packing", () => {
   it("surround inputs go in as two rows, directions then normals, one column each", () => {
@@ -43,7 +43,7 @@ describe("probe packing", () => {
 
   it("the runners hand the pass its kind, rows and uniforms", () => {
     const seen: unknown[] = [];
-    const run: ProbeRun = (kind, input, n, rows, uniforms) => {
+    const run: ProbeRun = (kind, _input, n, rows, uniforms) => {
       seen.push([kind, n, rows, uniforms]);
       return new Float32Array(n * rows * 4);
     };

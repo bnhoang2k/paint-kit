@@ -12,7 +12,7 @@ import { sun } from "../../src/engine/lights/sun.ts";
 import { ambient, key, swing as swingDir } from "../../src/engine/lights/basic.ts";
 import { sky } from "../../src/engine/lights/sky.ts";
 import { matte } from "../../src/engine/materials/matte.ts";
-import { TEST_FAULTS } from "../../src/engine/paint.ts";
+import { TEST_FAULTS } from "../../src/engine/faults.ts";
 import { shadeSource } from "../../src/engine/shade.ts";
 import type { Camera, Light } from "../../src/engine/types.ts";
 import { MILD } from "../pages/camera/scene.js";
@@ -40,7 +40,7 @@ const sunGood = (o: { off0?: number; off1?: number; move?: number; bright?: numb
   const at = (x: number, y: number, off = 0) => ({ at: [x, y] as [number, number], centroid: [x + off, y] as [number, number], off, px: 36 });
   const m = o.move ?? 300;
   const b = o.bright ?? m;
-  const slot = { name: "the strip (sheen slot 2)", slot: 2, specular: [[600, 300], [600 - m, 300]] as [[number, number], [number, number]], bright: [[600, 300], [600 - b, 300]] as [[number, number], [number, number]] };
+  const slot = { name: "the strip (sheen slot 2)", slot: 2, px: 20000, specular: [[600, 300], [600 - m, 300]] as [[number, number], [number, number]], bright: [[600, 300], [600 - b, 300]] as [[number, number], [number, number]] };
   return {
     light: 0,
     places: [at(799, 79, o.off0 ?? 0.1), at(161, 79, o.off1 ?? 0.2)],
@@ -429,27 +429,28 @@ describe("the planted fault sky-fill-unscaled", () => {
     const branch = glsl.slice(glsl.indexOf("#elif defined(PK_FAULT_SKY_FILL_UNSCALED)"));
     expect(branch.length).toBeLessThan(glsl.length);
     // The fault's fill: the honest fill divided by the zenith's luminance, and the honest fill after its #else.
-    expect(branch).toMatch(/^#elif defined\(PK_FAULT_SKY_FILL_UNSCALED\)[\s\S]*r\.diffuse = u_\$_fill \* pkSurroundFill\(s\.n\) \/ max\(dot\(u_\$_zenith, w709\), 1e-6\);\n#else\n  r\.diffuse = u_\$_fill \* pkSurroundFill\(s\.n\);\n#endif/);
+    expect(branch).toMatch(/^#elif defined\(PK_FAULT_SKY_FILL_UNSCALED\)[\s\S]*r\.diffuse = u_\$_fill \* pkSurroundFill\(s\.n\) \/ max\(dot\(u_\$_zenith, w709\), 1e-6\);\n#else\n[^#]*r\.diffuse = u_\$_fill \* pkSurroundFill\(s\.n\);\n#endif/);
   });
 });
 
 describe("the planted fault sun-fixed", () => {
-  it("is a test fault whose disc reads the declared direction, baked, behind its own define", () => {
+  it("is a test fault whose disc reads the declared direction, behind its own define", () => {
     expect(TEST_FAULTS).toContain("sun-fixed");
-    const glsl = sun({ dir: [0.4924, 0.85287, 0.17365], level: 0.85 }).glsl;
-    expect(glsl).toMatch(/#ifdef PK_FAULT_SUN_FIXED\n  vec3 l = normalize\(vec3\(0\.492400, 0\.852870, 0\.173650\)\); \/\/ not-colour: [^\n]*\n#else\n  vec3 l = normalize\(u_\$_dir\);\n#endif/);
-    // A moved sun keeps the declared direction baked (with() rebuilds from the declared options).
-    const moved = sun({ dir: [0.4924, 0.85287, 0.17365], level: 0.85 }).with!({ dir: [-0.4924, 0.85287, 0.17365] }).glsl;
-    expect(moved).toContain("vec3 l = normalize(vec3(0.492400, 0.852870, 0.173650));");
+    const s = sun({ dir: [0.4924, 0.85287, 0.17365], level: 0.85 });
+    expect(s.glsl).toMatch(/#ifdef PK_FAULT_SUN_FIXED\n  vec3 l = normalize\(u_\$_declared\);\n#else\n  vec3 l = normalize\(u_\$_dir\);\n#endif/);
+    // A moved sun keeps the declared direction there (with() rebuilds from the declared options), and its text.
+    const moved = s.with!({ dir: [-0.4924, 0.85287, 0.17365] });
+    expect(moved.uniforms).toMatchObject({ dir: [-0.4924, 0.85287, 0.17365], declared: [0.4924, 0.85287, 0.17365] });
+    expect(moved.glsl).toBe(s.glsl);
   });
 });
 
 describe("the planted fault sun-sheet-fixed (Task 25 part B round 2)", () => {
   it("is a test fault whose light on the sheet reads the declared direction in every function that lights it, and not the dome's", () => {
     expect(TEST_FAULTS).toContain("sun-sheet-fixed");
-    const head = /#ifdef PK_FAULT_SUN_SHEET_FIXED\n  vec3 u_\$_dir = vec3\(0\.492400, 0\.852870, 0\.173650\); \/\/ not-colour: [^\n]*\n  vec3 u_\$_specDir = u_\$_dir; \/\/ not-colour: [^\n]*\n  vec3 u_\$_rayDir = u_\$_dir; \/\/ not-colour: [^\n]*\n#endif\n/;
+    const head = /#ifdef PK_FAULT_SUN_SHEET_FIXED\n  vec3 u_\$_dir = u_\$_declared; \/\/ not-colour: [^\n]*\n  vec3 u_\$_specDir = u_\$_dir; \/\/ not-colour: [^\n]*\n  vec3 u_\$_rayDir = u_\$_dir; \/\/ not-colour: [^\n]*\n#endif\n/;
     const glsl = sun({ dir: [0.4924, 0.85287, 0.17365], level: 0.85, shadow: { soft: 0.5 }, bounce: { level: 0.2 } }).with!({ dir: [-0.4924, 0.85287, 0.17365] }).glsl;
-    // The head opens light_$, ray_$ and bounce_$, so each reads the baked direction; dome_$ has none.
+    // The head opens light_$, ray_$ and bounce_$, so each reads the declared direction; dome_$ has none.
     for (const fn of ["LightSum light_$(Surf s, MatOut m) {\n", "vec4 ray_$(Surf s) {\n", "vec3 bounce_$(Surf s, MatOut m) {\n"]) {
       const at = glsl.indexOf(fn);
       expect(at, fn).toBeGreaterThan(-1);

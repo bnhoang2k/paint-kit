@@ -2,11 +2,14 @@
 // relight for its own measured reason, and every other check must still pass on it.
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { CHECKS, gate, resolveTarget } from "../../src/checks/gate.ts";
+import { CHECKS, gate } from "../../src/checks/gate.ts";
+import { resolveTarget } from "../../src/checks/target.ts";
+import { checkScheme } from "../../src/checks/relight.ts";
 import { closeBrowsers, openPage } from "../../src/checks/harness.ts";
 import { serveRoot } from "../../src/checks/serve.ts";
 import { threshold, type ThresholdName } from "../../src/checks/threshold.ts";
 import { lawLine, lawStatus } from "../verdict.ts";
+import { seedsToRun } from "./seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
 let server: { url: string; close(): Promise<void> };
@@ -36,25 +39,6 @@ function onlyRelightFails(r: Run, fails = ["relight"]) {
 }
 
 describe("relight check", () => {
-  // One test per check, so each runs alone in under the page tests' 120 s.
-  it.each(["relight", "detail"])("%s reads both schemes", async (name) => {
-    // Phase 2 Task 2: each opens the page in light and in dark, and every measured key carries its scheme.
-    // water.html passes both in both schemes.
-    const t = resolveTarget(path.join(ROOT, "test/pages/water.html"), {}, server.url);
-    {
-      const r = await CHECKS.find((c) => c.name === name)!.run(t, {});
-      console.log(`${name}: ${r.status} | ${r.line.slice(0, 400)} | ${JSON.stringify(r.measured)}`);
-      expect(r.status, r.line).toBe("pass");
-      const keys = Object.keys(r.measured);
-      expect(keys.length).toBeGreaterThan(0);
-      expect(keys.filter((k) => !k.endsWith(".light") && !k.endsWith(".dark"))).toEqual([]);
-      const key = name === "relight" ? "caustic.concentration" : "rise";
-      expect(r.measured[`${key}.light`]).toBeTypeOf("number");
-      expect(r.measured[`${key}.dark`]).toBeTypeOf("number");
-      expect(r.line).toMatch(new RegExp(`^${name}: light: .*; dark: `));
-    }
-  });
-
   // Task 2e: a whole gate of a page ran over the 60 s default under load, so the pass-list tests run the relight check
   // and the other checks as two tests. The checks do not read each other.
   const only = (...names: string[]) => CHECKS.filter((c) => names.includes(c.name));
@@ -141,14 +125,6 @@ describe("relight check", () => {
     expect(lawLine(relightResult(r), "falloff")).toMatch(/the lamp's light falls with distance\^/);
   });
 
-  it("core page passes relief", async () => {
-    // Only relight's status, line and values are read, so only relight runs (core's full gate is in checks-basic.test.ts).
-    const r = await runChecks("test/pages/core.html", only("relight"));
-    log("core", r);
-    expect(statusOf(r).relight).toBe("pass");
-    expect(relightOf(r)["relief.heightRange.light"]).toBeGreaterThan(th("relight.minRelief"));
-  });
-
   it("lamp honours specular: 0, and specular: 1 puts the frame back", async () => {
     // paper.html's lamp lights its printed text, whose ink has a slight gloss (spec 0.08): with the lamp's specular
     // term off that gloss goes and nothing else changes.
@@ -203,6 +179,43 @@ describe("relight check", () => {
     expect(Math.abs(m["falloff.exponent.light"]! - 2)).toBeGreaterThan(th("relight.falloffSlack"));
   });
 
+  it("a second lamp without falloff fails, though the first is honest", async () => {
+    const page = path.join(ROOT, "test/faults/lights-second-nofalloff/index.html");
+    const falloff = (query = "", laws: Parameters<typeof checkScheme>[3] = ["falloff"]) => {
+      const target = resolveTarget(page, {}, server.url);
+      return checkScheme({ ...target, url: target.url + query }, { seed: 1 }, "light", laws);
+    };
+    const bad = await falloff();
+    expect(bad.status, bad.line).toBe("fail");
+    expect(bad.line).toMatch(/lamp 0: falloff pass .*; lamp 1: falloff FAIL/);
+    const honest = await falloff("?honest");
+    expect(honest.status, honest.line).toBe("pass");
+    expect(honest.line).toMatch(/lamp 0: falloff pass .*; lamp 1: falloff pass/);
+    // A dim lamp is read alone: with the bright one on, its light at the second aim is under the law's floor.
+    const dim = await falloff("?honest&dim");
+    expect(dim.status, dim.line).toBe("pass");
+    // A lamp behind the sheet lights nothing in front, so the laws of the front read the other one, though it comes second.
+    const behind = await falloff("?honest&behind", ["relief", "falloff"]);
+    expect(behind.status, behind.line).toBe("pass");
+    expect(behind.line).toMatch(/relief pass/);
+    expect(behind.line).not.toMatch(/lamp 0/);
+  });
+
+  // A light is read for what it does, not for how bright the page has it: a fill light too dim for a frame to show is read
+  // at the main one's level, and a key that declares no highlight is asked for none.
+  it.each([
+    ["highlight", "test/pages/islands.html", "?fill=0.15&soft"],
+    ["highlight", "test/pages/islands.html", "?fill=0.02"],
+    ["iridescence", "test/pages/foil.html", "?fill=0.15&soft"],
+    ["iridescence", "test/pages/foil.html", "?fill=0.02"],
+    ["falloff", "test/faults/lights-second-nofalloff/index.html", "?honest&dim&key"],
+  ] as const)("a soft or a dim second light beside an honest one passes %s: %s%s", async (law, page, query) => {
+    const target = resolveTarget(path.join(ROOT, page), {}, server.url);
+    const r = await checkScheme({ ...target, url: target.url + query }, { seed: 1 }, "light", [law]);
+    expect(r.status, r.line).toBe("pass");
+    if (!query.includes("soft")) expect(r.line).toMatch(/(key|lamp) 0: .*; (key|lamp) 1: /);
+  });
+
   it("glossy islands on a brighter bare ground pass highlight: the ground is not read", async () => {
     // The ground between the discs (coverage 0) is unlit and brighter than any lit disc, so the whole frame's
     // brightest 1% is a tie of ground pixels that cannot move. The law reads fully covered pixels only
@@ -215,7 +228,7 @@ describe("relight check", () => {
     expect(m["highlight.brightShift.light"]).toBeGreaterThanOrEqual(th("relight.brightShift"));
     expect(m["highlight.read.light"]).toBeGreaterThan(0);
     expect(m["highlight.read.light"]).toBeLessThan(960 * 600);
-  }, 120_000);
+  });
 
   it("flat sheet fails relief by the relief floor", async () => {
     const r = await run("test/faults/lights-flat/index.html");
@@ -232,7 +245,7 @@ describe("relight check", () => {
   });
 
   // One test per seed, so each runs alone in under the page tests' 120 s.
-  it.each([1, 2, 3])("mud fails the relief change in dark as well as light, at seed %i", async (seed) => {
+  it.each(seedsToRun())("mud fails the relief change in dark as well as light, at seed %i", async (seed) => {
     // Phase 2 Task 2b: the relief change is relative to the frames' brightness, and its limit is set from fault
     // readings in both schemes, since the gate reads both. paper-mud's dark half (about 0.0104) must fail by the
     // relief change, not pass on its dark ground.
@@ -249,9 +262,9 @@ describe("relight check", () => {
         expect(lawLine(r, "relief", { scheme }), `${scheme} seed ${seed}`).toMatch(/moving the light changes the frame by/);
       }
     }
-  }, 120_000);
+  });
 
-  it.each([1, 2, 3])("mud on a near-black ground fails relief in dark by the raw floor, at seed %i", async (seed) => {
+  it.each(seedsToRun())("mud on a near-black ground fails relief in dark by the raw floor, at seed %i", async (seed) => {
     // Phase 2 Task 2b fix round 3: on a ground of OKLCH L 0.12 the relative change of mud reads about 0.0167, above
     // relight.reliefDiff; only relight.reliefRawFloor (raw change about 0.0008) catches it.
     const t = resolveTarget(path.join(ROOT, "test/faults/relight-mud-near-black"), {}, server.url);
@@ -266,5 +279,5 @@ describe("relight check", () => {
       expect(lawStatus(r, "relief", { scheme: "dark" })).toBe("fail");
       expect(lawLine(r, "relief", { scheme: "dark" })).toMatch(new RegExp(`raw change [0-9.]+, at or under the floor ${th("relight.reliefRawFloor")}`));
     }
-  }, 120_000);
+  });
 });

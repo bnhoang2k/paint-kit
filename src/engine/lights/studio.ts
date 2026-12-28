@@ -70,9 +70,11 @@
 // It emits as the sky does: under a perspective camera a ray that misses the plane sees pkSurround(-view), the room from
 // the sheet's centre (an approximation: the eye is not at the centre, so the panels' places in the visible room are
 // read from the centre's, not the eye's). Under the ortho camera none of it compiles.
+import { luminance } from "../colour.ts";
 import { kelvinToLinear, rampAt, type Ramp, type Vec3 } from "../palette.ts";
 import type { Light, Uniforms } from "../types.ts";
-import { KEY_DEFAULT_TINT, paletteLight } from "./basic.ts";
+import { cross, dot, rad, scale, sub, unit } from "../vec.ts";
+import { D65, KEY_DEFAULT_TINT, paletteLight } from "./basic.ts";
 import { SURROUND_DIFFUSE, blurUp, phi, surroundGlsl, type BlurRay } from "./surround.ts";
 
 export type StudioPanel = {
@@ -110,15 +112,8 @@ export const STUDIO_EDGE_DEG = 1;
 /** The uniform names of the four panel colours, which the test fault 'studio-panel-baked' holds (paint.ts). */
 export const STUDIO_PANEL_COLOURS = ["col0", "col1", "col2", "col3"] as const;
 
-const D65 = 6504;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 const share = (v: number | undefined): number => clamp01(v ?? 1);
-const rad = (deg: number) => (deg * Math.PI) / 180;
-const dot = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const scale = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k];
-const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const unit = (a: Vec3): Vec3 => scale(a, 1 / Math.hypot(a[0], a[1], a[2]));
 const smoothstep = (e0: number, e1: number, x: number) => {
   const t = clamp01((x - e0) / (e1 - e0));
   return t * t * (3 - 2 * t);
@@ -218,7 +213,7 @@ export function studioBright(room: StudioRoom, up: Vec3): { dir: Vec3; light: Ve
   room.opts.panels.forEach((panel, k) => {
     const P = room.panels[k]!;
     const om = panelSolidAngle(panel.size);
-    const e = (0.2126 * P[0] + 0.7152 * P[1] + 0.0722 * P[2]) * om;
+    const e = luminance(P) * om;
     if (e > best) {
       best = e;
       out = { dir: unit(panel.dir), light: scale(P, om) };
@@ -283,7 +278,7 @@ function check(opts: StudioOptions): void {
 
 /**
  * A studio's panels sit above the horizon about the paint's up (no floor lights: the ground is the bounce's). The light
- * cannot know up, so paint() checks it when it resolves its options (paint.ts `resolve`): throws a RangeError naming
+ * cannot know up, so paint() checks it when it resolves its options (options.ts `resolve`): throws a RangeError naming
  * the first panel at or below the horizon.
  */
 export function checkStudioUp(lights: readonly Pick<Light, "id" | "props">[], up: Vec3): void {

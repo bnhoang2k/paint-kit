@@ -1,5 +1,6 @@
 // The spectrum helper in GLSL: the GPU side of spectrum.ts, for a material that turns light into wavelengths (foil,
 // thin film) or reads heat colour, and pulls the result toward the page's ramp.
+import { luminance } from "../colour.ts";
 import { spectrumLut } from "../spectrum.ts";
 
 /** `spectrumLut()` as the body of a GLSL `vec3[81]` constructor, one sample per line (8 significant digits). */
@@ -25,7 +26,7 @@ export function spectrumWhite(): [number, number, number] {
   const n = lut.length / 3;
   const mean = [0, 0, 0];
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) mean[k]! += lut[i * 3 + k]! / n;
-  const y = 0.2126 * mean[0]! + 0.7152 * mean[1]! + 0.0722 * mean[2]!;
+  const y = luminance(mean);
   return [y / mean[0]!, y / mean[1]!, y / mean[2]!];
 }
 

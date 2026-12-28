@@ -8,7 +8,7 @@ import { peakShift } from "../../src/checks/laws/ctx.ts";
 import { goboOf, key, type GoboOptions } from "../../src/engine/lights/basic.ts";
 import { sky } from "../../src/engine/lights/sky.ts";
 import { matte } from "../../src/engine/materials/matte.ts";
-import { TEST_FAULTS } from "../../src/engine/paint.ts";
+import { TEST_FAULTS } from "../../src/engine/faults.ts";
 import { shadeSource } from "../../src/engine/shade.ts";
 import { partText, partsAt } from "../verdict.ts";
 

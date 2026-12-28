@@ -1,12 +1,24 @@
 // The relight check's pure helpers. The highlight law's centroid helper is proven here; test/pages/cloth.test.ts
 // covers the law end to end.
 import { describe, expect, it } from "vitest";
-import { joinSchemes } from "../../src/checks/types.ts";
-import { customVerdict, emberLight, firstOf, shadowLight, tintLight, type CustomMaterial, type LightInfo } from "../../src/checks/relight.ts";
+import { joinSchemes } from "../../src/checks/combine.ts";
+import { allOf, eachLight, lightBack, restore, type Ctx, type LawResult } from "../../src/checks/laws/ctx.ts";
+import { customVerdict, type CustomMaterial } from "../../src/checks/laws/custom.ts";
+import { emberLight, firstOf, shadowLight, tintLight, type LightInfo } from "../../src/checks/laws/ctx.ts";
 import { lawsOf } from "../../src/engine/fallback.ts";
 import type { Law, Light, Material } from "../../src/engine/types.ts";
-import { rmsSlope, seaReliefPoints, SEA_RELIEF } from "../../src/checks/laws/sea-slope.ts";
-import { brightCentroid, brightMask, chromaDistance, E_NOT_READ, foilTexels, pointChromaShift, GRATING_U_BIN, sheetHeld, U_SPAN, uSpread, turnOfTilt, GROOVE_APART, GROOVE_BIN, GROOVE_MIN_PX, GROOVE_SHARE_BIN, grooveApart, grooveApartPair, grooveMatch, groupColours, iridescenceVerdict, NORMAL_BIN, type IridescenceReading, shadowMask, shadowOracle, shadowVerdict, causticAlone, causticVerdict, falloffPlan, kneeBiases, OUTSIDE_AZIMUTHS, OUTSIDE_RINGS, outsideProbe, patchOutsideCone, poolSlot, highlightVerdict, hueDistance, lineWidth, MIN_TILES, rampAt, reliefChange, reliefVerdict, slope, specularCentroid, tileFaces, tileSpread, TILE_WHITE, transmitGrounds, transmitVerdict, type HighlightReading, type TileFace, type TileMoment, type TransmitMove } from "../../src/checks/relight.ts";
+import { rmsSlope, seaReliefPoints, seaSlopeFloor, SEA_RELIEF } from "../../src/checks/laws/sea-slope.ts";
+import { analyticWaves } from "../../src/engine/ocean/analytic.ts";
+import { brightCentroid, highlightVerdict, specularCentroid, type HighlightReading } from "../../src/checks/laws/highlight-verdict.ts";
+import { brightMask, causticAlone, causticVerdict, kneeBiases } from "../../src/checks/laws/caustic.ts";
+import { chromaDistance, pointChromaShift, sheetHeld, slope } from "../../src/checks/laws/sample.ts";
+import { E_NOT_READ, foilTexels, GRATING_U_BIN, U_SPAN, uSpread, GROOVE_APART, GROOVE_BIN, GROOVE_MIN_PX, GROOVE_SHARE_BIN, grooveApart, grooveApartPair, grooveMatch, groupColours, iridescenceVerdict, NORMAL_BIN, type IridescenceReading } from "../../src/checks/laws/foil.ts";
+import { turnOfTilt } from "../../src/checks/laws/ctx.ts";
+import { shadowMask, shadowOracle, shadowVerdict } from "../../src/checks/laws/shadow.ts";
+import { falloffPlan, OUTSIDE_AZIMUTHS, OUTSIDE_RINGS, outsideProbe, patchOutsideCone, poolSlot } from "../../src/checks/laws/falloff.ts";
+import { hueDistance } from "../../src/checks/laws/tint.ts";
+import { MIN_TILES, tileFaces, tileSpread, TILE_WHITE, transmitGrounds, transmitVerdict, type TileFace, type TileMoment, type TransmitMove } from "../../src/checks/laws/transmit.ts";
+import { reliefChange, reliefVerdict } from "../../src/checks/laws/relief.ts";
 
 /** relight.tileSpread's value. */
 const SPREAD = 0.07;
@@ -20,31 +32,9 @@ import { threshold } from "../../src/checks/threshold.ts";
 import { meanOklab, srgbToOklab } from "../../src/checks/image.ts";
 import { lampRingPoint, lampSheetPoint, pageToSheet, sheetToPage } from "../../src/engine/lights/lamp.ts";
 import { assertOneShadow, SHADOW_MARCH } from "../../src/engine/shade.ts";
-import type { Vec3 } from "../../src/engine/palette.ts";
-import {
-  FILM_E_NOT_READ,
-  FILM_KEY_TURN,
-  FILM_OPD_BIN,
-  FILM_SPEC_MIN,
-  filmApart,
-  filmBins,
-  filmKeyTurn,
-  filmLimits,
-  filmMatch,
-  filmOpd,
-  filmSpread,
-  filmSpreadRatio,
-  filmSteps,
-  filmTexels,
-  filmTint,
-  filmTintStep,
-  filmVerdict,
-  iridescenceJoin,
-  type FilmBin,
-  type FilmLimits,
-  type FilmPixels,
-  type FilmReading,
-} from "../../src/checks/relight.ts";
+import { rampAt, type Ramp, type Vec3 } from "../../src/engine/palette.ts";
+import { FILM_E_NOT_READ, FILM_KEY_TURN, FILM_OPD_BIN, FILM_SPEC_MIN, filmApart, filmBins, filmKeyTurn, filmLimits, filmMatch, filmOpd, filmSpread, filmSpreadRatio, filmSteps, filmTexels, filmTint, filmTintStep, filmVerdict, type FilmBin, type FilmLimits, type FilmPixels, type FilmReading } from "../../src/checks/laws/film.ts";
+import { iridescenceJoin } from "../../src/checks/laws/iridescence.ts";
 
 describe("relight helpers", () => {
   it("specularCentroid weighs the on-minus-off difference and ignores what both frames share", () => {
@@ -92,7 +82,7 @@ describe("relight helpers", () => {
   describe("highlightVerdict", () => {
     const moved = (d: number): [[number, number], [number, number]] => [[100, 50], [100 + d, 50]];
     // One declaring material whose own specular and brightest 1% move with the whole frame's.
-    const slot = (spec: number, bright: number, k = 1, name = `sheen (slot ${k})`) => ({ name, slot: k, specular: moved(spec), bright: moved(bright) });
+    const slot = (spec: number, bright: number, k = 1, name = `sheen (slot ${k})`) => ({ name, slot: k, px: 5760, specular: moved(spec), bright: moved(bright) });
     const reading = (o: Partial<HighlightReading> = {}): HighlightReading => ({
       specular: moved(10),
       bright: moved(10),
@@ -147,9 +137,9 @@ describe("relight helpers", () => {
       expect(r.line).toMatch(/the brightest 1% of sheen \(slot 1\) moves 5\.0 px along the light's motion, under 9/);
     });
     it("is partial when no declaring slot reads both a specular and a brightest-1% shift", () => {
-      const r = highlightVerdict(reading({ slots: [{ name: "sheen (slot 1)", slot: 1, specular: moved(10), bright: [null, null] }] }), 3, bright);
+      const r = highlightVerdict(reading({ slots: [{ name: "sheen (slot 1)", slot: 1, px: 5760, specular: moved(10), bright: [null, null] }] }), 3, bright);
       expect(r.status).toBe("partial");
-      expect(r.line).toMatch(/^highlight PARTIAL \(no material that declares the highlight law has fully covered pixels and its own specular highlight/);
+      expect(r.line).toMatch(/^highlight PARTIAL \(no material that declares the highlight law has fully covered pixels \(400 or more\) and its own specular highlight/);
       expect(r.measured["highlight.brightShift"]).toBeUndefined();
     });
     it("fails a real specular term that does not move (specular shift only)", () => {
@@ -174,7 +164,7 @@ describe("relight helpers", () => {
       const up: [number[], number[]] = [[0, 0, 0.8], [0, 1, 0.8]];
       const toward: [[number, number], [number, number]] = [[100, 50], [100, 40]];
       const away: [[number, number], [number, number]] = [[100, 50], [100, 60]];
-      const sl = (c: [[number, number], [number, number]]) => [{ name: "sheen (slot 1)", slot: 1, specular: c, bright: c }];
+      const sl = (c: [[number, number], [number, number]]) => [{ name: "sheen (slot 1)", slot: 1, px: 5760, specular: c, bright: c }];
       const ok = highlightVerdict(reading({ dir: up, specular: toward, bright: toward, slots: sl(toward) }), 3, 6);
       expect(ok.status).toBe("pass");
       expect(ok.measured).toEqual(passOf);
@@ -188,7 +178,7 @@ describe("relight helpers", () => {
       expect(highlightVerdict(reading({ offFrame: ["sheen (slot 1)"], bright: moved(0) }), 3, 6).status).toBe("fail");
     });
     it("is partial, not failed, when no pixel on the frame is fully covered (the brightest 1% cannot be read)", () => {
-      const none = [{ name: "sheen (slot 1)", slot: 1, specular: moved(10), bright: [null, null] as HighlightReading["bright"] }];
+      const none = [{ name: "sheen (slot 1)", slot: 1, px: 5760, specular: moved(10), bright: [null, null] as HighlightReading["bright"] }];
       const r = highlightVerdict(reading({ bright: [null, null], read: 0, slots: none }), 3, 6);
       expect(r.status).toBe("partial");
       expect(r.line).toMatch(/^highlight PARTIAL \(no material that declares the highlight law has fully covered pixels/);
@@ -234,8 +224,8 @@ describe("relight helpers", () => {
     const stops: Vec3[] = [[0, 0, 0], [0.25, 0.25, 0.25], [0.5, 0.5, 0.5], [0.75, 0.75, 0.75], [1, 1, 1]];
     // OKLab mixing round-trips through cube roots, so compare to 1e-6.
     const near = (v: Vec3) => v.map((c) => expect.closeTo(c, 6));
-    expect(rampAt(stops, 0.5)).toEqual(near(stops[2]!));
-    expect(rampAt(stops, 1)).toEqual(near(stops[4]!));
+    expect(rampAt({ stops } as Ramp, 0.5)).toEqual(near(stops[2]!));
+    expect(rampAt({ stops } as Ramp, 1)).toEqual(near(stops[4]!));
     expect(hueDistance(350, 10)).toBe(20);
   });
 
@@ -371,42 +361,6 @@ describe("relight helpers", () => {
   });
 });
 
-// The caustic law's width half (Task 15 fix round 1). Expected values, set before measuring: width is area over
-// skeleton length, so a straight line N px long and k px across reads k (within 10%: the skeleton is a little
-// shorter than the line at its ends); a one-pixel diagonal step line reads its true perpendicular width, 1 / sqrt 2,
-// which proves the diagonal links count sqrt 2; a filled disc thins to a point or a stub and reads far wider than
-// any line.
-describe("caustic line width", () => {
-  const W = 120;
-  const H = 120;
-  const mask = (on: (x: number, y: number) => boolean) => {
-    const m = new Uint8Array(W * H);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (on(x, y)) m[y * W + x] = 1;
-    return m;
-  };
-  const line1 = mask((x, y) => y === 60 && x >= 10 && x < 110);
-  const band3 = mask((x, y) => y >= 59 && y <= 61 && x >= 10 && x < 110);
-  const diag1 = mask((x, y) => x === y && x >= 10 && x < 110);
-  const diag4 = mask((x, y) => (x === y || x === y + 1) && y >= 10 && y < 110);
-  const disc10 = mask((x, y) => Math.hypot(x - 60, y - 60) <= 10);
-
-  it("a straight line reads its width", () => {
-    expect(lineWidth(line1, W, H)).toBeCloseTo(1, 1);
-    expect(Math.abs(lineWidth(band3, W, H) - 3)).toBeLessThan(0.3);
-  });
-
-  it("a diagonal line counts its links at sqrt 2", () => {
-    expect(lineWidth(diag1, W, H)).toBeCloseTo(Math.SQRT1_2, 1);
-    expect(lineWidth(diag4, W, H)).toBeCloseTo(Math.SQRT2, 1);
-  });
-
-  // The width no longer judges the law (caustic fix: see "caustic verdict" below); water.test.ts's exposure guard
-  // uses it as the old measure.
-  it("a filled disc reads far wider than any line", () => {
-    expect(lineWidth(disc10, W, H)).toBeGreaterThan(10);
-  });
-});
-
 // The caustic law's thin half since the caustic fix (2026-11-14): the concentration, the cut of c - 1 at the brightest
 // 5%, at least relight.causticConcentration. Expected, set before measuring: a net whose lines (6% of the floor) get
 // 7 x still water's light reads 6 and passes; a soft pool whose light rises smoothly to 1.8 x reads under 1 and fails
@@ -424,19 +378,19 @@ describe("caustic verdict", () => {
   it("a net of bright lines passes and a soft pool fails the thin half", () => {
     console.log(`concentration: net ${cutOf(net).toFixed(3)}, pool ${cutOf(pool).toFixed(3)}`);
     expect(cutOf(net)).toBeCloseTo(6, 5);
-    expect(causticVerdict({ overlap: 0.02, concentration: [cutOf(net), cutOf(net)] }, minC, maxOverlap).status).toBe("pass");
-    const soft = causticVerdict({ overlap: 0.02, concentration: [cutOf(pool), cutOf(pool)] }, minC, maxOverlap);
+    expect(causticVerdict({ overlap: 0.02, concentration: [cutOf(net), cutOf(net)], px: 5000 }, minC, maxOverlap).status).toBe("pass");
+    const soft = causticVerdict({ overlap: 0.02, concentration: [cutOf(pool), cutOf(pool)], px: 5000 }, minC, maxOverlap);
     expect(soft.status).toBe("fail");
     expect(soft.line).toMatch(/pools of light, not lines/);
     expect(soft.line).not.toMatch(/stand still/);
   });
 
   it("lines that stand still fail the overlap half only, and no caustic fails both", () => {
-    const still = causticVerdict({ overlap: 0.99, concentration: [6, 6] }, minC, maxOverlap);
+    const still = causticVerdict({ overlap: 0.99, concentration: [6, 6], px: 5000 }, minC, maxOverlap);
     expect(still.status).toBe("fail");
     expect(still.line).toMatch(/stand still/);
     expect(still.line).not.toMatch(/pools of light/);
-    expect(causticVerdict({ overlap: 0, concentration: [0, 0] }, minC, maxOverlap).line).toMatch(/draws no caustic/);
+    expect(causticVerdict({ overlap: 0, concentration: [0, 0], px: 5000 }, minC, maxOverlap).line).toMatch(/draws no caustic/);
   });
 
   // The clip guard's scope (Phase 2 Task 4): the knee halves the light only when it can change what the law reads.
@@ -490,7 +444,7 @@ describe("caustic verdict", () => {
 
   it("transmitVerdict holds (b) for every light behind and reports the worst", () => {
     const move = (light: number, overlap: number | null, gain: [number, number] = [1, 1]): TransmitMove => ({ light, overlap, gain, level: 0.5, clear: true });
-    const base = { share: 0.9, grounds: [{ light: 0, outside: 0 }, { light: 1, outside: 0 }], peak: 1, tiles: VARIED };
+    const base = { share: 0.9, glassPx: 5000, grounds: [{ light: 0, outside: 0, px: 5000 }, { light: 1, outside: 0, px: 5000 }], peak: 1, tiles: VARIED };
     const ok = transmitVerdict({ ...base, moves: [move(0, 0.2), move(1, 0.01)] }, 0.5, 0.5, 0.01, SPREAD);
     expect(ok.status).toBe("pass");
     expect(ok.measured["transmit.overlap"]).toBe(0.2);
@@ -503,7 +457,7 @@ describe("caustic verdict", () => {
     const dead = transmitVerdict({ ...base, moves: [move(0, 0.2), move(1, null, [0, 0])] }, 0.5, 0.5, 0.01, SPREAD);
     expect(dead.line).toMatch(/the light behind 1 changes nothing on the glass/);
     // One light behind: the line reads as before (no light number).
-    const one = transmitVerdict({ ...base, share: 0.2, grounds: [{ light: 0, outside: 0 }], moves: [move(0, 0.2)] }, 0.5, 0.5, 0.01, SPREAD);
+    const one = transmitVerdict({ ...base, share: 0.2, grounds: [{ light: 0, outside: 0, px: 5000 }], moves: [move(0, 0.2)] }, 0.5, 0.5, 0.01, SPREAD);
     expect(one.line).toMatch(/transmit FAIL \(the light behind gives 0.200 of the brightest glass pixels' light, under 0.5/);
     expect(one.line).toMatch(/; its glowing pixels at the two test positions overlap 0.200/);
   });
@@ -511,13 +465,13 @@ describe("caustic verdict", () => {
   it("transmitVerdict judges the ground on the worst light's own radius, not on an average over the lights", () => {
     const move = (light: number): TransmitMove => ({ light, overlap: 0.1, gain: [1, 1], level: 0.5, clear: true });
     // A small light 0 that spills (0.3 in its own radius) and a wide, honest light 1: the largest decides.
-    const r = transmitVerdict({ share: 0.9, grounds: [{ light: 0, outside: 0.3 }, { light: 1, outside: 0.004 }], peak: 1, tiles: VARIED, moves: [move(0), move(1)] }, 0.5, 0.5, 0.01, SPREAD);
+    const r = transmitVerdict({ share: 0.9, glassPx: 5000, grounds: [{ light: 0, outside: 0.3, px: 5000 }, { light: 1, outside: 0.004, px: 5000 }], peak: 1, tiles: VARIED, moves: [move(0), move(1)] }, 0.5, 0.5, 0.01, SPREAD);
     expect(r.status).toBe("fail");
     expect(r.line).toMatch(/the lights behind change pixels outside the glass by 0.30000 within light 0's radius, over 0.01: they light the ground/);
     expect(r.measured["transmit.outside"]).toBe(0.3);
     expect(r.measured["transmit.outside.1"]).toBe(0.004);
     // One light behind: the reading and the words are the law's as before.
-    const one = transmitVerdict({ share: 0.9, grounds: [{ light: 0, outside: 0.3 }], peak: 1, tiles: VARIED, moves: [move(0)] }, 0.5, 0.5, 0.01, SPREAD);
+    const one = transmitVerdict({ share: 0.9, glassPx: 5000, grounds: [{ light: 0, outside: 0.3, px: 5000 }], peak: 1, tiles: VARIED, moves: [move(0)] }, 0.5, 0.5, 0.01, SPREAD);
     expect(one.line).toMatch(/the light behind changes pixels outside the glass by 0.30000 within its radius, over 0.01: it lights the ground/);
     expect(one.measured["transmit.outside"]).toBe(0.3);
   });
@@ -554,7 +508,7 @@ describe("caustic verdict", () => {
   });
 
   const move: TransmitMove = { light: 0, overlap: 0.1, gain: [1, 1], level: 0.5, clear: true };
-  const read = (tiles: TileMoment[]) => transmitVerdict({ share: 0.9, grounds: [{ light: 0, outside: 0 }], peak: 1, moves: [move], tiles }, 0.5, 0.5, 0.01, SPREAD);
+  const read = (tiles: TileMoment[]) => transmitVerdict({ share: 0.9, glassPx: 5000, grounds: [{ light: 0, outside: 0, px: 5000 }], peak: 1, moves: [move], tiles }, 0.5, 0.5, 0.01, SPREAD);
   const FLAT = /the glass tiles are flat at t [0-9, ]+: the brightest tile face [0-9.]+ is within [0-9.]+ of the lower quartile/;
   const DIM = /no glass tile is blown to white at t [0-9, ]+: the whitest tile face reads/;
 
@@ -639,7 +593,7 @@ describe("caustic verdict", () => {
     // A moment with too few tiles does not judge; another moment with enough does.
     expect(read([{ t: 1, faces: grey([0.5]) }, { t: 2, faces: grey([0.8, 0.8, 0.85, 0.9, 0.995]) }]).status).toBe("pass");
     // A failing (a) to (c) still fails with too few tiles.
-    expect(transmitVerdict({ share: 0.1, grounds: [{ light: 0, outside: 0 }], peak: 1, moves: [move], tiles: at2([]) }, 0.5, 0.5, 0.01, SPREAD).status).toBe("fail");
+    expect(transmitVerdict({ share: 0.1, glassPx: 5000, grounds: [{ light: 0, outside: 0, px: 5000 }], peak: 1, moves: [move], tiles: at2([]) }, 0.5, 0.5, 0.01, SPREAD).status).toBe("fail");
   });
 
   // Review-checks-fix1 Minor 3: a light behind with no `at` or `radius` reads (c) over the whole frame. No glow can
@@ -657,7 +611,7 @@ describe("caustic verdict", () => {
     expect(g[0]!.outside).toBe(0);
     expect(g[1]!.outside).toBeCloseTo((600 * 100) / (w * h * 255), 6); // 600 px moved by 100 of 255
     const move = (light: number): TransmitMove => ({ light, overlap: 0.1, gain: [1, 1], level: 0.5, clear: true });
-    const r = transmitVerdict({ share: 0.9, grounds: g, peak: 1, moves: [move(0), move(1)], tiles: VARIED }, 0.5, 0.5, 0.01, SPREAD);
+    const r = transmitVerdict({ share: 0.9, glassPx: 5000, grounds: g, peak: 1, moves: [move(0), move(1)], tiles: VARIED }, 0.5, 0.5, 0.01, SPREAD);
     expect(r.status).toBe("fail");
     expect(r.line).toMatch(/outside the glass by 0.04706 within light 1's radius/);
   });
@@ -757,7 +711,7 @@ describe("reliefVerdict: the raw floor under the relative change (Phase 2 Task 2
 
 describe("reliefVerdict on a sea (Phase 4 Task 4b, Decision 6)", () => {
   // A flat sheet (range 0), as every sea's is; the frame change reads over the pixels whose ray meets the sheet, as for any page.
-  const lim = { diff: 0.013, raw: 0.001, range: 0.003, seaSlope: 0.064 };
+  const lim = { diff: threshold("relight.reliefDiff", null), raw: threshold("relight.reliefRawFloor", null), range: threshold("relight.minRelief", null), seaSlope: threshold("relight.minSeaSlope", null) };
   const frames = { diff: 0.05, raw: 0.02, brightness: 0.4, range: 0 };
 
   it("passes a flat sheet whose sea's rms slope is over the limit", () => {
@@ -802,6 +756,19 @@ describe("reliefVerdict on a sea (Phase 4 Task 4b, Decision 6)", () => {
     expect(Math.max(...xs)).toBeCloseTo(0.9375, 9);
     expect(rmsSlope([{ slope: [0.3, 0.4] }, { slope: [0.3, 0.4] }])).toBeCloseTo(0.5, 12);
     expect(rmsSlope([{ slope: [0, 0] }])).toBe(0);
+  });
+  it("moves the floor with the declared wind: the limit itself at 10 m/s, and as far under the engine's own sea in any other", () => {
+    const limit = lim.seaSlope;
+    expect(seaSlopeFloor(limit, 10)).toBe(limit);
+    // The engine's sea at detail 0, where a wave under 1 m keeps 0.15 of its steepness: its rms slope, the mean over 20 seeds.
+    const slope = (speed: number) => Array.from({ length: 20 }, (_, s) => Math.sqrt(analyticWaves(s + 1, { speed, heading: 0 }).reduce((t, w) => t + (w.steep * (w.lambda < 1 ? 0.15 : 1)) ** 2 / 2, 0))).reduce((a, b) => a + b, 0) / 20;
+    for (let speed = 1; speed <= 14; speed += 0.5) expect(Math.abs(slope(speed) / seaSlopeFloor(limit, speed) / (slope(10) / limit) - 1)).toBeLessThan(0.05);
+    // A calm sea is flatter than the 10 m/s limit and still has relief; a sea with no waves fails in any wind.
+    expect(slope(3)).toBeLessThan(limit);
+    for (const speed of [1, 3, 14]) {
+      expect(reliefVerdict({ ...frames, seaSlope: slope(speed) }, { ...lim, seaSlope: seaSlopeFloor(limit, speed) }).status).toBe("pass");
+      expect(reliefVerdict({ ...frames, seaSlope: 0 }, { ...lim, seaSlope: seaSlopeFloor(limit, speed) }).status).toBe("fail");
+    }
   });
   it("keeps the limit under half the weakest honest sea (the gap rule's half)", () => {
     expect(threshold("relight.minSeaSlope", null)).toBeLessThanOrEqual(0.5 * 0.12963); // the weakest honest reading over the whole set (detail 0, bar 15 seed 3, t 5 s)
@@ -1067,7 +1034,7 @@ describe("iridescence law helpers (Phase 2 Task 14)", () => {
   // Fixture limits, one per condition, apart from each other so a test can tell (b)'s limit from (d)'s (not the
   // committed values: thresholds.json holds those).
   const LIM = { shift: 0.006, match: 0.03, apart: 0.05, band: 0.01, spread: 0.02 };
-  const honest: IridescenceReading = { foil: 151072, light: 0.0426, tilt: 0.0872, time: 0, still: 1, match: { spread: 0.0004, groove: 60, u: 0.5, n: 552 }, apart: { dist: 0.199, grooves: [90, 60], angle: 30 }, spread: null };
+  const honest: IridescenceReading = { foil: 151072, light: 0.0426, tilt: 0.0872, time: 0, still: 1, stillPx: 151072, match: { spread: 0.0004, groove: 60, u: 0.5, n: 552 }, apart: { dist: 0.199, grooves: [90, 60], angle: 30 }, spread: null };
 
   it("iridescenceVerdict passes foil.html-like readings", () => {
     const v = iridescenceVerdict(honest, LIM);
@@ -1137,7 +1104,7 @@ describe("iridescence law helpers (Phase 2 Task 14)", () => {
   });
 
   it("iridescenceVerdict: (c) with no still foil is partial (the surface moves with the clock), never a fail", () => {
-    const drift = iridescenceVerdict({ ...honest, time: null, still: 0 }, LIM);
+    const drift = iridescenceVerdict({ ...honest, time: null, still: 0, stillPx: 0 }, LIM);
     expect(drift.status).toBe("partial");
     expect(drift.line).toMatch(/the surface moves with the clock/);
     expect(drift.measured["iridescence.time"]).toBeUndefined();
@@ -1196,7 +1163,7 @@ describe("iridescence law helpers (Phase 2 Task 14)", () => {
     expect(unread.line).toContain(E_NOT_READ);
     expect(unread.measured["iridescence.spread"]).toBeUndefined();
     expect(iridescenceVerdict({ ...honest, light: 0.001 }, LIM).status).toBe("fail");
-    const unreadPartial = iridescenceVerdict({ ...honest, time: null, still: 0 }, LIM);
+    const unreadPartial = iridescenceVerdict({ ...honest, time: null, still: 0, stillPx: 0 }, LIM);
     expect(unreadPartial.status).toBe("partial");
     expect(unreadPartial.line).toContain(E_NOT_READ);
   });
@@ -1685,6 +1652,7 @@ describe("iridescence law, the film branch (Phase 2 Task 18)", () => {
     tilt: 0.02,
     time: 0,
     still: 1,
+    stillPx: 1000,
     match: { spread: 0.01, raw: 0.02, split: "column", slot: 1, opd: 500, n: 800 },
     apart: { dist: 0.3, pairs: 40, span: 600, d: 275 },
     spread: { ratio: 0.2, denom: 0.05, step: 0.01, noise: 0.01, bins: 40, slot: 1, read: true },
@@ -1730,7 +1698,7 @@ describe("iridescence law, the film branch (Phase 2 Task 18)", () => {
       expect(v.line).toMatch(/no film/);
     });
     it("is partial when no film pixel held still: (c) not read", () => {
-      const v = filmVerdict({ ...GOOD, time: null, still: 0 }, LIM);
+      const v = filmVerdict({ ...GOOD, time: null, still: 0, stillPx: 0 }, LIM);
       expect(v.status).toBe("partial");
       expect(v.line).toMatch(/\(c\) cannot be read/);
     });
@@ -1894,5 +1862,59 @@ describe("a light at level 0 declares nothing", () => {
     const fn = light("glow", ["tint"], (t: number) => (t < 1 ? 0 : 1));
     expect(lawsOf([], [fn], 0)).toEqual([]);
     expect(lawsOf([], [fn], 2)).toEqual(["tint"]);
+  });
+});
+
+describe("a law that reads one light, on a page with several (eachLight)", () => {
+  const lamp = (level: number): LightInfo => ({ id: "lamp", laws: ["falloff"], props: { level } }) as unknown as LightInfo;
+  const page = (...lights: LightInfo[]) => ({ h: { hook: async () => undefined }, lights }) as unknown as Ctx;
+  /** A law that fails the light at level 9 and reads whichever light has its turn. */
+  const law = async (c: Ctx): Promise<LawResult> => {
+    const i = firstOf(c, ["lamp"]);
+    const level = c.lights[i]!.props.level as number;
+    return { status: c.lights[i]!.props["bad"] ? "fail" : "pass", line: `level ${level}`, measured: { level } };
+  };
+
+  it("fails when a later light fails behind an honest first one, and names both", async () => {
+    const c = page(lamp(1), lamp(0), { ...lamp(2), props: { level: 2, bad: true } });
+    const r = await eachLight(c, allOf(c, ["lamp"]), law);
+    expect(r).toMatchObject({ status: "fail", line: "lamp 0: level 2; lamp 2: level 2", measured: { level: 2, "level.2": 2 } });
+    expect(c.lights.map((l) => l.props.level), "the levels as declared").toEqual([1, 0, 2]);
+    expect(c.turn).toBeUndefined();
+  });
+
+  it("one is read at the level of the brightest with the others at 0, and a put-back inside the law keeps them there", async () => {
+    const levels = [1, 0.02];
+    const now = [...levels];
+    const c = page(lamp(levels[0]!), lamp(levels[1]!));
+    c.h.hook = (async (code: string) => {
+      if (code.includes("__paint.lights().forEach")) now.splice(0, now.length, ...levels);
+      const set = /^__paint\.setLight\((\d), (.*)\)$/.exec(code);
+      if (set) now[Number(set[1])] = set[2] === "null" ? levels[Number(set[1])]! : (JSON.parse(set[2]!) as { level: number }).level;
+    }) as Ctx["h"]["hook"];
+    const seen: number[][] = [];
+    await eachLight(c, [0, 1], async (c) => {
+      seen.push([...now]);
+      await restore(c);
+      for (const j of [0, 1]) await lightBack(c, j);
+      seen.push([...now]);
+      return { status: "pass", line: "", measured: {} };
+    });
+    expect(seen).toEqual([[1, 0], [1, 0], [0, 1], [0, 1]]);
+    await restore(c);
+    expect(now).toEqual(levels);
+  });
+
+  it("leaves out a light behind the sheet, and reads the one in front though it is declared second", async () => {
+    const c = page({ ...lamp(9), props: { level: 9, behind: true, bad: true } }, lamp(1));
+    expect(allOf(c, ["lamp"])).toEqual([1]);
+    expect(await eachLight(c, allOf(c, ["lamp"]), law)).toMatchObject({ status: "pass", line: "level 1" });
+    expect(firstOf(c, ["lamp"])).toBe(1);
+    expect(firstOf(page({ ...lamp(9), props: { level: 9, behind: true } }), ["lamp"])).toBe(-1);
+  });
+
+  it("is the law's own result with one light", async () => {
+    const c = page(lamp(3), lamp(0));
+    expect(await eachLight(c, allOf(c, ["lamp"]), law)).toEqual({ status: "pass", line: "level 3", measured: { level: 3 } });
   });
 });

@@ -13,12 +13,13 @@
 // Run alone: npx vitest run -c vitest.pages.config.ts test/pages/reflect/reflect.test.ts -t "<row name>"
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { resolveTarget } from "../../../src/checks/gate.ts";
+import { resolveTarget } from "../../../src/checks/target.ts";
 import { closeBrowsers } from "../../../src/checks/harness.ts";
 import { checkScheme } from "../../../src/checks/relight.ts";
 import { serveRoot } from "../../../src/checks/serve.ts";
 import type { Law } from "../../../src/engine/types.ts";
 import { lawLine, lawStatus, partsAt } from "../../verdict.ts";
+import { seedsToRun } from "../seeds.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "../../..");
 let server: { url: string; close(): Promise<void> };
@@ -43,7 +44,7 @@ async function lawOn(law: Law, rel: string, seed: number, scheme: "light" | "dar
 const BOTH = ["light", "dark"] as const;
 
 describe("the reflect law on the reflect page", () => {
-  it.each([1, 2, 3].flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))(
+  it.each(seedsToRun().flatMap((seed) => BOTH.map((scheme) => ({ seed, scheme }))))(
     "reflect passes the reflect law: seed $seed $scheme",
     async ({ seed, scheme }) => {
       const part = await lawOn("reflect", "test/pages/reflect", seed, scheme);
@@ -57,7 +58,6 @@ describe("the reflect law on the reflect page", () => {
       console.log(`fit gaps seed ${seed} ${scheme}: ${Object.entries(part.measured).filter(([k]) => k.startsWith("reflect.fitGap")).map(([k, v]) => `${k} ${v.toFixed(1)}`).join(", ")}`);
       expect(part.line).not.toContain("not measurable");
     },
-    120_000,
   );
 
   const FAULTS = [
@@ -76,7 +76,6 @@ describe("the reflect law on the reflect page", () => {
       expect(part.line).toMatch(text);
       for (const other of ["a", "b", "c", "d"].filter((l) => l !== letter)) expect(partsAt(part, "fail", other), part.line).toEqual([]);
     },
-    120_000,
   );
 
   // The patch's grooves all run one way (notes.md), so the law's (d) (two groove groups 30 degrees apart) and (e) (a
@@ -90,7 +89,6 @@ describe("the reflect law on the reflect page", () => {
       expect(part.status, part.line).not.toBe("fail");
       expect(part.line).toContain("time 0.0000");
     },
-    120_000,
   );
 
   it(
@@ -100,6 +98,5 @@ describe("the reflect law on the reflect page", () => {
       expect(part.status, part.line).toBe("partial");
       expect(part.line).toContain("the surround is sky, which has no panel");
     },
-    120_000,
   );
 });
